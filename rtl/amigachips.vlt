@@ -108,13 +108,17 @@ lint_off -rule UNUSEDSIGNAL -file "*/denise_colortable.sv" -match "*'din'[15:12]
 lint_off -rule UNUSEDSIGNAL -file "*/denise_priority.sv" -match "*'din'[15:10]*"
 lint_off -rule UNUSEDSIGNAL -file "*/denise_priority.sv" -match "*'bplcon2'[8:7]*"
 
-// ADKCON's audio modulation bits (7..0: USE3PN..USE0P1 and
-// USE3VN..USE0V1) are not implemented. Paula stores them and reads them
-// back correctly, and nothing acts on them -- so at the chip level most
-// of the register is legitimately unused. This is a RECORDED GAP, not a
-// style choice: see "what is not implemented" in doc/paula8364.md.
-// Remove this waiver when the modulation is built.
-lint_off -rule UNUSEDSIGNAL -file "*/paula8364.sv" -match "*'adkcon'*"
+// ADKCON's floppy bits (14..12 PRECOMP and MFMPREC, 10..8 WORDSYNC,
+// MSBSYNC and FAST) are the floppy block's own and are used there; the
+// chip level only passes the modulation byte to the audio and UARTBRK
+// to the serial port, so its copy of the rest has no reader.
+lint_off -rule UNUSEDSIGNAL -file "*/paula8364.sv" -match "*'adkcon'[14:12,10:8]*"
+
+// USE3PN and USE3VN -- ADKCON bits 7 and 3 -- say that channel 3
+// modulates "channel 4", and there is no channel 4. The real chip has
+// the bits because the field is four wide and symmetric; they do
+// nothing on it either, and software sets them only by accident.
+lint_off -rule UNUSEDSIGNAL -file "*/paula_audio.sv" -match "*'adkcon_mod'[7,3]*"
 
 // BEAMCON0's remaining bits are RECORDED GAPS, not style choices: see
 // "the programmable beam" in doc/agnus_ecs.md. Bit 14 HARDDIS (let the

@@ -63,7 +63,7 @@ permission, every time, so it is an offer rather than a plan.
 |---|---|---|---|---|---|
 | **CIA** | 8520 ×2 | keyboard, mouse buttons, parallel + serial handshake, floppy control latch, timers, /INT2 and /INT6 | ✓ | ✓ | — |
 | **Gary** | 5719 | bus glue: chip-select decode, /DTACK and /VPA generation, ROM overlay, floppy signal steering, reset | ✓ | ✓ | — |
-| **Paula** | 8364 | 4-channel audio DMA, the disk bit shifter, serial UART, the interrupt controller, paddle inputs | ✓ | — | audio modulation (ADKCON) |
+| **Paula** | 8364 | 4-channel audio DMA with modulation, the disk bit shifter, serial UART, the interrupt controller, paddle inputs | ✓ | — | MFM precompensation, word-sync-gated disk DMA |
 | **Denise** | 8362 | bitplane shifters, 8 sprites, playfield priority, collision detection, HAM, the colour table | ✓ | — | — |
 | **Agnus** | 8361/8367 | DMA slots, beam counters, copper, blitter (with fill and line), bitplane/sprite/audio/disk DMA, refresh | ✓ | — | — |
 | **Fat Agnus** | 8370 / 8371 | Agnus plus a DRAM controller and clock generation, 512K chip RAM | ✓ | — | — |

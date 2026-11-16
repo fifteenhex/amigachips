@@ -106,6 +106,7 @@ static void feed(int ch, uint16_t word) {
 static void reset_chip() {
     top->rst = 1; top->we = 0; top->addr = 0; top->din = 0;
     top->dmaena = 0; top->int_pending = 0; top->strhor = 0; top->cck = 0;
+    top->adkcon_mod = 0;
     colour(2);
     top->rst = 0;
     colour(1);
@@ -479,6 +480,205 @@ int main(int argc, char **argv) {
     ckint("reset silences the left output", (int)(int16_t)top->left, 0);
     ckint("and the right", (int)(int16_t)top->right, 0);
     ck("and drops every DMA request", top->dma_req == 0 && seen_dmareq == 0);
+
+    // ---- audio modulation ----------------------------------------------------
+    //
+    // A channel can drive the PERIOD or the VOLUME of the next channel
+    // up instead of making a sound: that is what ADKCON's low byte is
+    // for, and it is how an Amiga does vibrato and tremolo without the
+    // CPU touching a register. The modulating channel's words go
+    // straight into the other channel's AUDxPER or AUDxVOL.
+    printf("\naudio modulation\n");
+
+    // VOLUME. Channel 0 modulating channel 1: USE0V1 is ADKCON bit 0.
+    reset_chip();
+    wr(1, R_VOL, 0);                     // channel 1 silent to start
+    wr(1, R_PER, 100);
+    wr(1, R_LEN, 2);
+    top->adkcon_mod = 0x01;              // USE0V1
+    top->eval();
+    // Channel 0's data word is now channel 1's volume.
+    feed(0, 0x0040);                     // full volume
+    wr(1, R_DAT, 0x7F00);                // a loud sample in channel 1
+    colour(4);
+    int with_mod = (int16_t)top->right;  // channel 1 is on the right
+    printf("       channel 1 output with a modulated volume of $40: %d\n",
+           with_mod);
+    ck("channel 0's word became channel 1's volume", with_mod != 0);
+
+    // ...and a word of zero silences it, which is the whole point.
+    feed(0, 0x0000);
+    wr(1, R_DAT, 0x7F00);
+    colour(4);
+    ckint("a modulating word of zero silences the channel it drives",
+        (int16_t)top->right, 0);
+
+    // THE MODULATING CHANNEL MAKES NO SOUND. Channel 0 is on the left,
+    // and whatever it is fetching must not come out.
+    reset_chip();
+    wr(0, R_VOL, 64);                    // full volume, if it were heard
+    wr(0, R_PER, 100);
+    wr(0, R_LEN, 2);
+    top->adkcon_mod = 0x00;
+    top->eval();
+    feed(0, 0x7F00);                     // a loud sample
+    colour(4);
+    int unmodulated = (int16_t)top->left;
+    ck("channel 0 is audible when it is not modulating anything",
+       unmodulated != 0);
+    top->adkcon_mod = 0x01;              // USE0V1
+    top->eval();
+    colour(1);
+    ckint("and silent the moment it is", (int16_t)top->left, 0);
+
+    // PERIOD. USE0P1 is ADKCON bit 4, and a period is not audible on
+    // its own -- so this is checked the way the period test above does
+    // it: a channel steps from the high byte of its word to the low
+    // byte after AUDxPER colour clocks, so a modulated period of 2
+    // changes the output after two and a modulated period of 40 does
+    // not.
+    reset_chip();
+    wr(1, R_VOL, 1);                     // volume 1: the mix IS the sample
+    wr(1, R_LEN, 8);
+    wr(1, R_PER, 40);                    // slow, until it is modulated
+    top->adkcon_mod = 0x10;              // USE0P1: channel 0 -> period
+    top->eval();
+    top->dmaena = 0x2;
+    colour(1);
+    feed(0, 0x0002);                     // channel 1's period becomes 2
+    feed(1, 0x0000);                     // the discarded word
+    feed(1, 0x6CA5);                     // high $6C = +108, low $A5 = -91
+    colour(1);
+    ckint("the modulated channel plays its high byte first",
+          (int)(int16_t)top->right, 108);
+    colour(2);
+    ckint("and moves to the low byte after the MODULATED period of 2",
+          (int)(int16_t)top->right, -91);
+
+    // ...and with a long modulated period it does not move on.
+    reset_chip();
+    wr(1, R_VOL, 1);
+    wr(1, R_LEN, 8);
+    wr(1, R_PER, 2);                     // fast, until it is modulated
+    top->adkcon_mod = 0x10;
+    top->eval();
+    top->dmaena = 0x2;
+    colour(1);
+    feed(0, 0x0028);                     // period 40
+    feed(1, 0x0000);
+    feed(1, 0x6CA5);
+    colour(1);
+    ckint("with a long modulated period the high byte plays",
+          (int)(int16_t)top->right, 108);
+    colour(3);
+    ckint("and is still playing three colour clocks later",
+          (int)(int16_t)top->right, 108);
+
+    // BOTH BITS: the words alternate, period then volume. With the
+    // volume arriving every other word, a word of zero in the volume
+    // slot silences the channel and the next one does not.
+    reset_chip();
+    wr(1, R_PER, 100);
+    wr(1, R_LEN, 2);
+    wr(1, R_VOL, 64);
+    top->adkcon_mod = 0x11;              // USE0P1 | USE0V1
+    top->eval();
+    // Word 1 is a PERIOD and word 2 a VOLUME, and both halves of that
+    // have to be checked or "only the volume is used" and "only the
+    // period is used" both pass. So: word 1 carries a value that would
+    // SILENCE the channel if it were taken as a volume, and word 2
+    // carries one that would be a useless period if it were taken as
+    // one.
+    feed(0, 0x0000);                     // word 1: a period of 0
+    wr(1, R_DAT, 0x7F00);
+    colour(4);
+    // The channel's volume is still the 64 written above, because word
+    // 1 was a PERIOD -- so it sounds. A core that took word 1 as the
+    // volume would have silenced it, which is the other half of the
+    // alternation and needs its own check.
+    ck("the first word was a period, not a volume -- the channel sounds",
+       (int16_t)top->right != 0);
+    feed(0, 0x0040);                     // word 2: full volume
+    wr(1, R_DAT, 0x7F00);
+    colour(4);
+    ck("and the second word was a volume -- it still sounds",
+       (int16_t)top->right != 0);
+    feed(0, 0x0080);                     // word 3: the period again
+    feed(0, 0x0000);                     // word 4: volume zero
+    wr(1, R_DAT, 0x7F00);
+    colour(4);
+    ckint("and the fourth word was a volume -- silence",
+          (int16_t)top->right, 0);
+
+    // AND THE MODULATING CHANNEL'S OWN REGISTERS ARE UNTOUCHED. The
+    // word goes to the channel above; a core that also wrote it into
+    // the modulator's own period or volume would change the rate at
+    // which the modulation is applied, and the vibrato would speed up
+    // and slow down with its own values.
+    reset_chip();
+    wr(0, R_PER, 4);                     // the modulator's own rate
+    wr(0, R_LEN, 8);
+    wr(1, R_VOL, 1);
+    wr(1, R_LEN, 8);
+    wr(1, R_PER, 2);
+    top->adkcon_mod = 0x10;              // USE0P1: period only
+    top->eval();
+    top->dmaena = 0x3;
+    colour(1);
+    // A modulating word of $0028 would be a period of 40 for channel 0
+    // if it were taken as one -- which would slow its fetches right
+    // down. Channel 1's byte stepping shows channel 0's rate: the
+    // modulator feeds it a new period every four colour clocks.
+    feed(0, 0x0028);
+    feed(1, 0x0000);
+    feed(1, 0x6CA5);
+    colour(1);
+    ckint("the modulated channel has the word as its period",
+          (int)(int16_t)top->right, 108);
+    // Channel 0 keeps its OWN period of 4, so it asks for its next
+    // word four colour clocks later. If the word had gone into its own
+    // period register it would be 40 and nothing would arrive.
+    clear_seen();
+    colour(8);
+    ck("and the modulator still fetches at its own rate",
+       (seen_dmareq & 1) != 0);
+
+    // AND IT STILL INTERRUPTS. A modulating channel keeps its own DMA
+    // and its own interrupt: software has to be told when its block of
+    // modulation values has been played so it can queue the next one.
+    // That is what makes the modulator's data word matter to the
+    // modulator itself, as well as to the channel it drives.
+    reset_chip();
+    wr(0, R_PER, 4);
+    wr(0, R_LEN, 2);                     // two words a block
+    wr(1, R_PER, 100);
+    wr(1, R_VOL, 64);
+    wr(1, R_LEN, 8);
+    top->adkcon_mod = 0x01;              // USE0V1
+    top->eval();
+    top->dmaena = 0x1;                   // the modulator's DMA
+    colour(1);
+    clear_seen();
+    for (int i = 0; i < 6; i++) {
+        feed(0, (uint16_t)(0x0020 + i));
+        colour(6);
+        strobe();
+    }
+    ck("a modulating channel still raises its own interrupt",
+       (seen_int & 1) != 0);
+
+    // A channel that is not modulating anything is unaffected by
+    // everyone else's bits, which is what keeps three channels of music
+    // playing while the fourth does vibrato.
+    reset_chip();
+    wr(2, R_VOL, 64);
+    wr(2, R_PER, 100);
+    wr(2, R_LEN, 2);
+    top->adkcon_mod = 0x11;              // channel 0 modulates channel 1
+    top->eval();
+    wr(2, R_DAT, 0x7F00);
+    colour(4);
+    ck("channel 2 plays on regardless", (int16_t)top->right != 0);
 
     printf("\n%s: %d failure(s)\n", fails ? "FAILED" : "passed", fails);
     delete top;

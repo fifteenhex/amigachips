@@ -106,6 +106,7 @@ module paula8364 (
     paula_audio u_audio (
         .clk(clk), .rst(rst), .cck(cck),
         .addr(addr), .we(we), .din(din),
+        .adkcon_mod(adkcon[7:0]),
         .dmaena(aud_dmaena), .int_pending(aud_pending), .strhor(strhor),
         .int_req(aud_int), .dma_req(aud_dma_req),
         .dma_special(aud_dma_special),

@@ -1,8 +1,9 @@
 # 8364 Paula — ports, audio, UART, interrupts
 
 Status: **all five blocks done and wired together as a chip.** Verified
-in simulation only. Two features are deliberately not implemented and
-are recorded below.
+in simulation only. The floppy block's MFM precompensation and
+word-sync-gated DMA are deliberately not implemented and are recorded
+below; everything else, audio modulation included, is here.
 
 | Block | What it is | Status |
 |---|---|---|
@@ -13,14 +14,51 @@ are recorded below.
 | **Pots** | POTGO, the paddle counters, the extra button inputs | **done** — 35 checks, 11 mutations, 197 cells / 44 flops |
 | **the chip** | `paula8364.sv`: the five wired together | **done** — 29 checks, 14 mutations, 4429 cells / 739 flops |
 
+## Audio modulation
+
+A channel can drive the **period** or the **volume** of the next channel
+up instead of making a sound of its own. That is what ADKCON's low byte
+is for, and it is how an Amiga does vibrato, tremolo and sweeps without
+the CPU touching a register: channel *n*'s sample data is written into
+channel *n+1*'s AUDxPER or AUDxVOL as it arrives.
+
+| Bit | | |
+|---|---|---|
+| 7 | USE3PN | channel 3 modulating "channel 4", so nothing |
+| 6 | USE2P3 | channel 2 drives channel 3's period |
+| 5 | USE1P2 | |
+| 4 | USE0P1 | |
+| 3 | USE3VN | likewise nothing |
+| 2 | USE2V3 | channel 2 drives channel 3's volume |
+| 1 | USE1V2 | |
+| 0 | USE0V1 | |
+
+**The modulating channel makes no sound.** Its DMA and its interrupt
+carry on exactly as before — it has to keep fetching, its own period is
+the rate at which the modulation is applied, and software needs the
+interrupt to queue the next block of values — but it is taken out of the
+mixer. A core that left it in would add a buzz to anything using
+modulation, which is the sound of raw period values played as a
+waveform.
+
+**With both bits set for a pair the words alternate**: period, then
+volume, then period again. The phase resets when the channel restarts,
+which is the only sync point there is.
+
+UNVERIFIED: that the period comes first. The Hardware Reference Manual
+says the two are used alternately and this is the order it implies; a
+core with the phase the other way round would play a tremolo as a
+vibrato and vice versa, so it is worth settling against hardware.
+
 ### The chip level
 
 `paula8364.sv` is more than a container, because three signals cross
 between blocks and nothing else would join them up:
 
 * **ADKCON** lives in the floppy block (most of its bits are disk
-  controls) but bit 11 is the UART's break. It is exported and fanned
-  out at the top.
+  controls) but bit 11 is the UART's break and bits 7..0 are the audio
+  modulation. It is exported and fanned out at the top, which is the
+  only reason those three blocks agree about it.
 * **RBF** is INTREQ bit 11, and the UART reports it in SERDATR bit 14.
   The UART does not own the flag — clearing the interrupt clears it — so
   the interrupt controller exports a mirror.

@@ -71,15 +71,18 @@ s = s.replace("            vclamp = v[6] ? 7\x27d64 : {1\x27b0, v[5:0]};",
 '
 
 mutate "channel 3 on the right instead of the left" paula8364/paula_audio.sv '
-s = s.replace("""        left  = scale(samp[0], vol[0]) + scale(samp[3], vol[3]);
-        right = scale(samp[1], vol[1]) + scale(samp[2], vol[2]);""",
-"""        left  = scale(samp[0], vol[0]) + scale(samp[2], vol[2]);
-        right = scale(samp[1], vol[1]) + scale(samp[3], vol[3]);""")
+s = s.replace("""              + (is_mod[3] ? 16\x27sd0 : scale(samp[3], vol[3]));
+        right = (is_mod[1] ? 16\x27sd0 : scale(samp[1], vol[1]))
+              + (is_mod[2] ? 16\x27sd0 : scale(samp[2], vol[2]));""",
+"""              + (is_mod[2] ? 16\x27sd0 : scale(samp[2], vol[2]));
+        right = (is_mod[1] ? 16\x27sd0 : scale(samp[1], vol[1]))
+              + (is_mod[3] ? 16\x27sd0 : scale(samp[3], vol[3]));""")
 '
 
 mutate "both sides carry every channel" paula8364/paula_audio.sv '
-s = s.replace("        right = scale(samp[1], vol[1]) + scale(samp[2], vol[2]);",
-              "        right = left;")
+s = s.replace("""        right = (is_mod[1] ? 16\x27sd0 : scale(samp[1], vol[1]))
+              + (is_mod[2] ? 16\x27sd0 : scale(samp[2], vol[2]));""",
+"""        right = left;""")
 '
 
 mutate "all four channels share one register decode" paula8364/paula_audio.sv '
@@ -154,6 +157,72 @@ s = s.replace("""        if (rst)
 """        if (1\x27b0)
             datbuf <= 16\x27d0;
         else if (pbufld && cck)""")
+'
+
+# ---- audio modulation ----------------------------------------------------
+
+mutate "modulation does nothing" paula8364/paula_audio.sv '
+s = s.replace("    wire [3:0] is_mod  = mod_per | mod_vol;",
+              "    wire [3:0] is_mod  = 4\x27b0000;")
+'
+
+mutate "a modulating channel is still heard" paula8364/paula_audio.sv '
+s = s.replace("""        left  = (is_mod[0] ? 16\x27sd0 : scale(samp[0], vol[0]))
+              + (is_mod[3] ? 16\x27sd0 : scale(samp[3], vol[3]));
+        right = (is_mod[1] ? 16\x27sd0 : scale(samp[1], vol[1]))
+              + (is_mod[2] ? 16\x27sd0 : scale(samp[2], vol[2]));""",
+"""        left  = scale(samp[0], vol[0]) + scale(samp[3], vol[3]);
+        right = scale(samp[1], vol[1]) + scale(samp[2], vol[2]);""")
+'
+
+mutate "the period and volume bits swap" paula8364/paula_audio.sv '
+s = s.replace("""    wire [3:0] mod_per = {1\x27b0, adkcon_mod[6:4]};   // channel n -> n+1
+    wire [3:0] mod_vol = {1\x27b0, adkcon_mod[2:0]};""",
+"""    wire [3:0] mod_per = {1\x27b0, adkcon_mod[2:0]};   // channel n -> n+1
+    wire [3:0] mod_vol = {1\x27b0, adkcon_mod[6:4]};""")
+'
+
+mutate "a modulating word lands in the wrong register" paula8364/paula_audio.sv '
+s = s.replace("                                 : (want_per ? 3\x27d3 : 3\x27d4);",
+              "                                 : (want_per ? 3\x27d4 : 3\x27d3);")
+'
+
+mutate "the modulation goes to the wrong channel" paula8364/paula_audio.sv '
+s = s.replace("""        wire from_below = (ch > 0) && is_mod[(ch > 0) ? ch - 1 : 0]
+                                  && dat_wr[(ch > 0) ? ch - 1 : 0];""",
+"""        wire from_below = is_mod[ch] && dat_wr[ch];""")
+'
+
+mutate "with both bits set only the volume is used" paula8364/paula_audio.sv '
+s = s.replace("        wire want_per = (below_per && below_vol) ? ~below_ph : below_per;",
+              "        wire want_per = (below_per && below_vol) ? 1\x27b0 : below_per;")
+'
+
+mutate "with both bits set only the period is used" paula8364/paula_audio.sv '
+s = s.replace("        wire want_per = (below_per && below_vol) ? ~below_ph : below_per;",
+              "        wire want_per = (below_per && below_vol) ? 1\x27b1 : below_per;")
+'
+
+mutate "the alternation does not alternate" paula8364/paula_audio.sv '
+s = s.replace("                mod_phase[ch] <= ~mod_phase[ch];",
+              "                mod_phase[ch] <= mod_phase[ch];")
+'
+
+mutate "the alternation starts with the volume" paula8364/paula_audio.sv '
+s = s.replace("        wire want_per = (below_per && below_vol) ? ~below_ph : below_per;",
+              "        wire want_per = (below_per && below_vol) ? below_ph : below_per;")
+'
+
+# NOT MUTATED. Ungating the register address for a modulating channel
+# only differs for a channel that is BOTH a modulator and modulated --
+# channel 1 with USE0V1 and USE1V2 set -- and what it changes there is
+# which of two registers gets a word that is overwritten either way.
+# The mutation below says the load-bearing half of it instead: a
+# modulating channel must still SEE its own data word, because that is
+# what keeps its DMA running and its own period is the modulation rate.
+mutate "a modulating channel no longer sees its own data word" paula8364/paula_audio.sv '
+s = s.replace("        wire       ch_we   = sel | from_below;",
+              "        wire       ch_we   = (is_mod[ch] ? 1\x27b0 : sel) | from_below;")
 '
 
 mut_summary
