@@ -24,6 +24,14 @@ lint_off -rule UNUSEDSIGNAL -file "*/cia8520_int.sv" -match "*'din'[6:5]*"
 // (START). Bits 7..1 are not part of the register on the chip either.
 lint_off -rule UNUSEDSIGNAL -file "*/paula_pots.sv" -match "*'din'[7:1]*"
 
+// Gayle decodes 4 KB pages (address bits 15..12) and the ATA register
+// within a page (bits 4..2), so bits 11..5 and bit 1 take no part --
+// the IDE connector gets the low address lines directly. Its own
+// registers live in the top bits of the word, so the low twelve bits of
+// a write are not part of any of them.
+lint_off -rule UNUSEDSIGNAL -file "*/gayle.sv" -match "*'addr'[11:5,1]*"
+lint_off -rule UNUSEDSIGNAL -file "*/gayle.sv" -match "*'din'[11:0]*"
+
 // The keyboard's timing constants are given in microseconds as plain
 // ints so they read like the datasheet's figures; the helper truncates
 // them to the counter's width, and the top bits of a 32-bit int are
