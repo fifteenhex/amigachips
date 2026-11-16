@@ -1,0 +1,202 @@
+# 8372A / 8375 Fat(ter) Agnus — the ECS Agnus
+
+Status: **done** — 44 checks, 28 mutations, 8237 cells / 1303 flops
+(an 8370 is 7368 / 1158, so ECS costs 869 cells and 145 flops). Verified in simulation only.
+`rtl/agnus8367/agnus_ecs.sv`, which is the tie-off; the behaviour lives
+in `agnus_beam.sv` and `agnus_bpldma.sv` behind an `ECS` parameter, and
+the rest of the chip is [Fat Agnus](agnus8367.md#fat-agnus--8370--8371).
+
+The same die, as far as this recreation is concerned, in two packages:
+the **8372A** is the DIP-84 an A500 or A2000 can take, and the **8375**
+is the PLCC-120 of the A600, A1200 and A3000. The difference is how much
+chip RAM they address — 1 MB and 2 MB — and that is a parameter.
+
+| Addition | Where |
+|---|---|
+| **the chip identification** | VPOSR bits 14..8, `agnus_fat.sv` |
+| **a programmable beam** | BEAMCON0 + eleven registers, `agnus_beam.sv` |
+| **an 11-bit vertical counter** | `agnus_beam.sv` |
+| **DIWHIGH** | `agnus_bpldma.sv` |
+| **1 MB or 2 MB of chip RAM** | the address mask in `agnus_fat.sv` |
+
+## The identification
+
+Software asks the chip what it is by reading VPOSR and looking at bits
+14..8: zero is an OCS Agnus, non-zero is this. Kickstart uses it to
+decide whether the ECS display modes exist and how much chip RAM to put
+on the free list, so getting it wrong does not produce a subtle
+difference — it produces a machine with the wrong amount of memory.
+
+| Bit of the word | Meaning |
+|---|---|
+| 15 | LOF — **not** part of the identification |
+| 13 | ECS Agnus |
+| 12 | **NTSC mode** |
+| 9 | AGA (Alice) |
+| 7 | LOL — not part of it either |
+
+**Bit 12 is live.** It is not the PAL/NTSC pin: it follows BEAMCON0's
+PAL bit, which software can change. An A500+ switched to 60 Hz from
+software reports NTSC afterwards, and a core that reports the pin tells
+a lie that a program checking "am I in PAL?" believes.
+
+The pin still decides at **reset**, which is how a machine comes up in
+its own standard before any software runs: BEAMCON0's reset value has
+the PAL bit set from it.
+
+**UNVERIFIED: the values.** $20 for the ECS Agnus and bit 12 for NTSC
+are what minimig uses and what WinUAE ORs in; nothing found so far
+distinguishes an 8372A from an 8375 in that field, which fits — software
+asks the memory how big it is, not the chip. `CHIP_ID` is a parameter
+for that reason.
+
+## The programmable beam
+
+This is the real content of the chip. BEAMCON0 at `$1DC` plus eleven
+registers replace the fixed PAL and NTSC timings with whatever software
+asks for, which is what the productivity and super-hires modes are
+built on and how an A3000 drives a VGA monitor at all.
+
+| Register | Address | What |
+|---|---|---|
+| HTOTAL | `$1C0` | the **last** colour clock of a line |
+| HSSTOP | `$1C2` | horizontal sync end |
+| HBSTRT | `$1C4` | horizontal blank start |
+| HBSTOP | `$1C6` | horizontal blank end |
+| VTOTAL | `$1C8` | the **last** line of a frame |
+| VSSTOP | `$1CA` | vertical sync end |
+| VBSTRT | `$1CC` | vertical blank start |
+| VBSTOP | `$1CE` | vertical blank end |
+| BEAMCON0 | `$1DC` | the enables |
+| HSSTRT | `$1DE` | horizontal sync start |
+| VSSTRT | `$1E0` | vertical sync start |
+| HCENTER | `$1E2` | sync position in the long field |
+
+BEAMCON0's bits, with the ones this implementation acts on in bold:
+
+| Bit | Name | Meaning |
+|---|---|---|
+| 14 | HARDDIS | ignore the hard stops |
+| 13 | LPENDIS | light pen disable |
+| **12** | **VARVBEN** | use VBSTRT/VBSTOP |
+| **11** | **LOLDIS** | no long lines |
+| 10 | CSCBEN | composite sync on /CSY |
+| **9** | **VARVSYEN** | use VSSTRT/VSSTOP |
+| **8** | **VARHSYEN** | use HSSTRT/HSSTOP |
+| **7** | **VARBEAMEN** | use HTOTAL/VTOTAL — the master switch |
+| 6 | DISPLAYDUAL | |
+| **5** | **PAL** | PAL rather than NTSC |
+| 4 | VARCSYEN | |
+| 3 | BLANKEN | |
+| 2..0 | CSYNCTRUE, VSYNCTRUE, HSYNCTRUE | sync polarities |
+
+**VARBEAMEN is a master switch and the separate enables are not
+redundant.** Software writes eleven registers one at a time; if each
+took effect as it was written the display would be garbage in between.
+And "a programmable line length with the standard sync position" is a
+real configuration, which is why VARHSYEN exists at all. Every selector
+here therefore needs VARBEAMEN *and* its own enable.
+
+**HTOTAL and VTOTAL name the last count, not the length.** The line is
+`HTOTAL + 1` colour clocks. Off by one here gives a picture that drifts
+sideways by one pixel per line — a diagonal shear, which looks like a
+monitor fault rather than a register fault.
+
+**They are in colour clocks here.** minimig shifts these registers left
+by one because its horizontal counter runs at twice the colour clock;
+this one counts colour clocks, and copying the shift would put every
+programmable mode out by a factor of two. The mutation suite has that
+exact mutation in it.
+
+**Blanking is a flip-flop, not a comparison.** The horizontal blank
+*wraps around the end of a line* — it starts late and finishes early in
+the next one — which a `h >= hbstrt && h < hbstop` comparison cannot
+express. Worse, the default VBSTRT is line 0, where `v >= vbstrt` is
+true for the whole frame and blanks the entire display. So blanking is
+set at the start position and cleared at the stop position, which is
+what the chip does and what makes the defaults mean what they say.
+
+### Long lines
+
+An NTSC line is 227.5 colour clocks on average because the lines
+**alternate** between 227 and 228. **LOL** (VPOSR bit 7) says which kind
+of line the beam is on, and **LOLDIS** switches the alternation off —
+which a programmable mode needs, because a line that is sometimes one
+colour clock longer puts a VGA monitor's sync out.
+
+PAL has no long lines at all: 227 is not an average of anything. A core
+that toggles LOL in PAL tells software a lie about a PAL machine, so
+that is a mutation too.
+
+LOL is read at the *start* of the line it describes. `line_start` is
+high on the **last** colour clock of a line — it is what makes the
+counter wrap — so at the moment the line count rolls over, LOL still
+describes the line that is ending. The testbench reads it one colour
+clock later for that reason, and the first version of the check did not
+and compared against whichever answer happened to fit.
+
+### The vertical counter is eleven bits
+
+Because VTOTAL is: a programmable mode may have more than 512 lines.
+VPOSR reports V10..V8 in bits 2..0 and VPOS writes all three, where OCS
+has one bit in each. The copper's comparison stays nine bits on every
+Agnus, ECS included — a wait cannot name a line above 511 whatever
+VTOTAL says.
+
+On an OCS part the top two bits read zero and nothing else changes,
+which is checked by the OCS suites still passing unaltered.
+
+## DIWHIGH
+
+`$1E4`. On OCS the display window's high bits are not stored anywhere —
+the hardware makes them up, which is the +256 rule. ECS keeps them in a
+register:
+
+| Bits | What |
+|---|---|
+| 2..0 | V10..V8 of DIWSTRT |
+| 5 | H8 of DIWSTRT |
+| 10..8 | V10..V8 of DIWSTOP |
+| 13 | H8 of DIWSTOP |
+
+**And the rule that makes it safe: writing DIWSTRT or DIWSTOP puts the
+made-up values back.** That is why DIWHIGH is optional — software
+written for an OCS machine sets the display window the old way and gets
+the old behaviour on an ECS chip, because its own DIWSTRT write undoes
+whatever was left in DIWHIGH. A core that kept the high bits across a
+DIWSTRT write would show a correct display until some other program had
+touched DIWHIGH, which is the worst kind of bug to find.
+
+Note that each write only restores **its own** half: writing DIWSTRT
+resets the start's high bits and leaves the stop's alone.
+
+The layout above is not guessable and is taken from minimig.
+
+## What is not implemented
+
+Each carries a named lint waiver in `rtl/amigachips.vlt`.
+
+**BEAMCON0's remaining bits** — HARDDIS, LPENDIS, CSCBEN, DISPLAYDUAL,
+VARCSYEN, BLANKEN and the three sync polarity bits. The register stores
+them and reads them back and nothing acts on them. The polarities
+decide whether a pulse is active high or low *on the pin*, so they
+belong to the pad layer rather than to the counters.
+
+**HCENTER** positions the vertical sync pulse in the long field of an
+interlaced programmable mode, which needs a half-line sync these
+counters do not generate.
+
+**The ECS display modes themselves** — productivity and super-hires are
+Denise's side of the work (bandwidth and pixel clock), and belong to
+Super Denise. Agnus's part of them is the programmable beam, which is
+here.
+
+## Open questions
+
+1. **The identification values**, as above.
+2. **Whether an 8375 differs from an 8372A in any software-visible way**
+   beyond the address range. Nothing found so far says it does.
+3. **The sync and blank defaults.** They are the OCS ones, which are
+   themselves parameters with approximate values — see
+   [agnus8367.md](agnus8367.md). A programmable mode overrides all of
+   them, so this matters least where it is most used.

@@ -97,6 +97,21 @@ lint_off -rule UNUSEDSIGNAL -file "*/denise_priority.sv" -match "*'din'[15:7]*"
 // Remove this waiver when the modulation is built.
 lint_off -rule UNUSEDSIGNAL -file "*/paula8364.sv" -match "*'adkcon'*"
 
+// BEAMCON0's remaining bits are RECORDED GAPS, not style choices: see
+// "the programmable beam" in doc/agnus_ecs.md. Bit 14 HARDDIS (let the
+// beam run past the hard stops), 13 LPENDIS (light pen), 10 CSCBEN
+// (composite sync on /CSY), 6 DISPLAYDUAL, 4 VARCSYEN, 3 BLANKEN, and
+// 2..0 CSYNCTRUE/VSYNCTRUE/HSYNCTRUE -- the sync polarities, which
+// decide whether a pulse is active high or low on the pin and so
+// belong to the pad layer rather than to the counters. The register
+// stores all of them and reads them back; nothing acts on them.
+lint_off -rule UNUSEDSIGNAL -file "*/agnus_beam.sv" -match "*'beamcon0'*"
+
+// HCENTER positions the vertical sync pulse in the LONG field of an
+// interlaced programmable mode, which needs a half-line sync this
+// counter does not generate. Stored and read back; a recorded gap.
+lint_off -rule UNUSEDSIGNAL -file "*/agnus_beam.sv" -match "*'hcenter'*"
+
 // A flop with BOTH a declaration initialiser and a process assignment.
 // That is how you get a power-on value on an FPGA: Xilinx and Intel
 // both honour the initial value in the bitstream, so the chip comes up

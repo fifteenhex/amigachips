@@ -44,7 +44,11 @@
 
 `default_nettype none
 
-module agnus_bpldma (
+module agnus_bpldma #(
+    // 0 = OCS, 1 = ECS. ECS adds DIWHIGH: the display window's high
+    // bits as real register bits instead of made-up ones.
+    parameter int ECS = 0
+) (
     input  var logic         clk,
     input  var logic         rst,
 
@@ -53,7 +57,7 @@ module agnus_bpldma (
     input  var logic [15:0]  din,
 
     input  var logic [8:0]   hpos,
-    input  var logic [8:0]   vpos,
+    input  var logic [10:0]  vpos,
     input  var logic         line_end,     // last colour clock of a line
     input  var logic [3:0]   bpu,          // BPLCON0 bits 14..12
 
@@ -74,6 +78,7 @@ module agnus_bpldma (
     localparam logic [8:0] A_BPL1PTH = 9'h0E0;
     localparam logic [8:0] A_DIWSTRT = 9'h08E;
     localparam logic [8:0] A_DIWSTOP = 9'h090;
+    localparam logic [8:0] A_DIWHIGH = 9'h1E4;   // ECS only
     localparam logic [8:0] A_DDFSTRT = 9'h092;
     localparam logic [8:0] A_DDFSTOP = 9'h094;
     localparam logic [8:0] A_BPL1MOD = 9'h108;
@@ -83,6 +88,17 @@ module agnus_bpldma (
     logic [15:0] mod1, mod2;
     logic [15:0] diwstrt, diwstop;
     logic [7:0]  ddfstrt, ddfstop;
+
+    // THE DISPLAY WINDOW'S HIGH BITS, which on OCS are not stored
+    // anywhere: the hardware makes them up (see the +256 rule above).
+    // ECS keeps them in DIWHIGH at $1E4 -- and the rule that matters is
+    // that writing DIWSTRT or DIWSTOP puts the made-up values BACK.
+    // That is what makes DIWHIGH optional: software written for an OCS
+    // machine sets the display window the old way and gets the old
+    // behaviour on an ECS chip, because its DIWSTRT write undoes
+    // whatever was in DIWHIGH.
+    logic [2:0] vstrt_hi, vstop_hi;
+    logic       hstrt_hi, hstop_hi;
 
     // Pointers are high word then low word per plane, from $0E0.
     wire [7:0] ptr_off = addr - A_BPL1PTH[8:1];
@@ -94,8 +110,12 @@ module agnus_bpldma (
         if (rst) begin
             mod1    <= 16'd0;
             mod2    <= 16'd0;
-            diwstrt <= 16'd0;
-            diwstop <= 16'd0;
+            diwstrt  <= 16'd0;
+            diwstop  <= 16'd0;
+            vstrt_hi <= 3'd0;
+            vstop_hi <= 3'd1;    // = {2'b00, ~diwstop[15]} for $0000
+            hstrt_hi <= 1'b0;
+            hstop_hi <= 1'b1;
             ddfstrt <= 8'd0;
             ddfstop <= 8'd0;
             for (int i = 0; i < 6; i++) ptr[i] <= '0;
@@ -107,8 +127,26 @@ module agnus_bpldma (
                 end
                 if (addr == A_BPL1MOD[8:1]) mod1    <= din;
                 if (addr == A_BPL2MOD[8:1]) mod2    <= din;
-                if (addr == A_DIWSTRT[8:1]) diwstrt <= din;
-                if (addr == A_DIWSTOP[8:1]) diwstop <= din;
+                if (addr == A_DIWSTRT[8:1]) begin
+                    diwstrt  <= din;
+                    vstrt_hi <= 3'd0;
+                    hstrt_hi <= 1'b0;
+                end
+                if (addr == A_DIWSTOP[8:1]) begin
+                    diwstop  <= din;
+                    vstop_hi <= {2'b00, ~din[15]};
+                    hstop_hi <= 1'b1;
+                end
+                // DIWHIGH's layout is not guessable and is taken from
+                // minimig: V10..V8 of the START in bits 2..0 and H8 of
+                // the start in bit 5; V10..V8 of the STOP in bits 10..8
+                // and H8 of the stop in bit 13.
+                if (ECS != 0 && addr == A_DIWHIGH[8:1]) begin
+                    vstrt_hi <= din[2:0];
+                    hstrt_hi <= din[5];
+                    vstop_hi <= din[10:8];
+                    hstop_hi <= din[13];
+                end
                 if (addr == A_DDFSTRT[8:1]) ddfstrt <= din[7:0];
                 if (addr == A_DDFSTOP[8:1]) ddfstop <= din[7:0];
             end
@@ -136,10 +174,14 @@ module agnus_bpldma (
     // The start registers supply eight bits and a zero ninth; the stop
     // registers supply eight bits and a ninth the hardware makes up --
     // always 1 horizontally, and the complement of bit 7 vertically.
-    wire [8:0] diw_vstart = {1'b0,            diwstrt[15:8]};
-    wire [8:0] diw_vstop  = {~diwstop[15],    diwstop[15:8]};
-    wire [8:0] diw_hstart = {1'b0,            diwstrt[7:0]};
-    wire [8:0] diw_hstop  = {1'b1,            diwstop[7:0]};
+    //
+    // On OCS the four high fields are not registers: they hold the
+    // made-up values for good, so this is the same expression it always
+    // was. On ECS they are DIWHIGH.
+    wire [10:0] diw_vstart = {vstrt_hi, diwstrt[15:8]};
+    wire [10:0] diw_vstop  = {vstop_hi, diwstop[15:8]};
+    wire [8:0]  diw_hstart = {hstrt_hi, diwstrt[7:0]};
+    wire [8:0]  diw_hstop  = {hstop_hi, diwstop[7:0]};
 
     wire v_in = (vpos >= diw_vstart) & (vpos < diw_vstop);
     wire h_in = (hpos >= diw_hstart) & (hpos < diw_hstop);

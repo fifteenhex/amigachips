@@ -42,6 +42,10 @@ module agnus_fat #(
     // Chip RAM in 512 KB units: 1 = 8370/8371, 2 = 8372A, 4 = 8375.
     parameter int CHIP_RAM_512K = 1,
 
+    // 0 = OCS (8370/8371), 1 = ECS (8372A/8375): the programmable beam
+    // and DIWHIGH. See agnus_ecs.sv, which is those parts.
+    parameter int ECS = 0,
+
     // VPOSR bits 14..8. Zero on OCS; software tests for non-zero to
     // detect an ECS Agnus. See the note above.
     parameter logic [6:0] CHIP_ID = 7'h00
@@ -85,7 +89,7 @@ module agnus_fat #(
 
     // ---- timing out ----
     output var logic [8:0]   hpos,
-    output var logic [8:0]   vpos,
+    output var logic [10:0]  vpos,
     output var logic         line_start,
     output var logic         diw_active,
     output var logic         hsync,
@@ -93,6 +97,8 @@ module agnus_fat #(
     output var logic         hblank,
     output var logic         vblank,
     output var logic         lof,
+    output var logic         lol,
+    output var logic         pal_mode,
     output var logic         int_vertb,
     output var logic         int_blit,
     output var logic         diw_line,    // this LINE is a display line
@@ -109,7 +115,7 @@ module agnus_fat #(
     logic [15:0] agnus_dout;
     logic        mem_ack;
 
-    agnus8367 u_agnus (
+    agnus8367 #(.ECS(ECS)) u_agnus (
         .clk(clk), .rst(rst), .cck(cck),
         .ntsc(ntsc), .lace(lace),
         .cpu_we(cpu_we), .cpu_addr(cpu_addr), .cpu_din(cpu_din),
@@ -124,7 +130,8 @@ module agnus_fat #(
         .hpos(hpos), .vpos(vpos), .line_start(line_start),
         .diw_active(diw_active),
         .hsync(hsync), .vsync(vsync), .hblank(hblank), .vblank(vblank),
-        .lof(lof), .diw_line(diw_line), .refresh(refresh),
+        .lof(lof), .lol(lol), .pal_mode(pal_mode),
+        .diw_line(diw_line), .refresh(refresh),
         .int_vertb(int_vertb), .int_blit(int_blit)
     );
 
@@ -137,10 +144,17 @@ module agnus_fat #(
 
     wire sel_vposr = ~cpu_we & (cpu_addr == A_VPOSR[8:1]);
 
+    // The identification is part tie-off plus ONE live bit: bit 12 of
+    // the word says the chip is in NTSC mode, and on an ECS part that
+    // follows BEAMCON0's PAL bit rather than the pin, because software
+    // can change it. Bit 12 of the word is bit 4 of this field.
+    wire [6:0] ident = CHIP_ID
+                     | ((ECS != 0 && !pal_mode) ? 7'b0010000 : 7'b0000000);
+
     always_comb begin
         dout = agnus_dout;
         if (sel_vposr)
-            dout = {agnus_dout[15], CHIP_ID, agnus_dout[7:0]};
+            dout = {agnus_dout[15], ident, agnus_dout[7:0]};
     end
 
     // ---- the chip RAM wrap ----------------------------------------------------

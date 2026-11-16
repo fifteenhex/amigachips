@@ -37,7 +37,11 @@
 
 `default_nettype none
 
-module agnus8367 (
+module agnus8367 #(
+    // 0 = OCS (8361/8367/8370/8371), 1 = ECS (8372A/8375): the
+    // programmable beam and the ECS display window.
+    parameter int ECS = 0
+) (
     input  var logic         clk,
     input  var logic         rst,
     input  var logic         cck,          // colour clock enable
@@ -79,7 +83,7 @@ module agnus8367 (
 
     // ---- timing out, for Denise ----
     output var logic [8:0]   hpos,
-    output var logic [8:0]   vpos,
+    output var logic [10:0]  vpos,
     output var logic         line_start,
     output var logic         diw_active,
     output var logic         hsync,
@@ -87,6 +91,8 @@ module agnus8367 (
     output var logic         hblank,
     output var logic         vblank,
     output var logic         lof,          // this is a long frame
+    output var logic         lol,          // this LINE is the long one
+    output var logic         pal_mode,     // BEAMCON0 PAL, or ~ntsc
     output var logic         diw_line,     // this LINE is a display line
     output var logic         refresh,      // this slot is a DRAM refresh
 
@@ -147,11 +153,11 @@ module agnus8367 (
     logic [15:0] dout_beam;
     logic        frame_start;
 
-    agnus_beam u_beam (
+    agnus_beam #(.ECS(ECS)) u_beam (
         .clk(clk), .rst(rst), .cck(cck),
         .ntsc(ntsc), .lace(lace),
         .we(reg_we), .addr(reg_addr), .din(reg_din), .dout(dout_beam),
-        .hpos(hpos), .vpos(vpos), .lof(lof),
+        .hpos(hpos), .vpos(vpos), .lof(lof), .lol(lol), .pal_mode(pal_mode),
         .line_start(line_start), .frame_start(frame_start),
         .hsync(hsync), .vsync(vsync), .hblank(hblank), .vblank(vblank)
     );
@@ -167,7 +173,7 @@ module agnus8367 (
     logic [2:0]  fetch_plane;
     logic        display_window;
 
-    agnus_bpldma u_bpldma (
+    agnus_bpldma #(.ECS(ECS)) u_bpldma (
         .clk(clk), .rst(rst),
         .we(reg_we), .addr(reg_addr), .din(reg_din),
         .hpos(hpos), .vpos(vpos), .line_end(line_start), .bpu(bpu),
@@ -217,7 +223,10 @@ module agnus8367 (
         .clk(clk), .rst(rst),
         .we(reg_we), .addr(reg_addr), .din(reg_din),
         .dma_ena(1'b1),           // gated by the allocator's COPEN
-        .vpos(vpos), .hpos(hpos),
+        // The copper's comparison is 9 bits of vertical position on
+        // every Agnus, ECS included: a wait cannot name a line above
+        // 511 whatever VTOTAL says.
+        .vpos(vpos[8:0]), .hpos(hpos),
         .blitter_busy(blt_busy),
         .vblank_start(frame_start),
         .dma_req(cop_dma_req), .dma_addr(cop_dma_addr),

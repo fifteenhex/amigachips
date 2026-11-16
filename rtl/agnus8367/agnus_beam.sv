@@ -24,6 +24,18 @@
 // is, and it is both readable and writable -- software can force a
 // field, which is how some demos get a stable interlaced picture.
 //
+// ECS. An 8372A or 8375 adds a PROGRAMMABLE beam: BEAMCON0 at $1DC and
+// eleven registers that give the line length, the frame length and the
+// sync and blanking positions outright. That is how an A3000 drives a
+// VGA monitor and how the productivity modes exist at all. Set ECS = 0
+// and none of it is there, which is the OCS part: writes to those
+// addresses do nothing, exactly as on an 8367.
+//
+// The vertical counter is ELEVEN bits on ECS, because VTOTAL is -- a
+// programmable mode may have more than 512 lines. OCS parts never get
+// past 313, so the top two bits read zero there and nothing else
+// changes.
+//
 // UNVERIFIED: the sync pulse positions below. The line and frame lengths
 // are solid -- they fall out of the frame rates -- but exactly which
 // colour clock HSYNC starts on, and which lines carry VSYNC, are
@@ -37,6 +49,10 @@
 `default_nettype none
 
 module agnus_beam #(
+    // 0 = OCS (8361/8367/8370/8371), 1 = ECS (8372A/8375). ECS adds
+    // BEAMCON0 and the programmable beam registers.
+    parameter int ECS = 0,
+
     // Colour clocks per line. PAL is always 227; NTSC alternates 227
     // and 228 to make 227.5 on average.
     parameter int H_LEN_PAL   = 227,
@@ -68,8 +84,10 @@ module agnus_beam #(
     output var logic [15:0] dout,
 
     output var logic [8:0]  hpos,
-    output var logic [8:0]  vpos,
+    output var logic [10:0] vpos,        // eleven bits: ECS VTOTAL is
     output var logic        lof,         // this is a long frame
+    output var logic        lol,         // this LINE is the long one
+    output var logic        pal_mode,    // BEAMCON0 PAL, or ~ntsc
     output var logic        line_start,  // first colour clock of a line
     output var logic        frame_start, // first colour clock of a frame
     output var logic        hsync,
@@ -83,43 +101,134 @@ module agnus_beam #(
     localparam logic [8:0] A_VPOS   = 9'h02A;
     localparam logic [8:0] A_VHPOS  = 9'h02C;
 
+    // ECS only. The addresses are contiguous from $1C0 apart from the
+    // three that were added last and had to go above BEAMCON0.
+    localparam logic [8:0] A_HTOTAL   = 9'h1C0;
+    localparam logic [8:0] A_HSSTOP   = 9'h1C2;
+    localparam logic [8:0] A_HBSTRT   = 9'h1C4;
+    localparam logic [8:0] A_HBSTOP   = 9'h1C6;
+    localparam logic [8:0] A_VTOTAL   = 9'h1C8;
+    localparam logic [8:0] A_VSSTOP   = 9'h1CA;
+    localparam logic [8:0] A_VBSTRT   = 9'h1CC;
+    localparam logic [8:0] A_VBSTOP   = 9'h1CE;
+    localparam logic [8:0] A_BEAMCON0 = 9'h1DC;
+    localparam logic [8:0] A_HSSTRT   = 9'h1DE;
+    localparam logic [8:0] A_VSSTRT   = 9'h1E0;
+    localparam logic [8:0] A_HCENTER  = 9'h1E2;
+
     wire sel_vposr  = (addr == A_VPOSR[8:1]);
     wire sel_vhposr = (addr == A_VHPOSR[8:1]);
     wire wr_vpos    = we & (addr == A_VPOS[8:1]);
     wire wr_vhpos   = we & (addr == A_VHPOS[8:1]);
 
-    logic [8:0] h, v;
-    logic       lof_q;
-    logic       halfline;   // NTSC: this line is the long one
+    logic [8:0]  h;
+    logic [10:0] v;
+    logic        lof_q;
+    logic        lol_q;     // NTSC: this line is the long one
+
+    // ---- BEAMCON0 and the programmable beam -------------------------------
+    //
+    // ECS only: on an OCS part these flops are never written, every
+    // selector below is constant, and synthesis removes the lot.
+    //
+    // BEAMCON0's reset value has the PAL bit following the chip's own
+    // PAL/NTSC wiring, so a machine comes up in its own standard even
+    // before software touches the register.
+    logic [15:0] beamcon0;
+
+    wire varvben   = beamcon0[12];   // use VBSTRT/VBSTOP
+    wire loldis    = beamcon0[11];   // no long lines at all
+    wire varvsyen  = beamcon0[9];    // use VSSTRT/VSSTOP
+    wire varhsyen  = beamcon0[8];    // use HSSTRT/HSSTOP
+    wire varbeamen = beamcon0[7];    // use HTOTAL/VTOTAL -- the master
+    wire pal_bit   = beamcon0[5];
+
+    logic [8:0]  htotal, hsstrt, hsstop, hbstrt, hbstop, hcenter;
+    logic [10:0] vtotal, vsstrt, vsstop, vbstrt, vbstop;
+
+    always_ff @(posedge clk) begin
+        if (rst) begin
+            beamcon0 <= {10'b0, ~ntsc, 5'b0};
+            htotal   <= 9'(H_LEN_PAL - 1);
+            hsstrt   <= 9'(HSYNC_START);
+            hsstop   <= 9'(HSYNC_END);
+            hbstrt   <= 9'd0;
+            hbstop   <= 9'(HBLANK_END);
+            hcenter  <= 9'(H_LEN_PAL / 2);
+            vtotal   <= 11'(V_LEN_PAL - 1);
+            vsstrt   <= 11'(VSYNC_START);
+            vsstop   <= 11'(VSYNC_END);
+            vbstrt   <= 11'd0;
+            vbstop   <= 11'(VBLANK_END);
+        end else if (we && ECS != 0) begin
+            // HTOTAL and the horizontal positions are EIGHT bits in the
+            // register and nine in the counter: the registers name a
+            // colour clock, which is what this counter counts. (minimig
+            // shifts them left by one because its counter runs at twice
+            // the colour clock; ours does not, and a shift here would
+            // put every programmable mode out by a factor of two.)
+            case (addr)
+            A_HTOTAL[8:1]   : htotal   <= {1'b0, din[7:0]};
+            A_HSSTRT[8:1]   : hsstrt   <= {1'b0, din[7:0]};
+            A_HSSTOP[8:1]   : hsstop   <= {1'b0, din[7:0]};
+            A_HBSTRT[8:1]   : hbstrt   <= {1'b0, din[7:0]};
+            A_HBSTOP[8:1]   : hbstop   <= {1'b0, din[7:0]};
+            A_HCENTER[8:1]  : hcenter  <= {1'b0, din[7:0]};
+            A_VTOTAL[8:1]   : vtotal   <= din[10:0];
+            A_VSSTRT[8:1]   : vsstrt   <= din[10:0];
+            A_VSSTOP[8:1]   : vsstop   <= din[10:0];
+            A_VBSTRT[8:1]   : vbstrt   <= din[10:0];
+            A_VBSTOP[8:1]   : vbstop   <= din[10:0];
+            A_BEAMCON0[8:1] : beamcon0 <= din;
+            default         : ;
+            endcase
+        end
+    end
+
+    // The PAL/NTSC pin decides until software says otherwise, and on an
+    // OCS part it decides for good.
+    assign pal_mode = (ECS != 0) ? pal_bit : ~ntsc;
 
     // ---- line and frame lengths ------------------------------------------
-    wire [8:0] h_len = ntsc
-                     ? 9'(H_LEN_NTSC + (NTSC_HALFLINE && halfline ? 1 : 0))
-                     : 9'(H_LEN_PAL);
+    //
+    // HTOTAL and VTOTAL name the HIGHEST count, so the length is one
+    // more. VARBEAMEN is the master switch: with it clear the
+    // programmable registers are ignored however they are set, which is
+    // what lets software write them before switching over.
+    wire [8:0] h_len_fixed = pal_mode
+                           ? 9'(H_LEN_PAL)
+                           : 9'(H_LEN_NTSC + (NTSC_HALFLINE && lol_q ? 1 : 0));
+
+    wire [8:0] h_len = varbeamen ? (htotal + 9'd1) : h_len_fixed;
 
     // A long frame has one extra line, and only when interlaced -- a
     // non-interlaced display is every frame the same length.
-    wire [8:0] v_len = (ntsc ? 9'(V_LEN_NTSC) : 9'(V_LEN_PAL))
-                     + 9'((lace && lof_q) ? 1 : 0);
+    wire [10:0] v_len = (varbeamen ? (vtotal + 11'd1)
+                                   : (pal_mode ? 11'(V_LEN_PAL)
+                                               : 11'(V_LEN_NTSC)))
+                      + 11'((lace && lof_q) ? 1 : 0);
 
     wire h_last = (h >= h_len - 9'd1);
-    wire v_last = (v >= v_len - 9'd1);
+    wire v_last = (v >= v_len - 11'd1);
 
     assign line_start  = cck & h_last;
     assign frame_start = cck & h_last & v_last;
 
     always_ff @(posedge clk) begin
         if (rst) begin
-            h        <= 9'd0;
-            v        <= 9'd0;
-            lof_q    <= 1'b0;
-            halfline <= 1'b0;
+            h     <= 9'd0;
+            v     <= 11'd0;
+            lof_q <= 1'b0;
+            lol_q <= 1'b0;
         end else begin
             // Software can place the beam. This is what VPOS/VHPOS are
             // for, and some copper tricks rely on it.
             if (wr_vpos) begin
-                v[8]  <= din[0];
-                lof_q <= din[15];
+                // ECS writes three bits of vertical position here, OCS
+                // one. The top two are V10 and V9, which only a
+                // programmable mode can reach.
+                v[10:8] <= (ECS != 0) ? din[2:0] : {2'b00, din[0]};
+                lof_q   <= din[15];
             end
             if (wr_vhpos) begin
                 v[7:0] <= din[15:8];
@@ -128,15 +237,23 @@ module agnus_beam #(
 
             if (cck) begin
                 if (h_last) begin
-                    h        <= 9'd0;
-                    halfline <= ~halfline;
+                    h <= 9'd0;
+                    // Long lines are an NTSC thing -- they are what
+                    // makes 227.5 the average -- so PAL never has one,
+                    // and ECS software can switch them off outright
+                    // with LOLDIS, which is how a programmable mode
+                    // gets every line exactly the same length.
+                    if (pal_mode || (loldis && varbeamen))
+                        lol_q <= 1'b0;
+                    else
+                        lol_q <= ~lol_q;
                     if (v_last) begin
-                        v <= 9'd0;
+                        v <= 11'd0;
                         // The field alternates only when interlaced.
                         if (lace)
                             lof_q <= ~lof_q;
                     end else begin
-                        v <= v + 9'd1;
+                        v <= v + 11'd1;
                     end
                 end else begin
                     h <= h + 9'd1;
@@ -148,21 +265,61 @@ module agnus_beam #(
     assign hpos = h;
     assign vpos = v;
     assign lof  = lof_q;
+    assign lol  = lol_q;
 
     // ---- sync and blanking -------------------------------------------------
-    assign hsync  = (h >= 9'(HSYNC_START)) & (h < 9'(HSYNC_END));
-    assign vsync  = (v >= 9'(VSYNC_START)) & (v < 9'(VSYNC_END));
-    assign hblank = (h < 9'(HBLANK_END));
-    assign vblank = (v < 9'(VBLANK_END));
+    //
+    // Each has its own enable, and every one of them needs VARBEAMEN as
+    // well: software sets up the registers, then throws the master
+    // switch. The fixed positions are the OCS ones and are what an OCS
+    // part always uses.
+    //
+    // Blanking is a FLIP-FLOP set at the start position and cleared at
+    // the stop position, not a comparison -- which matters because the
+    // horizontal blank wraps around the end of a line (it starts late
+    // and ends early in the next one) and because the default VBSTRT is
+    // line 0, where a comparison "v >= vbstrt" would be true for the
+    // whole frame and blank the entire display.
+    logic hblank_prog, vblank_prog;
+
+    always_ff @(posedge clk) begin
+        if (rst) begin
+            hblank_prog <= 1'b0;
+            vblank_prog <= 1'b0;
+        end else if (cck) begin
+            if (h == hbstop)      hblank_prog <= 1'b0;
+            else if (h == hbstrt) hblank_prog <= 1'b1;
+
+            if (line_start) begin
+                if (v == vbstop)      vblank_prog <= 1'b0;
+                else if (v == vbstrt) vblank_prog <= 1'b1;
+            end
+        end
+    end
+
+    assign hsync  = (varbeamen && varhsyen)
+                  ? ((h >= hsstrt) & (h < hsstop))
+                  : ((h >= 9'(HSYNC_START)) & (h < 9'(HSYNC_END)));
+    assign vsync  = (varbeamen && varvsyen)
+                  ? ((v >= vsstrt) & (v < vsstop))
+                  : ((v >= 11'(VSYNC_START)) & (v < 11'(VSYNC_END)));
+    assign hblank = varbeamen             ? hblank_prog : (h < 9'(HBLANK_END));
+    assign vblank = (varbeamen && varvben) ? vblank_prog : (v < 11'(VBLANK_END));
 
     // ---- reads ---------------------------------------------------------------
     //
     // VPOSR carries only the long-frame bit and the top bit of the
     // vertical counter; everything else is in VHPOSR. Bits 14..8 are the
     // chip identification on ECS Agnus and read zero on OCS.
+    //
+    // ECS reports more: LOL in bit 7, so software can tell which kind of
+    // line it is looking at, and three bits of vertical position
+    // instead of one, because the counter is eleven bits wide.
     always_comb begin
         if (sel_vposr)
-            dout = {lof_q, 7'b0000000, 7'b0000000, v[8]};
+            dout = (ECS != 0)
+                 ? {lof_q, 7'b0000000, lol_q, 4'b0000, v[10:8]}
+                 : {lof_q, 7'b0000000, 7'b0000000, v[8]};
         else if (sel_vhposr)
             // The horizontal counter IS in colour clocks (0..226), so
             // the byte the datasheet calls H8..H1 is that count. An

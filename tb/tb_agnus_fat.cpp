@@ -52,6 +52,9 @@ static int last_row, last_col, dram_cycles, vertb_count;
 // leaves /CAS low holds the DRAM's output drivers on, and the next
 // access fights it.
 static int precharges;
+// Lines, counted from inside the clock: line_start is a pulse on a
+// colour clock and is gone by the time colour() returns.
+static int line_starts;
 static int dstate_prev_ras;
 static int row_at_ras, col_at_cas;
 // What was on the address pins on the clock BEFORE /RAS fell. A DRAM
@@ -91,6 +94,7 @@ static void clk1(bool cck) {
     // int_vertb is a pulse on a colour clock, so it has to be counted
     // inside the clock -- it is gone by the time colour() returns.
     if (top->int_vertb) vertb_count++;
+    if (top->line_start) line_starts++;
     prev_ras = top->ras_n;
     prev_cas = top->cas_n;
     top->cck = 0; top->eval();
@@ -115,7 +119,7 @@ static void reset_chip() {
     top->dsk_req = 0; top->aud_req = 0; top->aud_reload = 0;
     top->spr_req = 0; top->cpu_req = 0; top->mem_din = 0;
     last_row = last_col = dram_cycles = 0; vertb_count = 0;
-    precharges = 0;
+    precharges = 0; line_starts = 0;
     dstate_prev_ras = 1;
     row_at_ras = col_at_cas = row_before_ras = -1;
     prev_addr = 0; prev_ras = 1; prev_cas = 1;
@@ -270,6 +274,28 @@ int main(int argc, char **argv) {
        cck_edges < cpu_edges);
     printf("       %d CPU edges and %d colour-clock edges in 64 clocks\n",
            cpu_edges, cck_edges);
+
+    // ---- there is no programmable beam on an OCS part ---------------------------
+    //
+    // BEAMCON0 and the eleven beam registers are ECS. On an 8370 the
+    // addresses are not registers at all, and a write to them does
+    // nothing -- so a line stays 227 colour clocks however hard
+    // software asks for something else. The check is the same shape as
+    // the ECS one, and it is the ECS parameter that decides which
+    // answer is right.
+    printf("\nan OCS part has no programmable beam\n");
+    reset_chip();
+    wr(0x1C0 >> 1, 39);                  // HTOTAL, if it existed
+    wr(0x1C8 >> 1, 19);                  // VTOTAL, if it existed
+    wr(0x1DC >> 1, 0x0080 | 0x0020);     // BEAMCON0: VARBEAMEN | PAL
+    {
+        int n0 = line_starts;
+        while (line_starts == n0) colour();          // align
+        n0 = line_starts;
+        int n = 0;
+        for (; n < 8000 && line_starts == n0; n++) colour();
+        ckx("a PAL line is still 227 colour clocks", n, 227);
+    }
 
     // ---- the inner Agnus is still there ----------------------------------------
     //

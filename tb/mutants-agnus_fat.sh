@@ -35,8 +35,8 @@ s = s.replace("    parameter logic [6:0] CHIP_ID = 7\x27h00", "    parameter log
 '
 
 mutate "the identification overwrites LOF as well" agnus8367/agnus_fat.sv '
-s = s.replace("            dout = {agnus_dout[15], CHIP_ID, agnus_dout[7:0]};",
-              "            dout = {1\x27b0, CHIP_ID, agnus_dout[7:0]};")
+s = s.replace("            dout = {agnus_dout[15], ident, agnus_dout[7:0]};",
+              "            dout = {1\x27b0, ident, agnus_dout[7:0]};")
 '
 
 mutate "the identification is merged into every register" agnus8367/agnus_fat.sv '
@@ -90,6 +90,14 @@ s = s.replace("""            D_PRE: begin
                 cas_n     <= 1\x27b1;""",
 """            D_PRE: begin
                 ras_n     <= 1\x27b1;""")
+'
+
+# An OCS part does not HAVE a programmable beam: the ECS registers are
+# not there, and writes to those addresses do nothing. A core that
+# implements them unconditionally is a chip that answers to registers
+# the real one ignores.
+mutate "BEAMCON0 is writable on an OCS part too" agnus8367/agnus_beam.sv '
+s = s.replace("        end else if (we && ECS != 0) begin", "        end else if (we) begin")
 '
 
 mutate "the two generated clocks are the same" agnus8367/agnus_fat.sv '

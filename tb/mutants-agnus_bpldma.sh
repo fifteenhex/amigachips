@@ -12,13 +12,17 @@ MUT_SRC="agnus8367/agnus_bpldma.sv"
 mut_init
 
 mutate "DIWSTOP vertical has no +256 rule" agnus8367/agnus_bpldma.sv '
-s = s.replace("    wire [8:0] diw_vstop  = {~diwstop[15],    diwstop[15:8]};",
-              "    wire [8:0] diw_vstop  = {1\x27b0,            diwstop[15:8]};")
+s = s.replace("                    vstop_hi <= {2\x27b00, ~din[15]};",
+              "                    vstop_hi <= 3\x27b000;")
 '
 
 mutate "DIWSTOP horizontal has no +256 rule" agnus8367/agnus_bpldma.sv '
-s = s.replace("    wire [8:0] diw_hstop  = {1\x27b1,            diwstop[7:0]};",
-              "    wire [8:0] diw_hstop  = {1\x27b0,            diwstop[7:0]};")
+s = s.replace("""                    diwstop  <= din;
+                    vstop_hi <= {2\x27b00, ~din[15]};
+                    hstop_hi <= 1\x27b1;""",
+"""                    diwstop  <= din;
+                    vstop_hi <= {2\x27b00, ~din[15]};
+                    hstop_hi <= 1\x27b0;""")
 '
 
 mutate "the display window is used as the fetch window" agnus8367/agnus_bpldma.sv '

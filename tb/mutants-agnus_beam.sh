@@ -20,7 +20,10 @@ s = s.replace("    parameter int V_LEN_PAL   = 312,", "    parameter int V_LEN_P
 '
 
 mutate "NTSC frame length used for PAL" agnus8367/agnus_beam.sv '
-s = s.replace("                     : 9\x27(H_LEN_PAL);", "                     : 9\x27(H_LEN_NTSC + 1);")
+s = s.replace("""    wire [8:0] h_len_fixed = pal_mode
+                           ? 9\x27(H_LEN_PAL)""",
+"""    wire [8:0] h_len_fixed = pal_mode
+                           ? 9\x27(H_LEN_NTSC + 1)""")
 '
 
 mutate "no NTSC half-line" agnus8367/agnus_beam.sv '
@@ -28,13 +31,15 @@ s = s.replace("    parameter bit NTSC_HALFLINE = 1\x27b1,", "    parameter bit N
 '
 
 mutate "NTSC line count used for PAL" agnus8367/agnus_beam.sv '
-s = s.replace("    wire [8:0] v_len = (ntsc ? 9\x27(V_LEN_NTSC) : 9\x27(V_LEN_PAL))",
-              "    wire [8:0] v_len = (9\x27(V_LEN_NTSC))")
+s = s.replace("""                                   : (pal_mode ? 11\x27(V_LEN_PAL)
+                                               : 11\x27(V_LEN_NTSC)))""",
+"""                                   : (pal_mode ? 11\x27(V_LEN_NTSC)
+                                               : 11\x27(V_LEN_NTSC)))""")
 '
 
 mutate "the long frame applies when not interlaced" agnus8367/agnus_beam.sv '
-s = s.replace("                     + 9\x27((lace && lof_q) ? 1 : 0);",
-              "                     + 9\x27(lof_q ? 1 : 0);")
+s = s.replace("                      + 11\x27((lace && lof_q) ? 1 : 0);",
+              "                      + 11\x27(lof_q ? 1 : 0);")
 '
 
 mutate "LOF toggles even when not interlaced" agnus8367/agnus_beam.sv '
@@ -48,16 +53,14 @@ s = s.replace("            dout = {v[7:0], h[7:0]};", "            dout = {v[7:0
 
 mutate "VPOSR and VHPOSR swapped" agnus8367/agnus_beam.sv '
 s = s.replace("""        if (sel_vposr)
-            dout = {lof_q, 7\x27b0000000, 7\x27b0000000, v[8]};
-        else if (sel_vhposr)""",
+            dout = (ECS != 0)""",
 """        if (sel_vhposr)
-            dout = {lof_q, 7\x27b0000000, 7\x27b0000000, v[8]};
-        else if (sel_vposr)""")
+            dout = (ECS != 0)""").replace("        else if (sel_vhposr)", "        else if (sel_vposr)")
 '
 
 mutate "VPOSR invents a chip ID" agnus8367/agnus_beam.sv '
-s = s.replace("            dout = {lof_q, 7\x27b0000000, 7\x27b0000000, v[8]};",
-              "            dout = {lof_q, 7\x27b0100000, 7\x27b0000000, v[8]};")
+s = s.replace("                 : {lof_q, 7\x27b0000000, 7\x27b0000000, v[8]};",
+              "                 : {lof_q, 7\x27b0100000, 7\x27b0000000, v[8]};")
 '
 
 mutate "the line strobe fires every colour clock" agnus8367/agnus_beam.sv '

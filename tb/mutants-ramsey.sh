@@ -91,9 +91,9 @@ s = s.replace("""    wire [10:0] col_addr = ramwidth ? mem_addr[12:2]
 '
 
 mutate "the column address is never presented" ramsey/ramsey.sv '
-s = s.replace("""                ras_n     <= 1\x27b0;
+s = s.replace("""            ST_COL: begin
                 dram_addr <= col_addr;""",
-"""                ras_n     <= 1\x27b0;
+"""            ST_COL: begin
                 dram_addr <= row_addr;""")
 '
 
@@ -108,8 +108,18 @@ s = s.replace("""                end else if (mem_req) begin
 '
 
 mutate "/WE is asserted for reads as well as writes" ramsey/ramsey.sv '
-s = s.replace("                we_n      <= ~mem_wr;\n                state     <= ST_COL;",
-              "                we_n      <= 1\x27b0;\n                state     <= ST_COL;")
+s = s.replace("""                dram_addr <= col_addr;
+                we_n      <= ~mem_wr;
+                state     <= ST_CAS;
+            end
+
+            ST_CAS: begin""",
+"""                dram_addr <= col_addr;
+                we_n      <= 1\x27b0;
+                state     <= ST_CAS;
+            end
+
+            ST_CAS: begin""")
 '
 
 mutate "page mode is always on" ramsey/ramsey.sv '
@@ -123,17 +133,8 @@ s = s.replace("                if (page_mode)\n                    state <= ST_P
 '
 
 mutate "a page stays open across a row change" ramsey/ramsey.sv '
-s = s.replace("""                    if (row_addr == open_row) begin
-                        dram_addr <= col_addr;
-                        we_n      <= ~mem_wr;
-                        state     <= ST_COL;
-                    end else begin
-                        // A different row: the page has to close first.
-                        state <= ST_PRECHARGE;
-                    end""",
-"""                    dram_addr <= col_addr;
-                    we_n      <= ~mem_wr;
-                    state     <= ST_COL;""")
+s = s.replace("""                    if (row_addr == open_row) begin""",
+              """                    if (1\x27b1) begin""")
 '
 
 mutate "there is no precharge between cycles" ramsey/ramsey.sv '
