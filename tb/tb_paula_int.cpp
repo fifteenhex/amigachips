@@ -324,6 +324,37 @@ int main(int argc, char **argv) {
     clk1();
     ck("the arriving pulse is not lost", (rd(A_INTREQR) & 0x0020) != 0);
 
+    // ---- the audio pending export -------------------------------------------------
+    //
+    // The audio channels read their own pending bit to tell whether the
+    // CPU has kept up with a non-DMA sample. It must be INTREQ bits
+    // 10..7, AUD3..AUD0, in that order -- a channel reading another
+    // channel's bit would stall on the wrong condition.
+    printf("\nthe audio pending bits exported to the channels\n");
+    reset_chip();
+    ck("nothing pending after reset", top->aud_pending == 0);
+    bool ap_ok = true;
+    for (int ch = 0; ch < 4; ch++) {
+        reset_chip();
+        wr(A_INTREQ, SET | (uint16_t)(0x0080u << ch));
+        clk1();
+        if (top->aud_pending != (1u << ch)) {
+            printf("  FAIL AUD%d pending gave %x, want %x\n",
+                   ch, top->aud_pending, 1u << ch);
+            fails++; ap_ok = false;
+        }
+    }
+    if (ap_ok) printf("  ok   each channel's pending bit is its own\n");
+    // A neighbouring bit must not show up as audio.
+    reset_chip();
+    wr(A_INTREQ, SET | 0x0800);          // RBF, just above AUD3
+    clk1();
+    ck("RBF does not appear as an audio channel", top->aud_pending == 0);
+    reset_chip();
+    wr(A_INTREQ, SET | 0x0040);          // BLIT, just below AUD0
+    clk1();
+    ck("BLIT does not either", top->aud_pending == 0);
+
     // ---- the RBF mirror ---------------------------------------------------------
     //
     // SERDATR bit 14 reports RBF, so the UART can tell whether its

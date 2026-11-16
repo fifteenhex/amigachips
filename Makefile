@@ -33,7 +33,8 @@ COMMON := rtl/common/ac_edge.sv
 # below) and by synthesis.
 
 BLOCKS := cia8520 cia8520_bus gary5719 \
-          paula_int paula_audio paula_pots paula_uart
+          paula_int paula_audio paula_pots paula_uart paula_floppy \
+          paula8364
 
 CIA_CORE := rtl/cia8520/cia8520.sv \
             rtl/cia8520/cia8520_timer.sv \
@@ -49,12 +50,23 @@ SRC_paula_audio := rtl/paula8364/paula_audio.sv \
                    rtl/paula8364/paula_audio_channel.sv
 SRC_paula_pots  := rtl/paula8364/paula_pots.sv
 SRC_paula_uart  := rtl/paula8364/paula_uart.sv
+SRC_paula_floppy := rtl/paula8364/paula_floppy.sv
+
+# The whole chip: the five blocks wired together.
+SRC_paula8364   := rtl/paula8364/paula8364.sv \
+                   rtl/paula8364/paula_int.sv \
+                   rtl/paula8364/paula_audio.sv \
+                   rtl/paula8364/paula_audio_channel.sv \
+                   rtl/paula8364/paula_floppy.sv \
+                   rtl/paula8364/paula_uart.sv \
+                   rtl/paula8364/paula_pots.sv
 
 # Tops that are linted. Every pin wrapper is here: the wrapper is the
 # only place some signals are used, so an unused-signal warning there is
 # a real disconnection rather than noise.
 LINT_TOPS := cia8520 cia8520_bus cia8520_pins gary5719 gary5719_pins \
-             paula_int paula_audio paula_pots paula_uart
+             paula_int paula_audio paula_pots paula_uart paula_floppy \
+             paula8364
 
 SRC_cia8520_pins  := $(SRC_cia8520_bus) rtl/cia8520/cia8520_pins.sv
 SRC_gary5719_pins := $(SRC_gary5719) rtl/gary5719/gary5719_pins.sv

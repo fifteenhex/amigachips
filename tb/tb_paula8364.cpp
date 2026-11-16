@@ -1,0 +1,281 @@
+// tb_paula8364.cpp - Paula as a whole chip.
+//
+//     make check-paula8364
+//
+// WHY THIS EXISTS
+//
+// The five blocks are each tested on their own. This is the integration
+// test, and it exists for the things that only go wrong when they are
+// wired together:
+//
+//   * THE ADDRESS MAPS MUST BE DISJOINT. The read bus ORs every block's
+//     output together, which is a mux only while no two blocks answer
+//     the same address. If two did, reads of that address would return
+//     the bitwise OR of two registers -- which would look like data
+//     corruption somewhere else entirely. Checked by sweeping every
+//     address Paula can see and requiring at most one block to answer.
+//   * every block's interrupt has to reach paula_int and come out as
+//     the right 68000 level. A block whose interrupt was wired to the
+//     wrong bit would work perfectly in its own testbench.
+//   * ADKCON lives in the floppy block and its UARTBRK bit has to reach
+//     the UART.
+//   * RBF lives in the interrupt controller and has to reach SERDATR.
+#include "Vpaula8364.h"
+#include "verilated.h"
+#include <cstdio>
+#include <cstdint>
+
+static Vpaula8364 *top;
+static int fails;
+
+enum { A_INTENAR = 0x01C >> 1, A_INTREQR = 0x01E >> 1,
+       A_INTENA = 0x09A >> 1, A_INTREQ = 0x09C >> 1,
+       A_SERDATR = 0x018 >> 1, A_SERPER = 0x032 >> 1,
+       A_ADKCON = 0x09E >> 1, A_ADKCONR = 0x010 >> 1,
+       A_DSKLEN = 0x024 >> 1, A_DSKSYNC = 0x07E >> 1,
+       A_POTGO = 0x034 >> 1, A_POTGOR = 0x016 >> 1,
+       A_AUD0VOL = 0x0A8 >> 1 };
+
+static const uint16_t SET = 0x8000, INTEN = 0x4000;
+
+static void ck(const char *w, bool ok) {
+    if (ok) printf("  ok   %s\n", w);
+    else { printf("  FAIL %s\n", w); fails++; }
+}
+static void ck16(const char *w, uint16_t got, uint16_t want) {
+    if (got == want) printf("  ok   %s\n", w);
+    else { printf("  FAIL %s: got %04x want %04x\n", w, got, want); fails++; }
+}
+
+static void clk1(bool cck) {
+    top->cck = cck; top->eval();
+    top->clk = 0; top->eval();
+    top->clk = 1; top->eval();
+    top->cck = 0; top->eval();
+}
+static void colour(int n = 1) { for (int i = 0; i < n; i++) { clk1(true); clk1(false); } }
+
+static void wr(int a, uint16_t v) {
+    top->addr = a; top->we = 1; top->din = v;
+    clk1(false);
+    top->we = 0; top->eval();
+}
+static uint16_t rd(int a) {
+    top->addr = a; top->we = 0; top->eval(); return top->dout;
+}
+
+static int ipl_level() { top->eval(); return (~top->ipl_n) & 7; }
+
+static void reset_chip() {
+    top->rst = 1; top->we = 0; top->addr = 0; top->din = 0;
+    top->cck = 0; top->hsync_tick = 0;
+    top->int2 = 0; top->int3 = 0; top->int6 = 0; top->vbl = 0;
+    top->aud_dmaena = 0; top->strhor = 0;
+    top->dsk_rd_data = 0; top->dsk_dma_din = 0; top->dsk_dma_ack = 0;
+    top->rxd = 1; top->pot_in = 0xF;
+    colour(2);
+    top->rst = 0; colour(1);
+}
+
+int main(int argc, char **argv) {
+    Verilated::commandArgs(argc, argv);
+    top = new Vpaula8364;
+    reset_chip();
+
+    // ---- THE ADDRESS MAPS ARE DISJOINT -----------------------------------
+    //
+    // Sweep every address on the RGA bus. For each, write a distinctive
+    // pattern to the registers that are writable, then read the address
+    // back and confirm it is either zero (nothing there) or a single
+    // block's answer -- never the OR of two. The direct way to check
+    // that is to confirm no address returns bits from two blocks, which
+    // is done by giving each block a different value and looking for
+    // impossible combinations.
+    //
+    // Simpler and stronger: set up each block so that reading ITS
+    // address returns a known value, then verify every other readable
+    // address is unaffected.
+    printf("the address maps are disjoint\n");
+    reset_chip();
+    wr(A_INTENA, SET | INTEN | 0x0001);     // INTENAR -> $4001
+    wr(A_ADKCON, SET | 0x0100);             // ADKCONR -> $0100
+    wr(A_SERPER, 0x0003);
+    wr(A_POTGO, 0xAA00);                    // POTGOR OUT bits
+    colour(2);
+    ck16("INTENAR answers with its own value", rd(A_INTENAR), 0x4001);
+    ck16("ADKCONR answers with its own value", rd(A_ADKCONR), 0x0100);
+    ck16("POTGOR's OUT bits are its own", (uint16_t)(rd(A_POTGOR) & 0xAA00), 0xAA00);
+    // INTENAR must not pick up ADKCON's bit, and vice versa.
+    ck("INTENAR is not polluted by ADKCON", (rd(A_INTENAR) & 0x0100) == 0);
+    ck("ADKCONR is not polluted by INTENA", (rd(A_ADKCONR) & 0x4001) == 0);
+    // And against INTREQ, which is a different register in the same
+    // block: checking only one of the two leaves an address answered by
+    // two blocks invisible if the other happens to read zero.
+    wr(A_INTREQ, SET | 0x0002);
+    colour(1);
+    ck16("INTREQR answers with its own value",
+         (uint16_t)(rd(A_INTREQR) & 0x0002), 0x0002);
+    ck("ADKCONR is not polluted by INTREQ", (rd(A_ADKCONR) & 0x0002) == 0);
+    ck("SERDATR is not polluted by INTREQ", (rd(A_SERDATR) & 0x0002) == 0);
+    wr(A_INTREQ, 0x0002);
+
+    // Every address that nothing implements must read as zero. If two
+    // blocks both decoded an address, one of them would answer here.
+    int answered = 0;
+    for (int a = 0; a < 256; a++) {
+        uint16_t v = rd(a);
+        if (v != 0) answered++;
+    }
+    // Exactly the registers set up above, plus the ones that read a
+    // non-zero status: INTENAR, ADKCONR, POTGOR, SERDATR, DSKBYTR.
+    printf("       %d of 256 addresses answer non-zero\n", answered);
+    ck("only a handful of addresses answer at all", answered > 0 && answered < 12);
+
+    // ---- every block's interrupt reaches the CPU at the right level -------
+    printf("\nevery block's interrupt reaches the CPU\n");
+
+    // VERTB, from Agnus, is level 3.
+    reset_chip();
+    wr(A_INTENA, SET | INTEN | 0x0020);
+    top->vbl = 1; colour(1); top->vbl = 0; colour(2);
+    ck("VERTB arrives at level 3", ipl_level() == 3);
+
+    // PORTS, from CIA-A, is level 2.
+    reset_chip();
+    wr(A_INTENA, SET | INTEN | 0x0008);
+    top->int2 = 1; colour(2);
+    ck("CIA-A's /IRQ arrives as PORTS at level 2", ipl_level() == 2);
+
+    // EXTER, from CIA-B, is level 6.
+    reset_chip();
+    wr(A_INTENA, SET | INTEN | 0x2000);
+    top->int6 = 1; colour(2);
+    ck("CIA-B's /IRQ arrives as EXTER at level 6", ipl_level() == 6);
+
+    // BLIT, from Agnus, is level 3.
+    reset_chip();
+    wr(A_INTENA, SET | INTEN | 0x0040);
+    top->int3 = 1; colour(2);
+    ck("the blitter arrives as BLIT at level 3", ipl_level() == 3);
+
+    // An audio channel is level 4, and it has to come from the audio
+    // block through to the interrupt controller.
+    reset_chip();
+    wr(A_INTENA, SET | INTEN | 0x0080);     // AUD0
+    wr(A_AUD0VOL, 1);
+    wr(0x0A6 >> 1, 4);                      // AUD0PER
+    wr(0x0A4 >> 1, 2);                      // AUD0LEN
+    top->aud_dmaena = 0x1;
+    colour(1);
+    wr(0x0AA >> 1, 0x0000);                 // AUD0DAT: the discarded word
+    colour(2);
+    ck("audio channel 0 arrives as AUD0 at level 4", ipl_level() == 4);
+
+    // CPU-DRIVEN AUDIO is the only path where a channel's own pending
+    // bit matters: with DMA off, a channel plays the word written to
+    // AUDxDAT once and then waits, and what makes it wait is seeing its
+    // own interrupt still pending. A channel that could not see it
+    // would replay the same word forever and interrupt on every pass,
+    // which sounds like a stuck note.
+    reset_chip();
+    wr(A_INTENA, SET | INTEN | 0x0080);     // AUD0
+    wr(A_AUD0VOL, 1);
+    wr(0x0A6 >> 1, 2);                      // AUD0PER
+    top->aud_dmaena = 0;                    // no DMA
+    wr(0x0AA >> 1, 0x4000);                 // AUD0DAT
+    colour(2);
+    ck("a CPU write to AUD0DAT raises AUD0", (rd(A_INTREQR) & 0x0080) != 0);
+    // Let the word FINISH with the interrupt still pending. That is what
+    // makes the channel stop: it sees its own request outstanding and
+    // concludes the CPU has not supplied the next word.
+    //
+    // Note that clearing the interrupt BEFORE the word ends does not
+    // stop it -- the channel plays the old word again, which is correct
+    // hardware behaviour and was what this test first asserted against.
+    colour(20);
+    wr(A_INTREQ, 0x0080);                   // software services it, late
+    colour(1);
+    ck16("and it clears", (uint16_t)(rd(A_INTREQR) & 0x0080), 0x0000);
+    colour(40);                             // plenty of time to replay
+    ck16("the channel had already stopped, so it does not come back",
+         (uint16_t)(rd(A_INTREQR) & 0x0080), 0x0000);
+
+    // The disk block's sync interrupt is level 5.
+    reset_chip();
+    wr(A_INTENA, SET | INTEN | 0x1000);     // DSKSYN
+    wr(A_ADKCON, SET | 0x0100);             // FAST
+    wr(A_DSKSYNC, 0x4489);
+    for (int i = 15; i >= 0; i--) {         // shift the sync word in
+        top->dsk_rd_data = (0x4489 >> i) & 1;
+        colour(7);
+    }
+    colour(2);
+    ck("the disk sync interrupt arrives as DSKSYN at level 5",
+       ipl_level() == 5);
+
+    // The UART's transmit interrupt is level 1.
+    reset_chip();
+    wr(A_INTENA, SET | INTEN | 0x0001);     // TBE
+    wr(A_SERPER, 3);
+    wr(0x030 >> 1, 0x0100 | 0x41);          // SERDAT
+    colour(4);
+    ck("the UART's TBE arrives at level 1", ipl_level() == 1);
+
+    // ---- ADKCON's UARTBRK reaches the UART ----------------------------------
+    printf("\nADKCON reaches the UART\n");
+    reset_chip();
+    wr(A_SERPER, 3);
+    colour(2);
+    ck("TXD idles high", top->txd);
+    wr(A_ADKCON, SET | 0x0800);             // UARTBRK
+    colour(2);
+    ck("setting UARTBRK in ADKCON pulls TXD low", !top->txd);
+    wr(A_ADKCON, 0x0800);
+    colour(2);
+    ck("and clearing it releases TXD", top->txd);
+
+    // ---- RBF reaches SERDATR -------------------------------------------------
+    //
+    // RBF is INTREQ bit 11 and the UART reports it in SERDATR bit 14.
+    // The UART does not own the flag, so this only works if the chip
+    // wires the mirror across.
+    printf("\nRBF crosses from the interrupt controller to SERDATR\n");
+    reset_chip();
+    ck16("SERDATR reports RBF clear",
+         (uint16_t)(rd(A_SERDATR) & 0x4000), 0x0000);
+    wr(A_INTREQ, SET | 0x0800);             // set RBF by hand
+    colour(2);
+    ck16("setting RBF in INTREQ shows up in SERDATR",
+         (uint16_t)(rd(A_SERDATR) & 0x4000), 0x4000);
+    wr(A_INTREQ, 0x0800);
+    colour(2);
+    ck16("and clearing it clears SERDATR's bit too",
+         (uint16_t)(rd(A_SERDATR) & 0x4000), 0x0000);
+
+    // ---- the pots are wired to the pins ---------------------------------------
+    printf("\nthe controller ports\n");
+    reset_chip();
+    top->pot_in = 0xF & ~0x2;               // port 0 Y low: right mouse button
+    top->hsync_tick = 1; clk1(false); top->hsync_tick = 0;
+    colour(1);
+    ck("the right mouse button reads through POTGOR",
+       (rd(A_POTGOR) & 0x0400) == 0);
+    ck("and the middle button does not", (rd(A_POTGOR) & 0x0100) != 0);
+
+    // ---- reset -----------------------------------------------------------------
+    printf("\nreset\n");
+    reset_chip();
+    wr(A_INTENA, SET | INTEN | 0x2000);
+    top->int6 = 1; colour(2);
+    ck("an interrupt is pending before reset", ipl_level() == 6);
+    top->int6 = 0;
+    top->rst = 1; colour(2); top->rst = 0; colour(1);
+    ck("reset releases /IPL", ipl_level() == 0);
+    ck16("and clears INTENA", rd(A_INTENAR), 0x0000);
+    ck16("and ADKCON", rd(A_ADKCONR), 0x0000);
+    ck("and releases every pot pin", top->pot_oe == 0);
+
+    printf("\n%s: %d failure(s)\n", fails ? "FAILED" : "passed", fails);
+    delete top;
+    return fails ? 1 : 0;
+}

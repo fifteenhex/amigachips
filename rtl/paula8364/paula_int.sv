@@ -83,8 +83,8 @@ module paula_int (
 
     // ---- outputs ----
     output var logic [2:0]  ipl_n,      // /IPL2../IPL0 to the 68000
-    output var logic [14:0] intreq_q,   // pending bits, for Paula's
-                                        // other blocks
+    output var logic [3:0]  aud_pending,// AUD3..AUD0 still pending, for
+                                        // the audio channels
     output var logic        rbf_mirror  // RBF, for SERDATR bit 14
 );
 
@@ -101,8 +101,11 @@ module paula_int (
     logic [14:0] intena;
     logic [14:0] intreq;
 
-    assign intreq_q   = intreq;
-    assign rbf_mirror = intreq[11];
+    // The audio channels need to know whether their own interrupt is
+    // still pending: that is what tells a CPU-driven channel whether
+    // the CPU has kept up. INTREQ bits 10..7 are AUD3..AUD0.
+    assign aud_pending = intreq[10:7];
+    assign rbf_mirror  = intreq[11];
 
     // ---- INTENA ---------------------------------------------------------
     always_ff @(posedge clk) begin

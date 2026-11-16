@@ -1,0 +1,343 @@
+// paula_floppy.sv - Paula's disk block: the bit shifter, the sync word
+// comparator, the DMA engine, and ADKCON.
+//
+// PAULA DOES NOT DO MFM. This is worth saying first because the chip is
+// usually described as "MFM encode/decode" and it is not: Paula shifts
+// RAW BITS to and from the drive, and the MFM encoding and decoding are
+// done in software by trackdisk.device. That is exactly why the Amiga
+// could read and write other machines' disk formats, why a sector could
+// be any length, and why disk copiers and custom loaders were so
+// inventive. The only format-aware things in here are the sync word
+// comparator and the write precompensation.
+//
+// REGISTERS
+//
+//   $008 DSKDATR  read   disk DMA data (early read; used by DMA)
+//   $010 ADKCONR  read   ADKCON read-back
+//   $01A DSKBYTR  read   status and the latest byte
+//   $024 DSKLEN   write  DMA enable, direction, length in words
+//   $026 DSKDAT   write  disk DMA data
+//   $07E DSKSYNC  write  the word to sync on -- $4489 for MFM
+//   $09E ADKCON   write  audio and disk control (SET/CLR, bit 15)
+//
+// DSKPTH/DSKPTL are not here: every DMA pointer in the machine lives in
+// Agnus.
+//
+// ADKCON
+//   15 SET/CLR            10 WORDSYNC   wait for DSKSYNC before storing
+//   14 PRECOMP1            9 MSBSYNC    sync on the MSB (GCR disks)
+//   13 PRECOMP0            8 FAST       2us bit cells, else 4us
+//   12 MFMPREC            7..0         audio modulation, see below
+//   11 UARTBRK
+//
+// Bits 7..0 are the audio period/volume modulation controls
+// (USE3PN..USE0P1, USE3VN..USE0V1), and bit 11 is the UART's break.
+// ADKCON is shared across three of Paula's blocks, so it lives here --
+// where most of it belongs -- and the bits the others need are exported.
+//
+// THE DSKLEN INTERLOCK. Bit 15 must be written SET TWICE IN A ROW before
+// DMA starts. That is a deliberate safety interlock: a single stray
+// write to DSKLEN cannot start a disk write and destroy a disk. A
+// recreation that armed on one write would be dangerous in a way no
+// testbench would notice by itself, so it is tested directly.
+//
+// SPDX-License-Identifier: GPL-2.0-only
+// Copyright (C) 2026 amigachips contributors
+
+`default_nettype none
+
+module paula_floppy #(
+    // Colour clocks per bit cell. A DD Amiga disk uses 2 us cells and
+    // the colour clock is 3.546895 MHz (PAL), so 2 us is 7.09 colour
+    // clocks and 4 us is 14.19.
+    //
+    // UNVERIFIED: the real chip's divisor is not documented in anything
+    // found so far, and these are the nearest integers to the cell times
+    // rather than a transcription. They are parameters so that a figure
+    // measured from hardware can replace them without touching the
+    // logic.
+    parameter int CCK_PER_BIT_FAST = 7,
+    parameter int CCK_PER_BIT_SLOW = 14
+) (
+    input  var logic        clk,
+    input  var logic        rst,
+    input  var logic        cck,
+
+    input  var logic        we,
+    input  var logic [8:1]  addr,
+    input  var logic [15:0] din,
+    output var logic [15:0] dout,
+
+    // ---- the drive ----
+    input  var logic        rd_data,     // raw bit stream in
+    output var logic        wr_data,     // raw bit stream out
+    output var logic        wr_gate,     // 1 while writing
+
+    // ---- DMA, serviced by Agnus in its disk slots ----
+    output var logic        dma_req,
+    output var logic        dma_wr,      // 1 = Paula wants to WRITE to memory
+    output var logic [15:0] dma_dout,    // word for memory (disk read)
+    input  var logic [15:0] dma_din,     // word from memory (disk write)
+    input  var logic        dma_ack,
+
+    // ---- interrupts ----
+    output var logic        int_dskblk,  // the block finished
+    output var logic        int_dsksyn,  // DSKSYNC matched
+
+    // ---- ADKCON bits other blocks need ----
+    output var logic [14:0] adkcon_out
+);
+
+    localparam logic [8:0] A_DSKDATR = 9'h008;
+    localparam logic [8:0] A_ADKCONR = 9'h010;
+    localparam logic [8:0] A_DSKBYTR = 9'h01A;
+    localparam logic [8:0] A_DSKLEN  = 9'h024;
+    localparam logic [8:0] A_DSKDAT  = 9'h026;
+    localparam logic [8:0] A_DSKSYNC = 9'h07E;
+    localparam logic [8:0] A_ADKCON  = 9'h09E;
+
+    wire sel_dskdatr = (addr == A_DSKDATR[8:1]);
+    wire sel_adkconr = (addr == A_ADKCONR[8:1]);
+    wire sel_dskbytr = (addr == A_DSKBYTR[8:1]);
+    wire wr_dsklen   = we & (addr == A_DSKLEN[8:1]);
+    wire wr_dskdat   = we & (addr == A_DSKDAT[8:1]);
+    wire wr_dsksync  = we & (addr == A_DSKSYNC[8:1]);
+    wire wr_adkcon   = we & (addr == A_ADKCON[8:1]);
+
+    logic [14:0] adkcon;
+    logic [15:0] dsksync, dskdat;
+    // DSKLEN's three fields, kept separately: the length is a counter
+    // and storing it twice -- once as written and once as counted -- is
+    // two things that can disagree.
+    logic        dsklen_en;     // bit 15 as last written
+    logic        dsklen_write;  // bit 14: 1 = write to the disk
+    logic        dmaen;         // armed by the SECOND set write
+
+    wire wordsync = adkcon[10];
+    wire fastmode = adkcon[8];
+
+    assign adkcon_out = adkcon;
+
+    // ---- ADKCON ---------------------------------------------------------
+    always_ff @(posedge clk) begin
+        if (rst)
+            adkcon <= 15'd0;
+        else if (wr_adkcon) begin
+            if (din[15])
+                adkcon <= adkcon |  din[14:0];
+            else
+                adkcon <= adkcon & ~din[14:0];
+        end
+    end
+
+    // ---- DSKSYNC and DSKDAT -----------------------------------------------
+    always_ff @(posedge clk) begin
+        if (rst) begin
+            // Kickstart 1.3 does not initialise DSKSYNC, so the reset
+            // value is visible to software. $4489 is the MFM sync word
+            // everything uses.
+            dsksync <= 16'h4489;
+            dskdat  <= 16'h0000;
+        end else begin
+            if (wr_dsksync) dsksync <= din;
+            // DSKDAT is written by the CPU and, during a disk write, by
+            // DMA when Agnus acknowledges the request.
+            if (wr_dskdat)              dskdat <= din;
+            else if (dma_ack && writing) dskdat <= dma_din;
+        end
+    end
+
+    // ---- DSKLEN and the double-write interlock -----------------------------
+    logic len_zero_done;
+
+    always_ff @(posedge clk) begin
+        if (rst) begin
+            dsklen_en    <= 1'b0;
+            dsklen_write <= 1'b0;
+            dmaen        <= 1'b0;
+        end else if (wr_dsklen) begin
+            dsklen_en    <= din[15];
+            dsklen_write <= din[14];
+            // DMA is armed only when bit 15 is set AND was already set
+            // from the previous write. Writing it clear disarms at once.
+            dmaen        <= din[15] & dsklen_en;
+        end else if (len_zero_done) begin
+            // The block finished: DMA stops but DSKLEN's own bits are
+            // left for software to read back.
+            dmaen <= 1'b0;
+        end
+    end
+
+    wire dma_active = dmaen & dsklen_en;
+    wire writing    = dma_active & dsklen_write;
+
+    assign wr_gate = writing;
+
+    // ---- the bit clock -----------------------------------------------------
+    localparam int CW = (CCK_PER_BIT_SLOW > CCK_PER_BIT_FAST)
+                        ? $clog2(CCK_PER_BIT_SLOW + 1)
+                        : $clog2(CCK_PER_BIT_FAST + 1);
+
+    logic [CW-1:0] bit_div;
+    wire  [CW-1:0] bit_top = fastmode ? CW'(CCK_PER_BIT_FAST - 1)
+                                      : CW'(CCK_PER_BIT_SLOW - 1);
+
+    always_ff @(posedge clk) begin
+        if (rst)
+            bit_div <= '0;
+        else if (cck)
+            bit_div <= (bit_div >= bit_top) ? '0 : bit_div + 1'b1;
+    end
+
+    wire bit_tick = cck & (bit_div >= bit_top);
+
+    // ---- the shifter --------------------------------------------------------
+    //
+    // One shifter for both directions, as in the real chip: reads shift
+    // in from the drive, writes shift out to it, MSB first.
+    logic [15:0] shifter;
+    logic [4:0]  bit_cnt;
+    logic        synced;        // a DSKSYNC match has been seen
+    logic        byte_ready;    // DSKBYT: set every 8 bits, cleared by a
+                                // read of DSKBYTR
+    logic [7:0]  last_byte;
+
+    wire word_equal = (shifter == dsksync);
+
+    // A read of DSKBYTR clears DSKBYT. Software polls this register to
+    // read a track without DMA.
+    wire rd_dskbytr_strobe = sel_dskbytr & ~we;
+
+    assign dma_dout = shifter;
+
+    always_ff @(posedge clk) begin
+        if (rst) begin
+            shifter    <= 16'd0;
+            bit_cnt    <= 5'd0;
+            synced     <= 1'b0;
+            byte_ready <= 1'b0;
+            last_byte  <= 8'd0;
+            int_dsksyn <= 1'b0;
+            dma_req    <= 1'b0;
+        end else begin
+            int_dsksyn <= 1'b0;
+
+            if (rd_dskbytr_strobe)
+                byte_ready <= 1'b0;
+
+            // Starting a transfer clears the sync state, so each block
+            // has to find its own sync word.
+            if (wr_dsklen && din[15] && !dsklen_en) begin
+                synced  <= 1'b0;
+                bit_cnt <= 5'd0;
+            end
+
+            if (dma_ack)
+                dma_req <= 1'b0;
+
+            if (bit_tick) begin
+                if (writing) begin
+                    // ---- write: shift out, MSB first. The word comes
+                    // from DSKDAT, which is where DMA puts it and where
+                    // software puts it for a non-DMA write.
+                    bit_cnt <= bit_cnt + 5'd1;
+                    if (bit_cnt == 5'd15) begin
+                        bit_cnt <= 5'd0;
+                        shifter <= dskdat;
+                        dma_req <= 1'b1;  // fetch the next word
+                    end else begin
+                        shifter <= {shifter[14:0], 1'b0};
+                    end
+                end else begin
+                    // ---- read: shift in from the drive
+                    shifter <= {shifter[14:0], rd_data};
+                    bit_cnt <= bit_cnt + 5'd1;
+
+                    if (bit_cnt[2:0] == 3'd7) begin
+                        byte_ready <= 1'b1;
+                        last_byte  <= {shifter[6:0], rd_data};
+                    end
+
+                    // The sync comparator looks at the word AS IT WILL BE
+                    // after this bit, so the match is seen on the bit that
+                    // completes the sync word rather than one bit later.
+                    if ({shifter[14:0], rd_data} == dsksync) begin
+                        int_dsksyn <= 1'b1;
+                        if (!synced) begin
+                            synced  <= 1'b1;
+                            // Restart the word boundary AFTER the sync
+                            // word: the sync word itself is not stored.
+                            bit_cnt <= 5'd0;
+                        end
+                    end else if (bit_cnt == 5'd15) begin
+                        bit_cnt <= 5'd0;
+                        // Store the word, unless WORDSYNC is on and no
+                        // sync has been seen yet.
+                        if (dma_active && (!wordsync || synced))
+                            dma_req <= 1'b1;
+                    end
+                end
+            end
+        end
+    end
+
+    assign dma_wr = ~dsklen_write;   // reading a disk writes to memory
+
+    // ---- the length counter -------------------------------------------------
+    //
+    // Counted in WORDS, decremented as each one is transferred.
+    logic [13:0] len_cnt;
+
+    always_ff @(posedge clk) begin
+        if (rst) begin
+            len_cnt       <= 14'd0;
+            len_zero_done <= 1'b0;
+            int_dskblk    <= 1'b0;
+        end else begin
+            len_zero_done <= 1'b0;
+            int_dskblk    <= 1'b0;
+
+            if (wr_dsklen)
+                len_cnt <= din[13:0];
+            else if (dma_ack && dma_active) begin
+                if (len_cnt <= 14'd1) begin
+                    len_cnt       <= 14'd0;
+                    len_zero_done <= 1'b1;
+                    int_dskblk    <= 1'b1;
+                end else begin
+                    len_cnt <= len_cnt - 14'd1;
+                end
+            end
+        end
+    end
+
+    // ---- the drive's write pin -----------------------------------------------
+    //
+    // Write precompensation (ADKCON bits 14..13 and MFMPREC) shifts write
+    // pulses slightly earlier or later on the inner tracks to counter
+    // the media's peak shift. It is a sub-bit-cell ANALOGUE timing
+    // adjustment, so it has no digital behaviour to model and is NOT
+    // implemented -- the bits are stored and read back, and nothing uses
+    // them. That is fine in simulation and in an FPGA talking to an
+    // emulated drive, and is a real gap for writing to physical media on
+    // inner tracks. See doc/paula8364.md.
+    assign wr_data = writing & shifter[15];
+
+    // ---- reads -----------------------------------------------------------------
+    always_comb begin
+        if (sel_adkconr)
+            dout = {1'b0, adkcon};
+        else if (sel_dskbytr)
+            // 15 DSKBYT, 14 DMAON, 13 DISKWRITE, 12 WORDEQUAL,
+            // 11..8 unused, 7..0 the latest byte.
+            dout = {byte_ready, dma_active, dsklen_write, word_equal,
+                    4'b0000, last_byte};
+        else if (sel_dskdatr)
+            dout = shifter;
+        else
+            dout = 16'h0000;
+    end
+
+endmodule
+
+`default_nettype wire

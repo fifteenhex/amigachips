@@ -158,7 +158,11 @@ s = s.replace("""        else
 '
 
 mutate "the RBF mirror reports the wrong bit" paula8364/paula_int.sv '
-s = s.replace("assign rbf_mirror = intreq[11];", "assign rbf_mirror = intreq[12];")
+s = s.replace("assign rbf_mirror  = intreq[11];", "assign rbf_mirror  = intreq[12];")
+'
+
+mutate "audio pending bits taken from the wrong place" paula8364/paula_int.sv '
+s = s.replace("assign aud_pending = intreq[10:7];", "assign aud_pending = intreq[11:8];")
 '
 
 mut_summary

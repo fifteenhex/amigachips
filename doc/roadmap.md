@@ -26,8 +26,8 @@ below has failure modes that boot an Amiga.
 |---|---|---|---|---|
 | **CIA** | 8520 ×2 | DIP-40, PLCC-44 | keyboard, mouse buttons, parallel + serial handshake, floppy control latch, timers, /INT2 and /INT6 | **done** — [doc](cia8520.md) |
 | **Gary** | 5719 | DIP-48 | bus glue: chip-select decode, /DTACK and /VPA generation, ROM overlay, floppy signal steering, reset | **done** — [doc](gary5719.md) |
-| **Paula** | 8364 | DIP-48, PLCC-52 | 4-channel audio DMA, floppy MFM encode/decode, serial UART, the interrupt controller, paddle/POT inputs | **wip** — interrupt controller done, 4 blocks to go, [doc](paula8364.md) |
-| **Denise** | 8362 | DIP-48 | display: bitplane shifters, 8 sprites, playfield priority, collision detection, HAM, the 32-entry colour table | — |
+| **Paula** | 8364 | DIP-48, PLCC-52 | 4-channel audio DMA, the disk bit shifter, serial UART, the interrupt controller, paddle/POT inputs | **done** — [doc](paula8364.md) |
+| **Denise** | 8362 | DIP-48 | display: bitplane shifters, 8 sprites, playfield priority, collision detection, HAM, the 32-entry colour table | — next |
 | **Agnus** | 8361 (NTSC) / 8367 (PAL) | DIP-84 | the big one: DMA time-slot allocation, beam counters, copper, blitter, bitplane/sprite/audio/disk DMA, DRAM refresh | — |
 | **Fat Agnus** | 8370 / 8371 | DIP-84 | Agnus plus an on-chip DRAM controller and clock generation, 512K chip RAM | — |
 | **Buster** | 5721 (?) | DIP-48 (?) | A2000 Zorro II bus buffer and arbitration | — |

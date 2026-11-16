@@ -24,6 +24,14 @@ lint_off -rule UNUSEDSIGNAL -file "*/cia8520_int.sv" -match "*'din'[6:5]*"
 // (START). Bits 7..1 are not part of the register on the chip either.
 lint_off -rule UNUSEDSIGNAL -file "*/paula_pots.sv" -match "*'din'[7:1]*"
 
+// ADKCON's audio modulation bits (7..0: USE3PN..USE0P1 and
+// USE3VN..USE0V1) are not implemented. Paula stores them and reads them
+// back correctly, and nothing acts on them -- so at the chip level most
+// of the register is legitimately unused. This is a RECORDED GAP, not a
+// style choice: see "what is not implemented" in doc/paula8364.md.
+// Remove this waiver when the modulation is built.
+lint_off -rule UNUSEDSIGNAL -file "*/paula8364.sv" -match "*'adkcon'*"
+
 // A flop with BOTH a declaration initialiser and a process assignment.
 // That is how you get a power-on value on an FPGA: Xilinx and Intel
 // both honour the initial value in the bitstream, so the chip comes up

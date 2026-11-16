@@ -1,19 +1,42 @@
 # 8364 Paula — ports, audio, UART, interrupts
 
-Status: **work in progress.** Four of five blocks are done; the floppy is the one left.
+Status: **all five blocks done and wired together as a chip.** Verified
+in simulation only. Two features are deliberately not implemented and
+are recorded below.
 
 | Block | What it is | Status |
 |---|---|---|
 | **Interrupt controller** | the whole machine's interrupt system: 14 sources, INTENA/INTREQ, the priority encoder, /IPL0–2 | **done** — 46 checks, 19 mutations, 215 cells / 33 flops |
 | **Audio** | four DMA channels: the HRM state machine, period, length, volume, the mixer | **done** — 43 checks, 19 mutations, 2885 cells / 448 flops |
-| Floppy | MFM encode and decode, word sync against DSKSYNC, disk DMA | — |
+| **Floppy** | the bit shifter, the sync comparator, the DMA engine, ADKCON | **done** — 51 checks, 24 mutations, 463 cells / 102 flops |
 | **UART** | SERDAT/SERDATR/SERPER, the serial port | **done** — 29 checks, 18 mutations, 592 cells / 112 flops |
 | **Pots** | POTGO, the paddle counters, the extra button inputs | **done** — 35 checks, 11 mutations, 197 cells / 44 flops |
+| **the chip** | `paula8364.sv`: the five wired together | **done** — 29 checks, 14 mutations, 4429 cells / 739 flops |
 
-There is **no pin wrapper yet** and there will not be one until all five
-blocks exist — Paula's pins are shared across the blocks (the data bus,
-the RGA register-address bus from Agnus, the DMA request lines), so a
-wrapper built around one block would have to be thrown away.
+### The chip level
+
+`paula8364.sv` is more than a container, because three signals cross
+between blocks and nothing else would join them up:
+
+* **ADKCON** lives in the floppy block (most of its bits are disk
+  controls) but bit 11 is the UART's break. It is exported and fanned
+  out at the top.
+* **RBF** is INTREQ bit 11, and the UART reports it in SERDATR bit 14.
+  The UART does not own the flag — clearing the interrupt clears it — so
+  the interrupt controller exports a mirror.
+* **every block's interrupt** lands in the interrupt controller, which
+  is the only route to the CPU.
+
+The read bus ORs each block's output together, which is a mux only
+while no two blocks answer the same address. `tb_paula8364` checks that
+directly rather than assuming it: it sweeps all 256 RGA addresses and
+requires at most a handful to answer, and it cross-checks that each
+readable register is not polluted by another block's value.
+
+There is still **no pin wrapper.** Paula's real interface is the RGA
+register-address bus from Agnus plus a shared 16-bit data bus and the
+DMA request lines, so the wrapper needs Agnus's side of that settled
+first — it is listed against Agnus in `roadmap.md`, not here.
 
 Paula is unchanged from OCS through AGA, so this one chip covers every
 Amiga ever made.
@@ -148,6 +171,12 @@ The same ordering is what stops a clearing write losing a source that
 arrives in the same cycle.
 
 ## Open questions
+
+0. **The disk bit-cell rate.** `paula_floppy` counts colour clocks per
+   bit cell, with 7 for ADKCON FAST (2 us) and 14 for slow (4 us) —
+   the nearest integers to the cell times at 3.546895 MHz, not a figure
+   transcribed from anywhere. They are module parameters so a number
+   measured from hardware can replace them without touching the logic.
 
 1. **Bit 14 of INTREQ.** Documented nowhere; minimig calls it the
    "undocumented interrupt" and gives it level 6, which is what is
