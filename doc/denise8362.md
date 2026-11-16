@@ -1,0 +1,200 @@
+# 8362 Denise — the display encoder
+
+Status: **all six blocks done and wired together as a chip.** Verified in
+simulation only. OCS Denise; ECS Super Denise (8373) and AGA Lisa are
+separate entries in the roadmap.
+
+A pixel pipeline. Bitplane data and sprite data arrive from Agnus, and a
+12-bit colour comes out.
+
+| Block | What it is | Status |
+|---|---|---|
+| **Bitplanes** | six shifters, BPLCON1 scroll, playfield assembly | **done** — 38 checks, 8 mutations, 545 cells / 290 flops |
+| **Sprites** | eight sprites, arming, attach | **done** — 28 checks, 9 mutations, 1316 cells / 380 flops |
+| **Priority** | who is in front: BPLCON2 | **done** — 18 checks, 8 mutations, 163 cells / 7 flops |
+| **Collision** | CLXCON/CLXDAT | **done** — 18 checks, 9 mutations, 143 cells / 31 flops |
+| **Colour table** | 32 colour registers, HAM, EHB | **done** — 17 checks, 8 mutations, 1345 cells / 396 flops |
+| **Mouse** | JOY0DAT/JOY1DAT quadrature counters | **done** — 20 checks, 7 mutations, 301 cells / 52 flops |
+| **the chip** | `denise8362.sv` | **done** — 22 checks, 7 mutations, 3747 cells / 1156 flops |
+
+The pipeline is: planes and sprites → priority → a 6-bit colour index →
+the colour table → RGB. Collision watches the same planes and sprites
+but sits to one side of the path.
+
+**Not here:** the beam counters, the display window, and every DMA
+pointer — Agnus owns all of those. Denise is told when a pixel is due,
+where the beam is (for the sprite comparison) and when a line starts
+(which resets HAM's hold register).
+
+**No pin wrapper yet.** Denise's interface is the RGA bus plus a shared
+16-bit data bus and the analogue RGB outputs, so it needs Agnus's side
+settled first.
+
+## Bitplanes
+
+| Offset | Name |
+|---|---|
+| `$100` | BPLCON0 — bit 15 HIRES, 14..12 BPU, 11 HOMOD, 10 DBLPF, 9 COLOR, 8 GAUD, 3 LPEN, 2 LACE, 1 ERSY, 0 ECSENA |
+| `$102` | BPLCON1 — bits 7..4 PF2 scroll, 3..0 PF1 scroll |
+| `$110`–`$11A` | BPL1DAT–BPL6DAT |
+
+**Writing BPL1DAT is what starts a line.** Agnus writes the planes in
+order and BPL1DAT last; that write loads every shifter at once. A core
+that loaded each shifter as its own register was written would shear the
+planes apart by a few pixels each, which looks like colour fringing on
+vertical edges.
+
+**Scroll needs a second shift register,** not a different tap on the
+first. The pixel leaving the main shifter enters a "scroller", so the
+bit that left *n* pixels ago is sitting at `scroller[n-1]` — a tapped
+delay line, which is how the real chip does it. Tapping the main
+shifter lower down cannot work: it shifts *towards* its output, so a
+lower bit is one that has not arrived yet rather than one held back,
+and with a single set bit in the word the tap never sees it at all.
+That was the first implementation here and the scroll test caught it.
+
+Odd planes (1, 3, 5) take PF1's delay and even planes (2, 4, 6) take
+PF2's, which only makes sense once you know about dual playfield mode —
+where the odd planes are one independent playfield and the even planes
+another.
+
+## Sprites
+
+| Offset | Name |
+|---|---|
+| `$140 + 8n` | SPRnPOS — 15..8 VSTART high, 7..0 HSTART bits 8..1 |
+| `$142 + 8n` | SPRnCTL — 15..8 VSTOP high, 7 ATT, 2 VSTART low, 1 VSTOP low, 0 HSTART bit 0 |
+| `$144 + 8n` | SPRnDATA — the low bitplane |
+| `$146 + 8n` | SPRnDATB — the high bitplane |
+
+Each sprite is 16 pixels wide and 2 bits deep: three colours plus
+transparent. They work in pairs, which matters for colour and priority:
+sprites 0,1 use colours 17–19; 2,3 use 21–23; 4,5 use 25–27; 6,7 use
+29–31.
+
+**Arming is the whole mechanism.** A sprite is armed by a write to
+SPRnDATA and disarmed by a write to SPRnCTL — nothing else. Software
+turns a sprite off by writing its control register, so a core that
+armed on any write, or that never disarmed, shows a stuck sprite that
+nothing can remove, and the usual way software removes one is exactly
+the write being ignored.
+
+The vertical comparison is Agnus's job — it decides which lines to
+fetch sprite data on — so there is no VSTART compare here.
+
+**ATTACH lives on the ODD sprite of a pair.** Setting it joins the pair
+into one 16-colour sprite indexing colours 16–31. The bit on the even
+sprite does nothing. Reading it from the even sprite would give
+16-colour sprites that only work if software sets the bit on the wrong
+register, which no software does.
+
+## Priority
+
+`$104` BPLCON2 — bit 6 PF2PRI, bits 5..3 PF2P, bits 2..0 PF1P.
+
+**Sprite pairs are the unit of priority,** and their order is fixed in
+silicon: pair 0 always beats 1, then 2, then 3. That is why a game that
+wants its player in front puts it on sprites 0/1.
+
+**The playfield rule:** PF1P and PF2P each hold a number 0..7 saying
+where that playfield sits in the chain. Sprite pair *g* is in front of
+the playfield **if and only if g < P**. So P = 0 puts the playfield
+behind every sprite and P ≥ 4 puts it in front of all of them. Off by
+one here and a game's player disappears behind the scenery on one
+priority setting and not the next, which looks like a game bug — so the
+testbench sweeps all 32 combinations of pair and priority value rather
+than sampling.
+
+## Collision
+
+`$098` CLXCON (write), `$00E` CLXDAT (read, **cleared by reading**).
+
+CLXCON: bits 15..12 ENSP7/5/3/1 include the odd sprite of each pair;
+11..6 ENBP6..1 choose which planes take part; 5..0 MVBP6..1 give the
+value each enabled plane must have. A plane matches if it equals its
+MVBP bit **or is not enabled at all** — a disabled plane is ignored
+rather than required to be zero.
+
+CLXDAT, with bit 15 always reading 1: bit 0 playfield 1 against
+playfield 2; bits 1–4 odd planes against sprite pairs 0–3; bits 5–8
+even planes against pairs 0–3; bits 9–14 the six pair-against-pair
+combinations.
+
+**An undocumented behaviour, reproduced deliberately.** In *single*
+playfield mode the odd-plane match additionally requires the even-plane
+match. That is in no documentation; it was worked out from the game
+Rotor, and WinUAE's sources record it as the only known game that needs
+it. It also fixes a helicopter crash in Spaceport and a stuck player
+sprite in Archon. A chip that behaves "as documented" breaks those games
+on real hardware.
+
+## Colour table, HAM and EHB
+
+`$180`–`$1BE` COLOR00–COLOR31, 4 bits each of R, G, B. **Write-only on
+OCS Denise** — Super Denise and Lisa can read them back; this returns
+zero.
+
+**EHB (extra half-brite)** is what six bitplanes mean when HAM and dual
+playfield are both off — it has no enable bit of its own. Index bit 5
+then means "the colour in register index[4:0], at half brightness",
+which is how a 6-plane screen gets 64 colours from 32 registers, and why
+so many Amiga pictures have a dark duplicate of their palette.
+
+**HAM (hold and modify)** is HOMOD with six planes. Index bits 5..4 say
+what to do with bits 3..0:
+
+| Code | Effect |
+|---|---|
+| `00` | set all three components from colour register 0..15 |
+| `01` | hold R and G, replace **blue** |
+| `10` | hold G and B, replace **red** |
+| `11` | hold R and B, replace **green** |
+
+A HAM pixel can change only one component at a time, carrying the other
+two from the pixel to its left — 4096 colours on screen at the cost of
+horizontal colour resolution.
+
+**The hold register resets per LINE, not per frame.** Carrying it across
+a line boundary makes the first pixels of each line inherit the end of
+the line above, so the picture smears diagonally — which looks like a
+decoding bug in whatever produced the image.
+
+## The mouse
+
+| Offset | Name |
+|---|---|
+| `$00A` | JOY0DAT — port 0: 15..8 Y counter, 7..0 X counter |
+| `$00C` | JOY1DAT — port 1 |
+| `$036` | JOYTEST — load all four counters |
+
+There is no "mouse moved" flag and no interrupt: the whole mouse driver
+is a periodic read and a subtraction. The counters wrap, which is
+invisible as long as the mouse moved less than 128 counts between reads.
+
+**The low bit tracks the quadrature line, and that is not an accident:**
+a digital joystick uses the same pins, with its switches driving the
+quadrature lines directly, so software reads bit 1 XOR bit 0 for
+left/right and bit 9 XOR bit 8 for forward/back. Any counter that
+changes by one on every transition of its primary line has this property
+for free; one that counted whole quadrature cycles would break every
+joystick game while the picture still looked fine.
+
+## Open questions
+
+1. **Mouse direction.** Which way is "right" is set by how the port is
+   wired, not by the chip. If a real mouse comes out inverted, it is one
+   XOR in `denise_mouse.sv`. Not checked against hardware.
+2. **CLXCON's reset value.** `$0FFF` here, matching minimig, which calls
+   it "safe": it enables all six planes with a match value of all ones.
+   Resetting to zero would *disable* every plane, and a disabled plane is
+   ignored rather than required to be zero — so every plane would match
+   and collisions would fire on every pixel. The real chip's reset value
+   is not documented anywhere found so far.
+3. **Sprite horizontal units.** `hpos` is compared against the 9-bit
+   HSTART directly. Whether the real chip's comparison is in colour
+   clocks with bit 0 selecting the hires half-pixel, and exactly where
+   the pipeline delay puts it relative to the playfield, is not
+   confirmed — it will matter when Agnus supplies the beam counters.
+4. **ECS and AGA bits.** BPLCON0 bits 7..4, BPLCON1 bits 15..8 and
+   BPLCON2 bits 15..7 are ECS and AGA additions and are not implemented;
+   two lint waivers in `rtl/amigachips.vlt` name them.

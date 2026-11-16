@@ -21,7 +21,8 @@ VERILATOR ?= verilator
 YOSYS     ?= yosys
 
 VFLAGS := --cc --exe --build -j 0 -O2 --x-assign fast --x-initial fast
-VINC   := -Irtl/common -Irtl/cia8520 -Irtl/gary5719 -Irtl/paula8364
+VINC   := -Irtl/common -Irtl/cia8520 -Irtl/gary5719 -Irtl/paula8364 \
+          -Irtl/denise8362
 VLT    := rtl/amigachips.vlt
 
 COMMON := rtl/common/ac_edge.sv
@@ -34,7 +35,9 @@ COMMON := rtl/common/ac_edge.sv
 
 BLOCKS := cia8520 cia8520_bus gary5719 \
           paula_int paula_audio paula_pots paula_uart paula_floppy \
-          paula8364
+          paula8364 \
+          denise_bitplanes denise_sprites denise_priority \
+          denise_collision denise_colortable denise_mouse denise8362
 
 CIA_CORE := rtl/cia8520/cia8520.sv \
             rtl/cia8520/cia8520_timer.sv \
@@ -52,6 +55,21 @@ SRC_paula_pots  := rtl/paula8364/paula_pots.sv
 SRC_paula_uart  := rtl/paula8364/paula_uart.sv
 SRC_paula_floppy := rtl/paula8364/paula_floppy.sv
 
+SRC_denise_bitplanes  := rtl/denise8362/denise_bitplanes.sv
+SRC_denise_sprites    := rtl/denise8362/denise_sprites.sv
+SRC_denise_priority   := rtl/denise8362/denise_priority.sv
+SRC_denise_collision  := rtl/denise8362/denise_collision.sv
+SRC_denise_colortable := rtl/denise8362/denise_colortable.sv
+SRC_denise_mouse      := rtl/denise8362/denise_mouse.sv
+
+SRC_denise8362 := rtl/denise8362/denise8362.sv \
+                  rtl/denise8362/denise_bitplanes.sv \
+                  rtl/denise8362/denise_sprites.sv \
+                  rtl/denise8362/denise_priority.sv \
+                  rtl/denise8362/denise_collision.sv \
+                  rtl/denise8362/denise_colortable.sv \
+                  rtl/denise8362/denise_mouse.sv
+
 # The whole chip: the five blocks wired together.
 SRC_paula8364   := rtl/paula8364/paula8364.sv \
                    rtl/paula8364/paula_int.sv \
@@ -66,7 +84,9 @@ SRC_paula8364   := rtl/paula8364/paula8364.sv \
 # a real disconnection rather than noise.
 LINT_TOPS := cia8520 cia8520_bus cia8520_pins gary5719 gary5719_pins \
              paula_int paula_audio paula_pots paula_uart paula_floppy \
-             paula8364
+             paula8364 \
+             denise_bitplanes denise_sprites denise_priority \
+             denise_collision denise_colortable denise_mouse denise8362
 
 SRC_cia8520_pins  := $(SRC_cia8520_bus) rtl/cia8520/cia8520_pins.sv
 SRC_gary5719_pins := $(SRC_gary5719) rtl/gary5719/gary5719_pins.sv

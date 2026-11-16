@@ -24,6 +24,17 @@ lint_off -rule UNUSEDSIGNAL -file "*/cia8520_int.sv" -match "*'din'[6:5]*"
 // (START). Bits 7..1 are not part of the register on the chip either.
 lint_off -rule UNUSEDSIGNAL -file "*/paula_pots.sv" -match "*'din'[7:1]*"
 
+// A colour register is 12 bits -- four each of R, G and B. Bits 15..12
+// are not part of the register on OCS Denise. (AGA uses them for the
+// low nibbles of its 8-bit components, via a second write; that belongs
+// to Lisa, not here.)
+lint_off -rule UNUSEDSIGNAL -file "*/denise_colortable.sv" -match "*'din'[15:12]*"
+
+// BPLCON2's highest used bit on OCS Denise is 6 (PF2PRI). Bits 15..7
+// are ECS and AGA additions (KILLEHB, ZDCTL, the extra sprite priority
+// field) and belong to Super Denise and Lisa.
+lint_off -rule UNUSEDSIGNAL -file "*/denise_priority.sv" -match "*'din'[15:7]*"
+
 // ADKCON's audio modulation bits (7..0: USE3PN..USE0P1 and
 // USE3VN..USE0V1) are not implemented. Paula stores them and reads them
 // back correctly, and nothing acts on them -- so at the chip level most

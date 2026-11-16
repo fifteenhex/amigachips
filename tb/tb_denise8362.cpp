@@ -1,0 +1,257 @@
+// tb_denise8362.cpp - Denise as a whole chip.
+//
+//     make check-denise8362
+//
+// WHY THIS EXISTS
+//
+// Each block is tested on its own. This is the integration test, for
+// the things that only exist once they are joined up:
+//
+//   * THE MODE DECODE. EHB and HAM both need six bitplanes, and EHB is
+//     what six planes mean when HAM and dual playfield are both off --
+//     it has no enable bit of its own. Get that wrong and a 6-plane
+//     screen either loses its half-brite colours or turns into garbled
+//     HAM, depending on which way.
+//   * the pipeline actually connects: a bitplane write has to reach the
+//     colour table through the shifters and the priority resolver, and
+//     come out as the right RGB.
+//   * sprites reach both the priority resolver AND the collision
+//     detector, which are different consumers of the same signal.
+//   * only collision and the mouse answer reads, at disjoint addresses.
+#include "Vdenise8362.h"
+#include "verilated.h"
+#include <cstdio>
+#include <cstdint>
+
+static Vdenise8362 *top;
+static int fails;
+
+enum { A_BPLCON0 = 0x100 >> 1, A_BPLCON1 = 0x102 >> 1, A_BPLCON2 = 0x104 >> 1,
+       A_CLXCON = 0x098 >> 1, A_CLXDAT = 0x00E >> 1,
+       A_JOY0DAT = 0x00A >> 1, A_JOYTEST = 0x036 >> 1 };
+
+static void ck(const char *w, bool ok) {
+    if (ok) printf("  ok   %s\n", w);
+    else { printf("  FAIL %s\n", w); fails++; }
+}
+static void ck16(const char *w, uint16_t got, uint16_t want) {
+    if (got == want) printf("  ok   %s\n", w);
+    else { printf("  FAIL %s: got %04x want %04x\n", w, got, want); fails++; }
+}
+
+static void clk1() { top->clk = 0; top->eval(); top->clk = 1; top->eval(); }
+
+// Two write helpers, because mixing them is a trap: the A_* constants
+// above are already RGA addresses (byte offset >> 1), while registers
+// written by number -- colours, bitplanes, sprites -- are easier to name
+// by byte offset. Having one helper that shifted meant every A_*
+// write went to half its intended address, and the symptoms turned up
+// as five apparently unrelated failures.
+static void wr(int rga_addr, uint16_t v) {
+    top->addr = rga_addr; top->we = 1; top->din = v;
+    clk1();
+    top->we = 0; top->addr = 0; top->eval();
+}
+static void wrb(int byte_off, uint16_t v) { wr(byte_off >> 1, v); }
+static uint16_t rd(int a) {
+    top->addr = a; top->we = 0; top->eval();
+    uint16_t v = top->dout;
+    clk1();
+    top->addr = 0; top->eval();
+    return v;
+}
+
+static void wr_color(int n, uint16_t rgb) { wrb(0x180 + 2 * n, rgb); }
+static void wr_plane(int n, uint16_t v)   { wrb(0x110 + 2 * n, v); }
+
+static int pixel() {
+    top->pix_en = 1; top->eval();
+    int v = top->rgb;
+    clk1();
+    top->pix_en = 0; top->eval();
+    return v;
+}
+
+static void line_start() {
+    top->line_start = 1; clk1(); top->line_start = 0; top->eval();
+}
+
+static void reset_chip() {
+    top->rst = 1; top->we = 0; top->addr = 0; top->din = 0;
+    top->pix_en = 0; top->hpos = 0x1FF; top->line_start = 0;
+    top->quad_a = 0; top->quad_b = 0;
+    clk1(); clk1();
+    top->rst = 0; clk1();
+    line_start();
+}
+
+int main(int argc, char **argv) {
+    Verilated::commandArgs(argc, argv);
+    top = new Vdenise8362;
+    reset_chip();
+
+    // ---- the pipeline connects end to end --------------------------------
+    printf("a bitplane write comes out as a colour\n");
+    reset_chip();
+    wr(A_BPLCON0, 0x1000);              // one bitplane
+    wr(A_BPLCON2, 0x0000);
+    wr_color(0, 0x111);
+    wr_color(1, 0xF00);
+    wr_plane(0, 0x8000);                // one pixel set, then clear
+    ck16("the set pixel picks colour 1", pixel(), 0xF00);
+    ck16("and the next picks colour 0", pixel(), 0x111);
+
+    // Five planes reach all 32 colours.
+    reset_chip();
+    wr(A_BPLCON0, 0x5000);              // five bitplanes
+    wr(A_BPLCON2, 0x0000);
+    for (int n = 0; n < 32; n++) wr_color(n, (uint16_t)(0x100 + n));
+    // Index 21 = planes 1,3,5 set (binary 10101).
+    for (int p = 4; p >= 1; p--) wr_plane(p, (21 & (1 << p)) ? 0x8000 : 0);
+    wr_plane(0, (21 & 1) ? 0x8000 : 0);
+    ck16("a five-plane index reaches colour 21", pixel(), 0x100 + 21);
+
+    // ---- the mode decode --------------------------------------------------
+    printf("\nEHB needs six planes and no HAM or dual playfield\n");
+    reset_chip();
+    for (int n = 0; n < 32; n++) wr_color(n, 0xFFF);
+    wr(A_BPLCON2, 0x0000);
+    // Six planes, index 32+0 -> half brightness of colour 0.
+    wr(A_BPLCON0, 0x6000);
+    for (int p = 5; p >= 1; p--) wr_plane(p, (p == 5) ? 0x8000 : 0);
+    wr_plane(0, 0x0000);
+    ck16("six planes with index bit 5 gives half brightness",
+         pixel(), 0x777);
+
+    // FIVE planes: EHB must not apply, so bit 5 is simply ignored.
+    reset_chip();
+    for (int n = 0; n < 32; n++) wr_color(n, 0xFFF);
+    wr(A_BPLCON2, 0x0000);
+    wr(A_BPLCON0, 0x5000);              // five planes
+    for (int p = 5; p >= 1; p--) wr_plane(p, (p == 5) ? 0x8000 : 0);
+    wr_plane(0, 0x0000);
+    ck16("with five planes there is no half brightness", pixel(), 0xFFF);
+
+    // DUAL PLAYFIELD with six planes: EHB must not apply either.
+    reset_chip();
+    for (int n = 0; n < 32; n++) wr_color(n, 0xFFF);
+    wr(A_BPLCON0, 0x6400);              // six planes | DBLPF
+    wr(A_BPLCON2, 0x003F);
+    for (int p = 5; p >= 1; p--) wr_plane(p, 0x8000);
+    wr_plane(0, 0x8000);
+    // Dual playfield indices are 1..7 and 9..15, never 32+, so this is
+    // only checking that nothing is halved.
+    ck16("dual playfield with six planes is not half-brite", pixel(), 0xFFF);
+
+    printf("\nHAM needs six planes and HOMOD\n");
+    reset_chip();
+    for (int n = 0; n < 16; n++) wr_color(n, (uint16_t)(n * 0x111));
+    wr(A_BPLCON2, 0x0000);
+    wr(A_BPLCON0, 0x6800);              // six planes | HOMOD
+    line_start();
+    // Index 0x0F -> HAM code 00, set colour 15 = $FFF.
+    for (int p = 5; p >= 1; p--) wr_plane(p, (0x0F & (1 << p)) ? 0x8000 : 0);
+    wr_plane(0, (0x0F & 1) ? 0x8000 : 0);
+    ck16("a HAM set pixel takes colour 15", pixel(), 0xFFF);
+
+    // HOMOD with only FIVE planes is not HAM. Use index 31, whose HAM
+    // code would be 01 (modify blue) -- index 15 would be HAM code 00,
+    // which picks the same colour register as the plain indexed path
+    // and so cannot tell the two apart.
+    reset_chip();
+    for (int n = 0; n < 32; n++) wr_color(n, (uint16_t)(0x100 + n));
+    wr(A_BPLCON2, 0x0000);
+    wr(A_BPLCON0, 0x5800);              // five planes | HOMOD
+    line_start();
+    for (int p = 4; p >= 1; p--) wr_plane(p, 0x8000);   // index 31
+    wr_plane(0, 0x8000);
+    ck16("HOMOD with five planes is an ordinary indexed pixel",
+         pixel(), 0x100 + 31);
+
+    // HAM's hold register must be reset by line_start, which only the
+    // chip level wires up.
+    reset_chip();
+    for (int n = 0; n < 16; n++) wr_color(n, (uint16_t)(n * 0x111));
+    wr(A_BPLCON2, 0x0000);
+    wr(A_BPLCON0, 0x6800);              // six planes | HOMOD: HAM
+    line_start();
+    for (int p = 5; p >= 1; p--) wr_plane(p, 0x8000);   // index 63
+    wr_plane(0, 0x8000);
+    (void)pixel();                      // code 11, green = 15
+    // Set white, so the hold is $FFF at the end of the line.
+    for (int p = 5; p >= 1; p--) wr_plane(p, (0x0F & (1 << p)) ? 0x8000 : 0);
+    wr_plane(0, 0x8000);
+    ck16("the line ends holding white", pixel(), 0xFFF);
+    line_start();
+    // First pixel of the next line modifies BLUE only: red and green
+    // must come from black, not from the white above.
+    for (int p = 5; p >= 1; p--) wr_plane(p, (0x18 & (1 << p)) ? 0x8000 : 0);
+    wr_plane(0, 0x0000);                // index $18 = code 01, blue = 8
+    ck16("and the next line starts from black", pixel(), 0x008);
+
+    // ---- sprites reach both priority and collision ------------------------
+    printf("\nsprites reach the priority resolver and the collision detector\n");
+    reset_chip();
+    wr(A_BPLCON0, 0x1000);
+    wr(A_BPLCON2, 0x0007);              // sprites in front
+    wr_color(0, 0x000);
+    wr_color(17, 0x0F0);                // sprite pair 0, value 1
+    // Arm sprite 0 at hpos 40.
+    wrb(0x140, 40 >> 1);
+    wrb(0x142, 40 & 1);
+    wrb(0x146, 0x0000);                  // DATB
+    wrb(0x144, 0x8000);                  // DATA: arms it
+    top->hpos = 40; top->eval(); clk1();
+    ck16("the sprite's colour comes out of the pipeline", top->rgb, 0x0F0);
+
+    // And the same sprite registers a collision.
+    reset_chip();
+    wr(A_CLXCON, 0x0000);               // sprites only, no planes
+    wrb(0x140, 40 >> 1); wrb(0x142, 40 & 1);
+    wrb(0x146, 0x0000); wrb(0x144, 0x8000);
+    wrb(0x150, 40 >> 1); wrb(0x152, 40 & 1);   // sprite 2
+    wrb(0x156, 0x0000); wrb(0x154, 0x8000);
+    top->hpos = 40; top->eval(); clk1();
+    (void)pixel();
+    // Sprite 0 is pair 0 and sprite 2 is pair ONE -- pairs are
+    // (0,1), (2,3), (4,5), (6,7) -- so this is CLXDAT bit 9, not 10.
+    ck16("and pairs 0 and 1 collided", (uint16_t)(rd(A_CLXDAT) & 0x0200),
+         0x0200);
+
+    // ---- the readable registers ------------------------------------------
+    printf("\nonly collision and the mouse answer reads\n");
+    reset_chip();
+    wr(A_JOYTEST, 0x1234);
+    ck16("JOY0DAT answers with its own value", rd(A_JOY0DAT), 0x1234);
+    ck("CLXDAT is not polluted by the mouse counters",
+       (rd(A_CLXDAT) & 0x1234) != 0x1234);
+    // A write-only address reads as zero.
+    ck16("BPLCON0 is write-only and reads zero", rd(A_BPLCON0), 0x0000);
+    ck16("so is a colour register", rd(0x180 >> 1), 0x0000);
+    // Count how many addresses answer at all.
+    int answered = 0;
+    for (int a = 0; a < 256; a++) if (rd(a) != 0) answered++;
+    printf("       %d of 256 addresses answer non-zero\n", answered);
+    ck("only a handful answer", answered > 0 && answered < 6);
+
+    // ---- what the rest of the machine is told ------------------------------
+    printf("\nexported state\n");
+    reset_chip();
+    wr(A_BPLCON0, 0x800C);              // HIRES | LPEN | LACE
+    ck("HIRES is exported", top->hires);
+    ck16("and BPLCON0 whole, for LACE and LPEN",
+         (uint16_t)(top->bplcon0_out & 0x800C), 0x800C);
+
+    printf("\nreset\n");
+    reset_chip();
+    wr(A_BPLCON0, 0x6000);
+    wr_color(0, 0xFFF);
+    ck("a colour is programmed before reset", pixel() == 0xFFF);
+    top->rst = 1; clk1(); clk1(); top->rst = 0; clk1();
+    ck16("reset blacks the palette", pixel(), 0x000);
+    ck16("and clears BPLCON0", top->bplcon0_out, 0x0000);
+
+    printf("\n%s: %d failure(s)\n", fails ? "FAILED" : "passed", fails);
+    delete top;
+    return fails ? 1 : 0;
+}

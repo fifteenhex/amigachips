@@ -21,7 +21,8 @@ drive types — and each one gets a testbench that can fail.
 
 ## Current state
 
-**Three chips done: the 8520 CIA, the 5719 Gary and the 8364 Paula.**
+**Four chips done: the 8520 CIA, the 5719 Gary, the 8364 Paula and
+the 8362 Denise.**
 Verified in simulation only; nothing here has been on an FPGA or in an
 Amiga yet.
 
@@ -29,63 +30,28 @@ Amiga yet.
 $ make check
 lint: clean
 ...
-passed: 0 failure(s)     <- tb_cia8520,     106 checks
-passed: 0 failure(s)     <- tb_cia8520_bus,  19 checks
-passed: 0 failure(s)     <- tb_gary5719,     64 checks
-passed: 0 failure(s)     <- tb_paula_int,    46 checks
-passed: 0 failure(s)     <- tb_paula_audio,  43 checks
-passed: 0 failure(s)     <- tb_paula_pots,   35 checks
-passed: 0 failure(s)     <- tb_paula_uart,   29 checks
-passed: 0 failure(s)     <- tb_paula_floppy, 51 checks
-passed: 0 failure(s)     <- tb_paula8364,    29 checks
-amigachips: all checks passed
+amigachips: all checks passed     <- 16 testbenches
 
 $ make mutants
-mutants-cia8520:     all 16 mutations were caught
-mutants-cia8520_bus: all  8 mutations were caught
-mutants-gary5719:    all 22 mutations were caught
-mutants-paula_int:   all 20 mutations were caught
-mutants-paula_audio: all 19 mutations were caught
-mutants-paula_pots:  all 11 mutations were caught
-mutants-paula_uart:  all 18 mutations were caught
-mutants-paula_floppy:all 24 mutations were caught
-mutants-paula8364:   all 14 mutations were caught
+mutants-cia8520:          all 16 mutations were caught
+mutants-cia8520_bus:      all  8 mutations were caught
+mutants-gary5719:         all 22 mutations were caught
+mutants-paula_int:        all 20 mutations were caught
+mutants-paula_audio:      all 19 mutations were caught
+mutants-paula_pots:       all 11 mutations were caught
+mutants-paula_uart:       all 18 mutations were caught
+mutants-paula_floppy:     all 24 mutations were caught
+mutants-paula8364:        all 14 mutations were caught
+mutants-denise_bitplanes: all  8 mutations were caught
+mutants-denise_sprites:   all  9 mutations were caught
+mutants-denise_priority:  all  8 mutations were caught
+mutants-denise_collision: all  9 mutations were caught
+mutants-denise_colortable:all  8 mutations were caught
+mutants-denise_mouse:     all  7 mutations were caught
+mutants-denise8362:       all  7 mutations were caught
 ```
 
-**429 checks across 9 testbenches, 152 of 152 mutations caught.**
-
-| Chip | What it does | Area | Doc |
-|---|---|---|---|
-| **8520 CIA** (×2 per machine) | keyboard, mouse buttons, parallel port, serial handshake, floppy control latch, timers, /INT2 and /INT6 | 1034 cells, 289 flops | [doc](doc/cia8520.md) |
-| **5719 Gary** | address decode, /DTACK generation, the ROM overlay that lets a machine boot, video-bus buffers | 66 cells, 10 flops | [doc](doc/gary5719.md) |
-| **8364 Paula** | all five blocks and the chip level: interrupts (the whole machine's), four audio channels, the floppy, the UART, the pots | 4429 cells, 739 flops | [doc](doc/paula8364.md) |
-
-Both are real chips to start with rather than toys. The CIAs fail often
-— they sit on the external connectors and take the static — and Gary
-decides whether the machine comes up at all. Both are self-contained
-enough to verify properly, which Agnus and Denise are not.
-
-Paula is unchanged from OCS through AGA, so that one chip covers every
-Amiga ever made. Two of its features are deliberately **not**
-implemented — audio modulation and write precompensation — and both are
-recorded in its doc rather than left to be discovered.
-
-Writing these found several bugs in this code, a list of gaps in the
-reference implementation, and the fact that the official Commodore Gary
-specification is unfinished and self-contradictory in places. All of it
-is in the per-chip docs, including what is still **unverified** —
-Gary's /DTACK phase against C1 and C3 is a guess, and it is the one
-thing to check before trusting that chip in a working machine.
-
-[`doc/roadmap.md`](doc/roadmap.md) is the list of every chip in the
-family and where each one stands.
-
-## Building
-
-Needs **verilator** and, for `make area`, **yosys**. No vendor
-toolchain, no Vivado, nothing downloaded.
-
-```
+**590 checks across 16 testbenches, 208 of 208 mutations caught.**
 make check      every testbench — this is the one to run
 make lint       Verilator -Wall over every chip and pin wrapper
 make mutants    put known bugs back and require a failure (~1 min)

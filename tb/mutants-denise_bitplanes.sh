@@ -1,0 +1,56 @@
+#!/usr/bin/env bash
+# mutants-denise_bitplanes.sh - see tb/mutate-lib.sh for why this exists.
+# SPDX-License-Identifier: GPL-2.0-only
+set -uo pipefail
+cd "$(dirname "${BASH_SOURCE[0]}")/.."
+. tb/mutate-lib.sh
+MUT_TOP=denise_bitplanes
+MUT_TB=tb/tb_denise_bitplanes.cpp
+MUT_INC="common denise8362"
+trap mut_cleanup EXIT
+MUT_SRC="denise8362/denise_bitplanes.sv"
+mut_init
+
+mutate "shifters load individually, not on BPL1DAT" denise8362/denise_bitplanes.sv '
+s = s.replace("            else if (load)\n                shifter[p] <= (p == 0) ? din : latch[p];",
+              "            else if (wr_bpldat && bpldat_n == p[2:0])\n                shifter[p] <= din;")
+'
+
+mutate "shift LSB first" denise8362/denise_bitplanes.sv '
+s = s.replace("                shifter[p] <= {shifter[p][14:0], 1\x27b0};",
+              "                shifter[p] <= {1\x27b0, shifter[p][15:1]};")
+'
+
+mutate "no scroller: BPLCON1 does nothing" denise8362/denise_bitplanes.sv '
+s = s.replace("        assign plane_bit[p] = tap[dly];",
+              "        assign plane_bit[p] = shifter[p][15];")
+'
+
+mutate "both playfields take PF1 scroll" denise8362/denise_bitplanes.sv '
+s = s.replace("        wire [3:0]  dly = (p % 2 == 0) ? pf1_scroll : pf2_scroll;",
+              "        wire [3:0]  dly = pf1_scroll;")
+'
+
+mutate "PF1 and PF2 scroll fields swapped" denise8362/denise_bitplanes.sv '
+s = s.replace("""    wire [3:0] pf1_scroll = bplcon1[3:0];
+    wire [3:0] pf2_scroll = bplcon1[7:4];""",
+"""    wire [3:0] pf1_scroll = bplcon1[7:4];
+    wire [3:0] pf2_scroll = bplcon1[3:0];""")
+'
+
+mutate "playfield 1 and 2 take the wrong planes" denise8362/denise_bitplanes.sv '
+s = s.replace("""    assign pf1 = {plane_bit[4], plane_bit[2], plane_bit[0]};
+    assign pf2 = {plane_bit[5], plane_bit[3], plane_bit[1]};""",
+"""    assign pf1 = {plane_bit[5], plane_bit[3], plane_bit[1]};
+    assign pf2 = {plane_bit[4], plane_bit[2], plane_bit[0]};""")
+'
+
+mutate "HIRES and HOMOD read the wrong bits" denise8362/denise_bitplanes.sv '
+s = s.replace("    assign hires = bplcon0[15];", "    assign hires = bplcon0[11];")
+'
+
+mutate "BPU is one bit too narrow" denise8362/denise_bitplanes.sv '
+s = s.replace("    assign bpu   = {1\x27b0, bplcon0[14:12]};",
+              "    assign bpu   = {2\x27b0, bplcon0[14:13]};")
+'
+mut_summary

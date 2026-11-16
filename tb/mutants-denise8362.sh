@@ -1,0 +1,55 @@
+#!/usr/bin/env bash
+# mutants-denise8362.sh - see tb/mutate-lib.sh for why this exists.
+# SPDX-License-Identifier: GPL-2.0-only
+set -uo pipefail
+cd "$(dirname "${BASH_SOURCE[0]}")/.."
+. tb/mutate-lib.sh
+MUT_TOP=denise8362
+MUT_TB=tb/tb_denise8362.cpp
+MUT_INC="common denise8362"
+trap mut_cleanup EXIT
+MUT_SRC="denise8362/denise8362.sv denise8362/denise_bitplanes.sv \
+         denise8362/denise_sprites.sv denise8362/denise_priority.sv \
+         denise8362/denise_collision.sv denise8362/denise_colortable.sv \
+         denise8362/denise_mouse.sv"
+mut_init
+
+mutate "EHB does not require six planes" denise8362/denise8362.sv '
+s = s.replace("    wire ehb_mode   = six_planes & ~homod & ~dblpf;",
+              "    wire ehb_mode   = ~homod & ~dblpf;")
+'
+
+# NOT MUTATED. Removing the ~dblpf term from ehb_mode changes nothing
+# observable: EHB only acts when the colour index has bit 5 set, and a
+# dual-playfield index is 1..7 or 9..15 while a sprite index is 16..31 --
+# neither ever reaches bit 5. So in dual playfield mode EHB cannot
+# trigger whether it is enabled or not. The term is kept because "six
+# planes, not HAM, not dual playfield" is how the mode is specified, and
+# because it protects the next person who widens the index.
+
+mutate "HAM does not require six planes" denise8362/denise8362.sv '
+s = s.replace("    wire ham_mode   = six_planes & homod;", "    wire ham_mode   = homod;")
+'
+
+mutate "five planes counts as six" denise8362/denise8362.sv '
+s = s.replace("    wire six_planes = (bpu == 4\x27d6);", "    wire six_planes = (bpu >= 4\x27d5);")
+'
+
+mutate "sprites never reach the collision detector" denise8362/denise8362.sv '
+s = s.replace("        .pix_en(pix_en), .planes(planes), .spr_active(spr_active),",
+              "        .pix_en(pix_en), .planes(planes), .spr_active(8\x27b0),")
+'
+
+mutate "the colour table gets the raw planes, not the priority index" denise8362/denise8362.sv '
+s = s.replace("        .pix_en(pix_en), .index(index),", "        .pix_en(pix_en), .index(planes),")
+'
+
+mutate "the mouse is left out of the read bus" denise8362/denise8362.sv '
+s = s.replace("    assign dout = dout_collision | dout_mouse;", "    assign dout = dout_collision;")
+'
+
+mutate "line_start never reaches the colour table" denise8362/denise8362.sv '
+s = s.replace(".ham(ham_mode), .ehb(ehb_mode), .line_start(line_start),",
+              ".ham(ham_mode), .ehb(ehb_mode), .line_start(1\x27b0),")
+'
+mut_summary
