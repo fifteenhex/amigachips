@@ -138,6 +138,12 @@ lint_off -rule UNUSEDSIGNAL -file "*/dmac.sv" -match "*'dawr'*"
 // real chip ignores writes to them too.
 lint_off -rule UNUSEDSIGNAL -file "*/fatgary.sv" -match "*'din'[6:0]*"
 
+// Bridgette's `_unused_low` exists to say that the low half of the
+// CPU's data bus deliberately takes no part in a chipset cycle -- a
+// 16-bit port is wired to D31..D16 and nothing else. The signal has no
+// consumer by design.
+lint_off -rule UNUSEDSIGNAL -file "*/bridgette.sv" -match "*_unused_low*"
+
 // A flop with BOTH a declaration initialiser and a process assignment.
 // That is how you get a power-on value on an FPGA: Xilinx and Intel
 // both honour the initial value in the bitstream, so the chip comes up
