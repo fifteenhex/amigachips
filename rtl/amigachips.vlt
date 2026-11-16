@@ -24,11 +24,23 @@ lint_off -rule UNUSEDSIGNAL -file "*/cia8520_int.sv" -match "*'din'[6:5]*"
 // (START). Bits 7..1 are not part of the register on the chip either.
 lint_off -rule UNUSEDSIGNAL -file "*/paula_pots.sv" -match "*'din'[7:1]*"
 
+// DMACON bits 14..11 are not writable: 14 BBUSY and 13 BZERO are the
+// blitter's read-only status, reported in DMACONR, and 12..11 are
+// spare. The chip ignores writes there too.
+lint_off -rule UNUSEDSIGNAL -file "*/agnus_dma.sv" -match "*'din'[14:11]*"
+
+// The slot-offset wires give both the range test and the channel or
+// sprite index, so their low bit -- which only says which half of a
+// two-slot pair this is -- has no consumer.
+lint_off -rule UNUSEDSIGNAL -file "*/agnus_dma.sv" -match "*'aud_off'*"
+lint_off -rule UNUSEDSIGNAL -file "*/agnus_dma.sv" -match "*'spr_off'*"
+
 // BLTxMOD is a BYTE offset but a blitter pointer is a WORD address, so
 // the step is mod/2 words and the modulo's low bit cannot have an
 // effect. Software always writes even modulos; an odd one is rounded
 // towards zero, on the real chip as here.
 lint_off -rule UNUSEDSIGNAL -file "*/agnus_blitter.sv" -match "*'m'[0]*"
+lint_off -rule UNUSEDSIGNAL -file "*/agnus_bpldma.sv" -match "*'m'[0]*"
 
 // BLTCON1 bits 11..2 are the fill-mode controls (EFE, IFE, FCI) and
 // spare bits. Fill mode is NOT IMPLEMENTED -- the bits are stored and

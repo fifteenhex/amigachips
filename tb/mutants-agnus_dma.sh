@@ -1,0 +1,117 @@
+#!/usr/bin/env bash
+# mutants-agnus_dma.sh - see tb/mutate-lib.sh for why this exists.
+# SPDX-License-Identifier: GPL-2.0-only
+set -uo pipefail
+cd "$(dirname "${BASH_SOURCE[0]}")/.."
+. tb/mutate-lib.sh
+MUT_TOP=agnus_dma
+MUT_TB=tb/tb_agnus_dma.cpp
+MUT_INC="common agnus8367"
+trap mut_cleanup EXIT
+MUT_SRC="agnus8367/agnus_dma.sv"
+mut_init
+
+mutate "sprites outrank the bitplanes" agnus8367/agnus_dma.sv '
+s = s.replace("""        end else if (is_bpl && bplen && bpl_req) begin""",
+"""        end else if (is_sprite && spren && spr_req[spr_n]) begin
+            spr_ack[spr_n] = 1\x27b1;
+        end else if (is_bpl && bplen && bpl_req) begin""")
+'
+
+mutate "the blitter outranks the copper" agnus8367/agnus_dma.sv '
+s = s.replace("""        end else if (copen && cop_req) begin
+            cop_ack = 1\x27b1;
+        end else if (blten && blt_req && !blitter_yields) begin
+            blt_ack = 1\x27b1;""",
+"""        end else if (blten && blt_req && !blitter_yields) begin
+            blt_ack = 1\x27b1;
+        end else if (copen && cop_req) begin
+            cop_ack = 1\x27b1;""")
+'
+
+mutate "the CPU outranks the blitter" agnus8367/agnus_dma.sv '
+s = s.replace("""        end else if (blten && blt_req && !blitter_yields) begin
+            blt_ack = 1\x27b1;
+        end else begin
+            cpu_ack = cpu_req;""",
+"""        end else if (cpu_req) begin
+            cpu_ack = 1\x27b1;
+        end else if (blten && blt_req && !blitter_yields) begin
+            blt_ack = 1\x27b1;
+        end else begin
+            cpu_ack = 1\x27b0;""")
+'
+
+mutate "the copper outranks disk DMA" agnus8367/agnus_dma.sv '
+s = s.replace("""        end else if (is_disk && dsken && dsk_req) begin""",
+"""        end else if (copen && cop_req) begin
+            cop_ack = 1\x27b1;
+        end else if (is_disk && dsken && dsk_req) begin""")
+'
+
+mutate "refresh gets three slots, not four" agnus8367/agnus_dma.sv '
+s = s.replace("    wire is_refresh = even_slot & (ref_off < 9\x27d8);",
+              "    wire is_refresh = even_slot & (ref_off < 9\x27d6);")
+'
+
+mutate "disk gets four slots, not three" agnus8367/agnus_dma.sv '
+s = s.replace("    wire is_disk    = even_slot & (dsk_off < 9\x27d6);",
+              "    wire is_disk    = even_slot & (dsk_off < 9\x27d8);")
+'
+
+mutate "audio gets eight slots, not four" agnus8367/agnus_dma.sv '
+s = s.replace("    wire is_audio   = even_slot & (aud_off < 9\x27d8);",
+              "    wire is_audio   = even_slot & (aud_off < 9\x27d16);")
+'
+
+mutate "sprites get eight slots, not sixteen" agnus8367/agnus_dma.sv '
+s = s.replace("    wire is_sprite  = even_slot & (spr_off < 9\x27d32);",
+              "    wire is_sprite  = even_slot & (spr_off < 9\x27d16);")
+'
+
+mutate "dedicated slots on odd colour clocks" agnus8367/agnus_dma.sv '
+s = s.replace("    wire even_slot = ~hpos[0];", "    wire even_slot = 1\x27b1;")
+'
+
+mutate "refresh stops when DMA is disabled" agnus8367/agnus_dma.sv '
+s = s.replace("""        end else if (is_refresh) begin""",
+"""        end else if (is_refresh && dmaen) begin""")
+'
+
+mutate "the master DMA enable is ignored" agnus8367/agnus_dma.sv '
+s = s.replace("        end else if (!dmaen) begin", "        end else if (1\x27b0) begin")
+'
+
+mutate "DSKEN ignored" agnus8367/agnus_dma.sv '
+s = s.replace("        end else if (is_disk && dsken && dsk_req) begin",
+              "        end else if (is_disk && dsk_req) begin")
+'
+
+mutate "all audio channels share one enable" agnus8367/agnus_dma.sv '
+s = s.replace("        end else if (is_audio && auden[aud_n] && aud_req[aud_n]) begin",
+              "        end else if (is_audio && (|auden) && aud_req[aud_n]) begin")
+'
+
+mutate "BLITHOG inverted" agnus8367/agnus_dma.sv '
+s = s.replace("    wire blitter_yields = ~bltpri & (cpu_denied == 2\x27d3) & cpu_req;",
+              "    wire blitter_yields =  bltpri & (cpu_denied == 2\x27d3) & cpu_req;")
+'
+
+mutate "the blitter never yields to a starved CPU" agnus8367/agnus_dma.sv '
+s = s.replace("    wire blitter_yields = ~bltpri & (cpu_denied == 2\x27d3) & cpu_req;",
+              "    wire blitter_yields = 1\x27b0;")
+'
+
+mutate "DMACONR does not report the blitter status" agnus8367/agnus_dma.sv '
+s = s.replace("            dout = {1\x27b0, blt_busy, blt_zero, 2\x27b00, dmacon};",
+              "            dout = {1\x27b0, 1\x27b0, 1\x27b0, 2\x27b00, dmacon};")
+'
+
+mutate "DMACON write replaces instead of set/clear" agnus8367/agnus_dma.sv '
+s = s.replace("""            if (din[15])
+                dmacon <= dmacon |  din[10:0];
+            else
+                dmacon <= dmacon & ~din[10:0];""",
+"""            dmacon <= din[10:0];""")
+'
+mut_summary

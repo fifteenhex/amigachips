@@ -1,0 +1,316 @@
+// agnus8367.sv - Agnus: the address generator.
+//
+// Agnus owns the chip RAM bus and the machine's sense of time. It counts
+// the beam, hands out one memory cycle at a time, holds every DMA
+// pointer, runs the copper and the blitter, and feeds Denise its
+// bitplane data. The CPU gets what is left over, which is why an Amiga
+// slows down when the display gets wide.
+//
+//   agnus_beam     the beam counters, sync, VPOSR/VHPOSR
+//   agnus_dma      DMACON and the time-slot allocator
+//   agnus_bpldma   bitplane pointers, modulos, the two windows
+//   agnus_ptrdma   sprite, audio and disk pointers
+//   agnus_copper   the display coprocessor
+//   agnus_blitter  three sources, one destination, any boolean function
+//
+// THE REGISTER BUS GOES BOTH WAYS. Agnus does not just receive register
+// writes, it PERFORMS them: a copper MOVE is a register write, and so is
+// every bitplane word it fetches, which it writes to BPL1DAT..BPL6DAT
+// for Denise to shift. So the `rga_*` outputs are Agnus writing to the
+// rest of the chipset, and they are fed back into Agnus's own register
+// input as well -- a copper MOVE to BPLCON0 has to reach Agnus too,
+// because BPU lives there.
+//
+// BPL1DAT IS WRITTEN LAST on each fetch pass, because Denise loads every
+// bitplane shifter when BPL1DAT is written. agnus_bpldma counts the
+// planes down for exactly that reason.
+//
+// NOT IMPLEMENTED: DRAM refresh does nothing beyond consuming its four
+// slots per line -- there is no RAS/CAS generation here, because an FPGA
+// recreation is talking to a memory controller rather than to DRAM
+// directly. The slots are still reserved so the arbitration matches.
+// Also missing: the ECS Agnus features (bigger chip RAM, the extra
+// modes) and the blitter's line and fill modes. See doc/agnus8367.md.
+//
+// SPDX-License-Identifier: GPL-2.0-only
+// Copyright (C) 2026 amigachips contributors
+
+`default_nettype none
+
+module agnus8367 (
+    input  var logic         clk,
+    input  var logic         rst,
+    input  var logic         cck,          // colour clock enable
+
+    input  var logic         ntsc,
+    input  var logic         lace,
+
+    // ---- the CPU's register accesses ----
+    input  var logic         cpu_we,
+    input  var logic [8:1]   cpu_addr,
+    input  var logic [15:0]  cpu_din,
+    output var logic [15:0]  dout,
+
+    // ---- what Agnus writes to the rest of the chipset ----
+    output var logic         rga_we,
+    output var logic [8:1]   rga_addr,
+    output var logic [15:0]  rga_data,
+
+    // ---- chip RAM ----
+    output var logic         mem_req,
+    output var logic         mem_wr,
+    output var logic [20:1]  mem_addr,
+    output var logic [15:0]  mem_dout,
+    input  var logic [15:0]  mem_din,
+    input  var logic         mem_ack,
+
+    // ---- Paula's DMA requests ----
+    input  var logic         dsk_req,
+    input  var logic [3:0]   aud_req,
+    input  var logic [3:0]   aud_reload,
+    input  var logic [7:0]   spr_req,
+    output var logic         dsk_ack,
+    output var logic [3:0]   aud_ack,
+    output var logic [7:0]   spr_ack,
+
+    // ---- the CPU's bid for a memory cycle ----
+    input  var logic         cpu_req,
+    output var logic         cpu_ack,
+
+    // ---- timing out, for Denise ----
+    output var logic [8:0]   hpos,
+    output var logic [8:0]   vpos,
+    output var logic         line_start,
+    output var logic         diw_active,
+    output var logic         hsync,
+    output var logic         vsync,
+    output var logic         hblank,
+    output var logic         vblank,
+    output var logic         lof,          // this is a long frame
+    output var logic         diw_line,     // this LINE is a display line
+    output var logic         refresh,      // this slot is a DRAM refresh
+
+    // ---- interrupts out, for Paula ----
+    output var logic         int_vertb,
+    output var logic         int_blit
+);
+
+    // ---- the register bus ---------------------------------------------------
+    //
+    // Every block sees the CPU's writes AND the copper's, because a
+    // copper MOVE must reach the same registers a CPU write would.
+    logic        cop_we;
+    logic [8:1]  cop_addr;
+    logic [15:0] cop_data;
+
+    // Bitplane data writes, which Agnus performs after each fetch.
+    logic        bpl_we;
+    logic [8:1]  bpl_addr;
+    logic [15:0] bpl_data;
+
+    // One write wins per cycle. A bitplane fetch and a copper MOVE
+    // cannot both complete in the same colour clock, because they are
+    // granted different slots, so the priority here never actually
+    // arbitrates -- it is here to make the mux total.
+    wire        reg_we   = cpu_we | cop_we | bpl_we;
+    // The address DEFAULTS to the CPU's, because a READ needs it too --
+    // and on a read cpu_we is low. Selecting the CPU's address only
+    // when it is writing left every read looking at whatever Agnus
+    // happened to be writing, so DMACONR, VPOSR and VHPOSR all returned
+    // zero. Agnus's own writes take priority when they happen, and they
+    // happen in DMA slots rather than in the CPU's.
+    wire [8:1]  reg_addr = cop_we ? cop_addr : (bpl_we ? bpl_addr : cpu_addr);
+    wire [15:0] reg_din  = cop_we ? cop_data : (bpl_we ? bpl_data : cpu_din);
+
+    assign rga_we   = cop_we | bpl_we;
+    assign rga_addr = cop_we ? cop_addr : bpl_addr;
+    assign rga_data = cop_we ? cop_data : bpl_data;
+
+    // ---- BPU, which Agnus needs and Denise owns ----------------------------
+    //
+    // BPLCON0 is Denise's register, but Agnus has to know how many
+    // bitplanes to fetch, so it watches the writes go past and keeps
+    // just that field. Storing the whole register here would duplicate
+    // state that Denise is the owner of.
+    logic [2:0] bpu_q;
+
+    always_ff @(posedge clk) begin
+        if (rst)
+            bpu_q <= 3'd0;
+        else if (reg_we && reg_addr == 8'(9'h100 >> 1))
+            bpu_q <= reg_din[14:12];
+    end
+
+    wire [3:0] bpu = {1'b0, bpu_q};
+
+    // ---- the beam ------------------------------------------------------------
+    logic [15:0] dout_beam;
+    logic        frame_start;
+
+    agnus_beam u_beam (
+        .clk(clk), .rst(rst), .cck(cck),
+        .ntsc(ntsc), .lace(lace),
+        .we(reg_we), .addr(reg_addr), .din(reg_din), .dout(dout_beam),
+        .hpos(hpos), .vpos(vpos), .lof(lof),
+        .line_start(line_start), .frame_start(frame_start),
+        .hsync(hsync), .vsync(vsync), .hblank(hblank), .vblank(vblank)
+    );
+
+    // VERTB is raised at the start of each frame, which is what makes
+    // every Amiga program's main loop run at 50 or 60 Hz.
+    assign int_vertb = frame_start;
+
+    // ---- bitplane DMA --------------------------------------------------------
+    logic        bpl_dma_req;
+    logic [20:1] bpl_dma_addr;
+    logic        bpl_dma_ack;
+    logic [2:0]  fetch_plane;
+    logic        display_window;
+
+    agnus_bpldma u_bpldma (
+        .clk(clk), .rst(rst),
+        .we(reg_we), .addr(reg_addr), .din(reg_din),
+        .hpos(hpos), .vpos(vpos), .line_end(line_start), .bpu(bpu),
+        .dma_req(bpl_dma_req), .dma_addr(bpl_dma_addr),
+        .dma_ack(bpl_dma_ack),
+        .fetch_plane(fetch_plane),
+        .display_window(display_window),
+        .diw_active(diw_active), .diw_line(diw_line)
+    );
+
+    // ---- the slot allocator ---------------------------------------------------
+    logic [15:0] dout_dma;
+    logic        cop_dma_req, cop_dma_ack;
+    logic        blt_dma_req, blt_dma_ack, blt_busy, blt_zero;
+
+    agnus_dma u_dma (
+        .clk(clk), .rst(rst), .cck(cck),
+        .we(reg_we), .addr(reg_addr), .din(reg_din), .dout(dout_dma),
+        .hpos(hpos), .display_window(display_window),
+        .dsk_req(dsk_req), .aud_req(aud_req), .spr_req(spr_req),
+        .bpl_req(bpl_dma_req), .cop_req(cop_dma_req), .blt_req(blt_dma_req),
+        .cpu_req(cpu_req),
+        .dsk_ack(dsk_ack), .aud_ack(aud_ack), .spr_ack(spr_ack),
+        .bpl_ack(bpl_dma_ack), .cop_ack(cop_dma_ack), .blt_ack(blt_dma_ack),
+        .cpu_ack(cpu_ack), .refresh(refresh),
+        .blt_busy(blt_busy), .blt_zero(blt_zero),
+        .dmacon_out()
+    );
+
+    // ---- the pointers ---------------------------------------------------------
+    logic [20:1]     dsk_addr;
+    logic [4*20-1:0] aud_addr;    // channel n at [20*n +: 20]
+    logic [8*20-1:0] spr_addr;    // sprite  n at [20*n +: 20]
+
+    agnus_ptrdma u_ptr (
+        .clk(clk), .rst(rst),
+        .we(reg_we), .addr(reg_addr), .din(reg_din),
+        .dsk_ack(dsk_ack), .aud_ack(aud_ack), .aud_reload(aud_reload),
+        .spr_ack(spr_ack),
+        .dsk_addr(dsk_addr), .aud_addr(aud_addr), .spr_addr(spr_addr)
+    );
+
+    // ---- the copper ------------------------------------------------------------
+    logic [20:1] cop_dma_addr;
+
+    agnus_copper u_copper (
+        .clk(clk), .rst(rst),
+        .we(reg_we), .addr(reg_addr), .din(reg_din),
+        .dma_ena(1'b1),           // gated by the allocator's COPEN
+        .vpos(vpos), .hpos(hpos),
+        .blitter_busy(blt_busy),
+        .vblank_start(frame_start),
+        .dma_req(cop_dma_req), .dma_addr(cop_dma_addr),
+        .dma_data(mem_din), .dma_ack(cop_dma_ack),
+        .cop_we(cop_we), .cop_addr(cop_addr), .cop_data(cop_data)
+    );
+
+    // ---- the blitter -------------------------------------------------------------
+    logic        blt_dma_wr;
+    logic [20:1] blt_dma_addr;
+    logic [15:0] blt_dma_dout;
+
+    agnus_blitter u_blitter (
+        .clk(clk), .rst(rst),
+        .we(reg_we), .addr(reg_addr), .din(reg_din),
+        .dma_ena(1'b1),           // gated by the allocator's BLTEN
+        .dma_req(blt_dma_req), .dma_wr(blt_dma_wr),
+        .dma_addr(blt_dma_addr), .dma_dout(blt_dma_dout),
+        .dma_din(mem_din), .dma_ack(blt_dma_ack),
+        .busy(blt_busy), .zero(blt_zero), .irq(int_blit)
+    );
+
+    // ---- the memory interface ------------------------------------------------------
+    //
+    // Whoever the allocator granted this colour clock drives the bus.
+    // Exactly one grant is possible, so this is a mux rather than an
+    // arbiter -- the arbitration already happened.
+    always_comb begin
+        mem_req  = 1'b0;
+        mem_wr   = 1'b0;
+        mem_addr = '0;
+        mem_dout = 16'd0;
+
+        if (bpl_dma_ack) begin
+            mem_req  = 1'b1;
+            mem_addr = bpl_dma_addr;
+        end else if (cop_dma_ack) begin
+            mem_req  = 1'b1;
+            mem_addr = cop_dma_addr;
+        end else if (blt_dma_ack) begin
+            mem_req  = 1'b1;
+            mem_wr   = blt_dma_wr;
+            mem_addr = blt_dma_addr;
+            mem_dout = blt_dma_dout;
+        end else if (dsk_ack) begin
+            mem_req  = 1'b1;
+            mem_addr = dsk_addr;
+        end else if (|aud_ack) begin
+            mem_req  = 1'b1;
+            mem_addr = aud_addr[20*aud_sel +: 20];
+        end else if (|spr_ack) begin
+            mem_req  = 1'b1;
+            mem_addr = spr_addr[20*spr_sel +: 20];
+        end
+    end
+
+    // Which audio channel and which sprite was granted.
+    logic [1:0] aud_sel;
+    logic [2:0] spr_sel;
+
+    always_comb begin
+        aud_sel = 2'd0;
+        for (int i = 0; i < 4; i++) if (aud_ack[i]) aud_sel = 2'(i);
+        spr_sel = 3'd0;
+        for (int i = 0; i < 8; i++) if (spr_ack[i]) spr_sel = 3'(i);
+    end
+
+    // ---- bitplane data to Denise ----------------------------------------------------
+    //
+    // A fetched word is written to BPL(n+1)DAT at $110 + 2n, and
+    // agnus_bpldma counts the planes DOWN so BPL1DAT comes last.
+    always_ff @(posedge clk) begin
+        if (rst) begin
+            bpl_we   <= 1'b0;
+            bpl_addr <= 8'd0;
+            bpl_data <= 16'd0;
+        end else begin
+            bpl_we <= 1'b0;
+            if (bpl_dma_ack && mem_ack) begin
+                bpl_we   <= 1'b1;
+                bpl_addr <= 8'(9'h110 >> 1) + 8'({5'b0, fetch_plane});
+                bpl_data <= mem_din;
+            end
+        end
+    end
+
+    // ---- the read bus -----------------------------------------------------------------
+    //
+    // Only the beam counters and DMACONR are readable in Agnus; the
+    // rest of its registers are write-only. They answer disjoint
+    // addresses, so the OR is a mux.
+    assign dout = dout_beam | dout_dma;
+
+endmodule
+
+`default_nettype wire

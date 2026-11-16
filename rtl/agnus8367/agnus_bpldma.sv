@@ -1,0 +1,201 @@
+// agnus_bpldma.sv - bitplane DMA: the pointers, the modulos, and the two
+// windows that decide where a display is.
+//
+//   BPL1PTH/L..BPL6PTH/L  $0E0..$0F6  the six bitplane pointers
+//   BPL1MOD               $108        added after each line, ODD planes
+//   BPL2MOD               $10A        added after each line, EVEN planes
+//   DIWSTRT               $08E        display window start
+//   DIWSTOP               $090        display window stop
+//   DDFSTRT               $092        data fetch start
+//   DDFSTOP               $094        data fetch stop
+//
+// TWO WINDOWS, AND THEY ARE NOT THE SAME THING. This is the part that
+// confuses people, and getting it wrong gives a display that is the
+// right size in the wrong place or the wrong size in the right place.
+//
+//   The DISPLAY WINDOW (DIWSTRT/DIWSTOP) is where Denise is allowed to
+//   put pixels on the screen. It is in screen coordinates and it is
+//   what decides how big the picture looks.
+//
+//   The DATA FETCH WINDOW (DDFSTRT/DDFSTOP) is where Agnus fetches
+//   bitplane words from memory. It has to start EARLIER than the
+//   display window, because the data has to be fetched before it can be
+//   shown -- the shifters need loading first.
+//
+// So a display is set up by choosing the display window for the picture
+// you want, then setting the fetch window a little to the left of it.
+// The usual values are DIWSTRT $2C81 and DDFSTRT $0038, and the gap
+// between them is not slack: it is the pipeline.
+//
+// THE +256 RULE on DIWSTOP. The stop register holds only eight bits per
+// axis, so the hardware supplies the ninth: the horizontal stop's bit 8
+// is always 1, and the vertical stop's bit 8 is the COMPLEMENT of its
+// bit 7. That is why a display window can stop at line 312 with an
+// 8-bit register, and why DIWSTOP values look arbitrary.
+//
+// THE MODULOS are added to each pointer at the end of every displayed
+// line, so a bitplane can be wider than the display -- which is how
+// hardware scrolling works. Odd-numbered planes take BPL1MOD and
+// even-numbered ones BPL2MOD, which is the same split as BPLCON1's two
+// scroll fields and exists for the same reason: dual playfield mode.
+//
+// SPDX-License-Identifier: GPL-2.0-only
+// Copyright (C) 2026 amigachips contributors
+
+`default_nettype none
+
+module agnus_bpldma (
+    input  var logic         clk,
+    input  var logic         rst,
+
+    input  var logic         we,
+    input  var logic [8:1]   addr,
+    input  var logic [15:0]  din,
+
+    input  var logic [8:0]   hpos,
+    input  var logic [8:0]   vpos,
+    input  var logic         line_end,     // last colour clock of a line
+    input  var logic [3:0]   bpu,          // BPLCON0 bits 14..12
+
+    // One fetch per grant.
+    output var logic         dma_req,
+    output var logic [20:1]  dma_addr,
+    input  var logic         dma_ack,
+
+    // Which plane the word just fetched belongs to, so the chip level
+    // can write it to the right BPLxDAT.
+    output var logic [2:0]   fetch_plane,
+
+    output var logic         display_window,  // for the DMA allocator
+    output var logic         diw_active,      // for Denise: both axes
+    output var logic         diw_line         // this LINE is displayed
+);
+
+    localparam logic [8:0] A_BPL1PTH = 9'h0E0;
+    localparam logic [8:0] A_DIWSTRT = 9'h08E;
+    localparam logic [8:0] A_DIWSTOP = 9'h090;
+    localparam logic [8:0] A_DDFSTRT = 9'h092;
+    localparam logic [8:0] A_DDFSTOP = 9'h094;
+    localparam logic [8:0] A_BPL1MOD = 9'h108;
+    localparam logic [8:0] A_BPL2MOD = 9'h10A;
+
+    logic [20:1] ptr [6];
+    logic [15:0] mod1, mod2;
+    logic [15:0] diwstrt, diwstop;
+    logic [7:0]  ddfstrt, ddfstop;
+
+    // Pointers are high word then low word per plane, from $0E0.
+    wire [7:0] ptr_off = addr - A_BPL1PTH[8:1];
+    wire       in_ptr  = (ptr_off < 8'd12);
+    wire [2:0] ptr_n   = ptr_off[3:1];
+    wire       ptr_low = ptr_off[0];
+
+    always_ff @(posedge clk) begin
+        if (rst) begin
+            mod1    <= 16'd0;
+            mod2    <= 16'd0;
+            diwstrt <= 16'd0;
+            diwstop <= 16'd0;
+            ddfstrt <= 8'd0;
+            ddfstop <= 8'd0;
+            for (int i = 0; i < 6; i++) ptr[i] <= '0;
+        end else begin
+            if (we) begin
+                if (in_ptr) begin
+                    if (!ptr_low) ptr[ptr_n][20:16] <= din[4:0];
+                    else          ptr[ptr_n][15:1]  <= din[15:1];
+                end
+                if (addr == A_BPL1MOD[8:1]) mod1    <= din;
+                if (addr == A_BPL2MOD[8:1]) mod2    <= din;
+                if (addr == A_DIWSTRT[8:1]) diwstrt <= din;
+                if (addr == A_DIWSTOP[8:1]) diwstop <= din;
+                if (addr == A_DDFSTRT[8:1]) ddfstrt <= din[7:0];
+                if (addr == A_DDFSTOP[8:1]) ddfstop <= din[7:0];
+            end
+
+            // End of a displayed line: advance every active pointer by
+            // its modulo. In words, not bytes -- the registers are byte
+            // offsets and a pointer is a word address.
+            if (line_end && v_in) begin
+                for (int i = 0; i < 6; i++)
+                    if (3'(i) < bpu[2:0] || bpu == 4'd6)
+                        ptr[i] <= ptr[i] + ((i % 2 == 0) ? mod_words(mod1)
+                                                         : mod_words(mod2));
+            end else if (dma_ack) begin
+                ptr[fetch_plane] <= ptr[fetch_plane] + 20'd1;
+            end
+        end
+    end
+
+    function automatic logic [20:1] mod_words(logic [15:0] m);
+        mod_words = {{5{m[15]}}, m[15:1]};
+    endfunction
+
+    // ---- the display window -----------------------------------------------
+    //
+    // The start registers supply eight bits and a zero ninth; the stop
+    // registers supply eight bits and a ninth the hardware makes up --
+    // always 1 horizontally, and the complement of bit 7 vertically.
+    wire [8:0] diw_vstart = {1'b0,            diwstrt[15:8]};
+    wire [8:0] diw_vstop  = {~diwstop[15],    diwstop[15:8]};
+    wire [8:0] diw_hstart = {1'b0,            diwstrt[7:0]};
+    wire [8:0] diw_hstop  = {1'b1,            diwstop[7:0]};
+
+    wire v_in = (vpos >= diw_vstart) & (vpos < diw_vstop);
+    wire h_in = (hpos >= diw_hstart) & (hpos < diw_hstop);
+
+    // Denise needs both axes: it may only put pixels inside the window
+    // horizontally as well as vertically. The modulo, by contrast, is
+    // added once per displayed LINE, so that uses the vertical test
+    // alone -- `diw_line`.
+    assign diw_line   = v_in;
+    assign diw_active = v_in & h_in;
+
+    // ---- the data fetch window ----------------------------------------------
+    //
+    // DDFSTRT and DDFSTOP are in units of two colour clocks, and the
+    // fetch window must open BEFORE the display window: the data has to
+    // be in the shifters before Denise can show it.
+    wire [8:0] ddf_start = {ddfstrt, 1'b0};
+    wire [8:0] ddf_stop  = {ddfstop, 1'b0};
+
+    wire ddf_in = (hpos >= ddf_start) & (hpos <= ddf_stop);
+
+    assign display_window = v_in & ddf_in & (bpu != 4'd0);
+
+    // ---- the fetch sequence --------------------------------------------------
+    //
+    // Within the window, the planes are fetched in order and BPL1 LAST,
+    // because Denise loads every shifter when BPL1DAT is written. So the
+    // sequence counts DOWN from the highest active plane.
+    logic [2:0] next_plane;
+
+    always_ff @(posedge clk) begin
+        if (rst) begin
+            next_plane <= 3'd0;
+            dma_req    <= 1'b0;
+        end else if (line_end) begin
+            next_plane <= (bpu == 4'd0) ? 3'd0 : 3'(bpu - 4'd1);
+            dma_req    <= 1'b0;
+        end else if (display_window) begin
+            dma_req  <= 1'b1;
+            if (dma_ack)
+                next_plane <= (next_plane == 3'd0) ? 3'(bpu - 4'd1)
+                                                   : next_plane - 3'd1;
+        end else begin
+            dma_req <= 1'b0;
+        end
+    end
+
+    assign fetch_plane = next_plane;
+
+    // The address is COMBINATIONAL from the plane being fetched, not
+    // registered. Registered, it lagged `fetch_plane` by a clock, so
+    // the plane number handed to the chip level and the address the
+    // word came from referred to different planes -- which would write
+    // each plane's data into the next one's BPLxDAT.
+    assign dma_addr = ptr[next_plane];
+
+endmodule
+
+`default_nettype wire

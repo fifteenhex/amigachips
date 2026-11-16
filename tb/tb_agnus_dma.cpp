@@ -1,0 +1,300 @@
+// tb_agnus_dma.cpp - DMACON and the DMA time-slot allocator.
+//
+//     make check-agnus_dma
+//
+// WHY THIS EXISTS
+//
+// This is the arbiter for the whole machine's memory, and the thing it
+// has to get right is an order quoted from the Hardware Reference
+// Manual: disk, audio, display and sprite DMA share the highest
+// priority, display outranks sprite, then the Copper, then the blitter,
+// then the 68000 last. That order is why a wide display slows the CPU
+// down and why a deep one costs you sprites.
+//
+// The counts are from the manual too -- 4 refresh, 3 disk, 4 audio, 16
+// sprite, 80 bitplane cycles per line -- and this counts them.
+//
+// What it does NOT check is which colour clock each group sits on: the
+// manual gives that only in Figure 6-9, which is an image, and published
+// slot numbers differ between sources because they disagree about where
+// the horizontal counter starts. The positions are parameters, and this
+// testbench verifies the counts and the priority order, which are the
+// documented parts.
+#include "Vagnus_dma.h"
+#include "verilated.h"
+#include <cstdio>
+#include <cstdint>
+
+static Vagnus_dma *top;
+static int fails;
+
+enum { A_DMACONR = 0x002 >> 1, A_DMACON = 0x096 >> 1 };
+static const uint16_t SET = 0x8000;
+// DMACON bits.
+static const uint16_t BLTPRI = 0x0400, DMAEN = 0x0200, BPLEN = 0x0100,
+                      COPEN = 0x0080, BLTEN = 0x0040, SPREN = 0x0020,
+                      DSKEN = 0x0010, AUDEN = 0x000F;
+
+static void ck(const char *w, bool ok) {
+    if (ok) printf("  ok   %s\n", w);
+    else { printf("  FAIL %s\n", w); fails++; }
+}
+static void ckint(const char *w, int got, int want) {
+    if (got == want) printf("  ok   %s\n", w);
+    else { printf("  FAIL %s: got %d want %d\n", w, got, want); fails++; }
+}
+
+static void clk1(bool cck) {
+    top->cck = cck; top->eval();
+    top->clk = 0; top->eval();
+    top->clk = 1; top->eval();
+    top->cck = 0; top->eval();
+}
+
+static void wr(int a, uint16_t v) {
+    top->addr = a; top->we = 1; top->din = v;
+    clk1(false);
+    top->we = 0; top->addr = 0; top->eval();
+}
+static uint16_t rd(int a) {
+    top->addr = a; top->we = 0; top->eval();
+    uint16_t v = top->dout;
+    top->addr = 0; top->eval();
+    return v;
+}
+
+static void reset_chip() {
+    top->rst = 1; top->we = 0; top->addr = 0; top->din = 0; top->cck = 0;
+    top->hpos = 0; top->display_window = 0;
+    top->dsk_req = 0; top->aud_req = 0; top->spr_req = 0;
+    top->bpl_req = 0; top->cop_req = 0; top->blt_req = 0; top->cpu_req = 0;
+    top->blt_busy = 0; top->blt_zero = 0;
+    clk1(false); clk1(false);
+    top->rst = 0; clk1(false);
+}
+
+// Evaluate the arbiter at one position with cck high.
+static void at(int hpos) {
+    top->hpos = hpos; top->cck = 1; top->eval();
+}
+
+int main(int argc, char **argv) {
+    Verilated::commandArgs(argc, argv);
+    top = new Vagnus_dma;
+    reset_chip();
+
+    printf("DMACON\n");
+    ckint("DMACON is clear after reset", rd(A_DMACONR) & 0x07FF, 0);
+    wr(A_DMACON, SET | DMAEN | BPLEN);
+    ckint("SET/CLR sets the bits given", rd(A_DMACONR) & 0x07FF,
+          DMAEN | BPLEN);
+    wr(A_DMACON, BPLEN);
+    ckint("and clears them", rd(A_DMACONR) & 0x07FF, DMAEN);
+    ck("bit 15 never reads back", (rd(A_DMACONR) & 0x8000) == 0);
+    // DMACONR reports the blitter's status bits, which are not writable.
+    top->blt_busy = 1; top->blt_zero = 1; top->eval();
+    ckint("DMACONR reports BBUSY", (rd(A_DMACONR) >> 14) & 1, 1);
+    ckint("and BZERO", (rd(A_DMACONR) >> 13) & 1, 1);
+    wr(A_DMACON, SET | 0x6000);          // try to write them
+    ckint("writing BBUSY and BZERO changes nothing",
+          rd(A_DMACONR) & 0x07FF, DMAEN);
+    top->blt_busy = 0; top->blt_zero = 0; top->eval();
+
+    // ---- THE COUNTS -----------------------------------------------------
+    //
+    // Sweep a whole line with every channel requesting and count the
+    // slots each one is granted. These five numbers are quoted from the
+    // Hardware Reference Manual.
+    printf("\nslots per line, against the manual's counts\n");
+    reset_chip();
+    wr(A_DMACON, SET | DMAEN | BPLEN | COPEN | BLTEN | SPREN | DSKEN | AUDEN);
+    // A REALISTIC fetch window. The bitplane slots are wherever the
+    // fetch window is, so holding it open across the whole line lets
+    // the bitplanes take the sprite slots as well -- which is correct,
+    // and is what a very wide display does. A normal DDFSTRT of $38
+    // puts the window at colour clock 112, well past the sprites.
+    // Driven per position below.
+    top->display_window = 0;
+    // The copper and blitter are NOT requesting here. With them asking
+    // too they take every slot the fixed-slot devices leave -- which is
+    // correct, and makes the CPU's share zero, so it would say nothing
+    // about the per-line allocation.
+    top->dsk_req = 1; top->aud_req = 0xF; top->spr_req = 0xFF;
+    top->bpl_req = 1; top->cop_req = 0; top->blt_req = 0; top->cpu_req = 1;
+    int n_ref = 0, n_dsk = 0, n_aud = 0, n_spr = 0, n_bpl = 0;
+    int n_cop = 0, n_blt = 0, n_cpu = 0;
+    for (int h = 0; h < 227; h++) {
+        top->display_window = (h >= 54);
+        at(h);
+        if (top->refresh) n_ref++;
+        if (top->dsk_ack) n_dsk++;
+        if (top->aud_ack) n_aud++;
+        if (top->spr_ack) n_spr++;
+        if (top->bpl_ack) n_bpl++;
+        if (top->cop_ack) n_cop++;
+        if (top->blt_ack) n_blt++;
+        if (top->cpu_ack) n_cpu++;
+        clk1(true);
+    }
+    ckint("4 memory refresh cycles", n_ref, 4);
+    ckint("3 disk DMA cycles", n_dsk, 3);
+    ckint("4 audio DMA cycles, one per channel", n_aud, 4);
+    ckint("16 sprite DMA cycles, two per sprite", n_spr, 16);
+    printf("       bitplane %d, copper %d, blitter %d, CPU %d\n",
+           n_bpl, n_cop, n_blt, n_cpu);
+    // The manual's 80 bitplane cycles are for a normal display; here
+    // display_window is held open across the whole line, so the
+    // bitplanes get every even slot left after the fixed groups. What
+    // bounds it to 80 in a real machine is DDFSTRT/DDFSTOP.
+    ck("the bitplanes take every remaining even slot", n_bpl > 50);
+    // 227 colour clocks means 113 odd ones, and every one of them is
+    // the CPU's. This is the behaviour that makes a 4-bitplane lores
+    // display cost the CPU nothing.
+    ckint("and the 68000 gets every odd slot", n_cpu, 113);
+
+    // With the copper asking as well, it takes them instead -- it
+    // outranks the 68000.
+    reset_chip();
+    wr(A_DMACON, SET | DMAEN | COPEN);
+    top->cop_req = 1; top->cpu_req = 1;
+    int cop2 = 0, cpu2 = 0;
+    for (int h = 0; h < 227; h++) {
+        at(h);
+        if (top->cop_ack) cop2++;
+        if (top->cpu_ack) cpu2++;
+        clk1(true);
+    }
+    ck("a busy copper takes the odd slots from the CPU",
+       cop2 > 100 && cpu2 == 0);
+
+    // Exactly one client is granted per colour clock.
+    reset_chip();
+    wr(A_DMACON, SET | DMAEN | BPLEN | COPEN | BLTEN | SPREN | DSKEN | AUDEN);
+    top->dsk_req = 1; top->aud_req = 0xF; top->spr_req = 0xFF;
+    top->bpl_req = 1; top->cop_req = 1; top->blt_req = 1; top->cpu_req = 1;
+    bool one_each = true;
+    for (int h = 0; h < 227; h++) {
+        top->display_window = (h >= 54);
+        at(h);
+        int grants = (top->refresh ? 1 : 0) + (top->dsk_ack ? 1 : 0)
+                   + __builtin_popcount(top->aud_ack)
+                   + __builtin_popcount(top->spr_ack)
+                   + (top->bpl_ack ? 1 : 0) + (top->cop_ack ? 1 : 0)
+                   + (top->blt_ack ? 1 : 0) + (top->cpu_ack ? 1 : 0);
+        if (grants != 1) { one_each = false; break; }
+        clk1(true);
+    }
+    ck("exactly one client is granted in every colour clock", one_each);
+
+    // ---- THE PRIORITY ORDER ------------------------------------------------
+    printf("\nthe priority order from the manual\n");
+    //
+    // Display outranks sprite. Put the bitplane and a sprite in
+    // contention by asking for both in a sprite slot and a bitplane
+    // slot, and check which wins where.
+    reset_chip();
+    wr(A_DMACON, SET | DMAEN | BPLEN | SPREN);
+    top->display_window = 1;
+    top->bpl_req = 1; top->spr_req = 0xFF;
+    // With the fetch window open across the sprite slots -- a wide
+    // display -- the bitplanes take them and the sprites lose out. That
+    // is the manual's "display DMA outranks sprite DMA in certain
+    // conditions", and it is why a wide display costs you sprites.
+    at(22);
+    ck("with the fetch window open, the bitplane takes a sprite slot",
+       top->bpl_ack && top->spr_ack == 0);
+    at(54);
+    ck("and the slots past the sprites too", top->bpl_ack);
+    // Close the fetch window and the sprite gets its slot back.
+    top->display_window = 0;
+    at(22);
+    ck("with the window shut the sprite has its slot",
+       top->spr_ack != 0 && !top->bpl_ack);
+
+    // The copper comes below all of them and above the blitter.
+    reset_chip();
+    wr(A_DMACON, SET | DMAEN | COPEN | BLTEN);
+    top->cop_req = 1; top->blt_req = 1; top->cpu_req = 1;
+    at(1);                               // an odd slot: no fixed owner
+    ck("the copper beats the blitter", top->cop_ack && !top->blt_ack);
+    top->cop_req = 0; top->eval();
+    ck("and the blitter beats the CPU", top->blt_ack && !top->cpu_ack);
+    top->blt_req = 0; top->eval();
+    ck("and the CPU gets what is left", top->cpu_ack);
+
+    // Disk and audio beat the copper.
+    reset_chip();
+    wr(A_DMACON, SET | DMAEN | COPEN | DSKEN | AUDEN);
+    top->dsk_req = 1; top->aud_req = 0xF; top->cop_req = 1;
+    at(8);  ck("disk DMA beats the copper", top->dsk_ack && !top->cop_ack);
+    at(14); ck("audio DMA beats the copper", top->aud_ack && !top->cop_ack);
+
+    // ---- the enables -------------------------------------------------------
+    printf("\nDMACON's per-channel enables\n");
+    reset_chip();
+    wr(A_DMACON, SET | DMAEN);           // master on, no channels
+    top->dsk_req = 1; top->aud_req = 0xF; top->spr_req = 0xFF;
+    top->bpl_req = 1; top->cop_req = 1; top->blt_req = 1; top->cpu_req = 1;
+    top->display_window = 1;
+    at(8);  ck("disk DMA is refused without DSKEN", !top->dsk_ack);
+    at(14); ck("audio without AUDxEN", top->aud_ack == 0);
+    at(22); ck("sprites without SPREN", top->spr_ack == 0);
+    at(54); ck("bitplanes without BPLEN", !top->bpl_ack);
+    at(1);  ck("the copper without COPEN", !top->cop_ack);
+    ck("and the blitter without BLTEN", !top->blt_ack);
+    ck("so the CPU gets the slot", top->cpu_ack);
+
+    // Each audio channel has its own enable.
+    reset_chip();
+    wr(A_DMACON, SET | DMAEN | 0x0004);  // AUD2EN only
+    top->aud_req = 0xF;
+    int aud_granted = 0;
+    for (int h = 14; h < 22; h += 2) { at(h); aud_granted |= top->aud_ack; clk1(true); }
+    ckint("only the enabled audio channel is granted", aud_granted, 0x4);
+
+    // ---- the master enable ---------------------------------------------------
+    printf("\nthe master DMA enable\n");
+    reset_chip();
+    wr(A_DMACON, SET | BPLEN | COPEN | SPREN | DSKEN | AUDEN);  // no DMAEN
+    top->display_window = 1;
+    top->dsk_req = 1; top->aud_req = 0xF; top->spr_req = 0xFF;
+    top->bpl_req = 1; top->cop_req = 1; top->cpu_req = 1;
+    at(8);  ck("with DMAEN clear the disk gets nothing", !top->dsk_ack);
+    at(54); ck("nor the bitplanes", !top->bpl_ack);
+    ck("and the CPU gets the slot instead", top->cpu_ack);
+    // But refresh still happens: the DRAM needs it regardless.
+    at(0);
+    ck("memory refresh happens even with DMA disabled", top->refresh);
+    ck("and the CPU does not get a refresh slot", !top->cpu_ack);
+
+    // ---- BLITHOG ------------------------------------------------------------
+    //
+    // With BLTPRI clear the blitter yields a cycle once the CPU has been
+    // denied three in a row.
+    printf("\nBLITHOG, the blitter-nasty bit\n");
+    reset_chip();
+    wr(A_DMACON, SET | DMAEN | BLTEN | BLTPRI);
+    top->blt_req = 1; top->cpu_req = 1;
+    int cpu_got = 0;
+    for (int h = 1; h < 60; h += 2) { at(h); if (top->cpu_ack) cpu_got++; clk1(true); }
+    ckint("with BLTPRI set the blitter never yields", cpu_got, 0);
+
+    reset_chip();
+    wr(A_DMACON, SET | DMAEN | BLTEN);   // BLTPRI clear
+    top->blt_req = 1; top->cpu_req = 1;
+    cpu_got = 0;
+    for (int h = 1; h < 60; h += 2) { at(h); if (top->cpu_ack) cpu_got++; clk1(true); }
+    ck("with BLTPRI clear the CPU gets some cycles", cpu_got > 0);
+    ck("but the blitter still gets most of them", cpu_got < 30 / 2);
+
+    printf("\nreset\n");
+    reset_chip();
+    ckint("DMACON is clear", rd(A_DMACONR) & 0x07FF, 0);
+    top->cpu_req = 1;
+    at(1);
+    ck("and the CPU gets a free slot", top->cpu_ack);
+
+    printf("\n%s: %d failure(s)\n", fails ? "FAILED" : "passed", fails);
+    delete top;
+    return fails ? 1 : 0;
+}

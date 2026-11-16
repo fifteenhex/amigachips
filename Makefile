@@ -38,7 +38,8 @@ BLOCKS := cia8520 cia8520_bus gary5719 \
           paula8364 \
           denise_bitplanes denise_sprites denise_priority \
           denise_collision denise_colortable denise_mouse denise8362 \
-          agnus_beam agnus_copper agnus_blitter
+          agnus_beam agnus_copper agnus_blitter agnus_dma \
+          agnus_bpldma agnus_ptrdma agnus8367
 
 CIA_CORE := rtl/cia8520/cia8520.sv \
             rtl/cia8520/cia8520_timer.sv \
@@ -59,6 +60,17 @@ SRC_paula_floppy := rtl/paula8364/paula_floppy.sv
 SRC_agnus_beam    := rtl/agnus8367/agnus_beam.sv
 SRC_agnus_copper  := rtl/agnus8367/agnus_copper.sv
 SRC_agnus_blitter := rtl/agnus8367/agnus_blitter.sv
+SRC_agnus_dma     := rtl/agnus8367/agnus_dma.sv
+SRC_agnus_bpldma  := rtl/agnus8367/agnus_bpldma.sv
+SRC_agnus_ptrdma  := rtl/agnus8367/agnus_ptrdma.sv
+
+SRC_agnus8367 := rtl/agnus8367/agnus8367.sv \
+                 rtl/agnus8367/agnus_beam.sv \
+                 rtl/agnus8367/agnus_copper.sv \
+                 rtl/agnus8367/agnus_blitter.sv \
+                 rtl/agnus8367/agnus_dma.sv \
+                 rtl/agnus8367/agnus_bpldma.sv \
+                 rtl/agnus8367/agnus_ptrdma.sv
 
 SRC_denise_bitplanes  := rtl/denise8362/denise_bitplanes.sv
 SRC_denise_sprites    := rtl/denise8362/denise_sprites.sv
@@ -92,7 +104,9 @@ LINT_TOPS := cia8520 cia8520_bus cia8520_pins gary5719 gary5719_pins \
              paula8364 \
              denise_bitplanes denise_sprites denise_priority \
              denise_collision denise_colortable denise_mouse denise8362 \
-             agnus_beam agnus_copper agnus_blitter
+             agnus_beam agnus_copper agnus_blitter agnus_dma \
+             agnus_bpldma agnus_ptrdma agnus8367 agnus_dma \
+          agnus_bpldma agnus_ptrdma agnus8367
 
 SRC_cia8520_pins  := $(SRC_cia8520_bus) rtl/cia8520/cia8520_pins.sv
 SRC_gary5719_pins := $(SRC_gary5719) rtl/gary5719/gary5719_pins.sv
@@ -159,8 +173,9 @@ area:
 		printf '%-16s' "$(b)" && \
 		$(YOSYS) -p "read_verilog -sv $(SRC_$(b)); \
 			synth -top $(if $(TOP_$(b)),$(TOP_$(b)),$(b)); \
-			flatten; opt_clean; stat" 2>&1 | tail -30 | \
-		awk '/^ +[0-9]+ cells/{c=$$1} /\$$_[SD]*DFF/{f+=$$1} \
+			flatten; opt_clean; stat" 2>&1 | \
+		awk '/^=== /{c=0; f=0} /^ +[0-9]+ cells/{c=$$1} \
+		     /\$$_[SD]*DFF/{f+=$$1} \
 		     END{printf "%6d cells %5d flops\n", c, f}' &&) true
 
 clean:

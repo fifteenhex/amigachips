@@ -28,8 +28,8 @@ below has failure modes that boot an Amiga.
 | **Gary** | 5719 | DIP-48 | bus glue: chip-select decode, /DTACK and /VPA generation, ROM overlay, floppy signal steering, reset | **done** — [doc](gary5719.md) |
 | **Paula** | 8364 | DIP-48, PLCC-52 | 4-channel audio DMA, the disk bit shifter, serial UART, the interrupt controller, paddle/POT inputs | **done** — [doc](paula8364.md) |
 | **Denise** | 8362 | DIP-48 | display: bitplane shifters, 8 sprites, playfield priority, collision detection, HAM, the 32-entry colour table | **done** — [doc](denise8362.md) |
-| **Agnus** | 8361 (NTSC) / 8367 (PAL) | DIP-84 | the big one: DMA time-slot allocation, beam counters, copper, blitter, bitplane/sprite/audio/disk DMA, DRAM refresh | **wip** — beam counters, copper and blitter done; the DMA slot allocator and the chip level to go |
-| **Fat Agnus** | 8370 / 8371 | DIP-84 | Agnus plus an on-chip DRAM controller and clock generation, 512K chip RAM | — |
+| **Agnus** | 8361 (NTSC) / 8367 (PAL) | DIP-84 | the big one: DMA time-slot allocation, beam counters, copper, blitter, bitplane/sprite/audio/disk DMA, DRAM refresh | **done** — [doc](agnus8367.md) |
+| **Fat Agnus** | 8370 / 8371 | DIP-84 | Agnus plus an on-chip DRAM controller and clock generation, 512K chip RAM | — next |
 | **Buster** | 5721 (?) | DIP-48 (?) | A2000 Zorro II bus buffer and arbitration | — |
 | **Keyboard MCU** | 6500/1, 6570-036 | DIP-40 | the keyboard's own microcontroller: matrix scan, the SP/CNT protocol into CIA-A, caps-lock LED | — |
 | **Bridgette** | 8242 (?) | — | A3000 bus transceiver/buffer | — |

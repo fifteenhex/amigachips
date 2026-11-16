@@ -21,8 +21,9 @@ drive types — and each one gets a testbench that can fail.
 
 ## Current state
 
-**Four chips done: the 8520 CIA, the 5719 Gary, the 8364 Paula and
-the 8362 Denise.**
+**Five chips done: the 8520 CIA, the 5719 Gary, the 8364 Paula, the
+8362 Denise and the 8367 Agnus.** That is the whole OCS core set bar
+the keyboard controller and the Zorro glue.
 Verified in simulation only; nothing here has been on an FPGA or in an
 Amiga yet.
 
@@ -30,28 +31,18 @@ Amiga yet.
 $ make check
 lint: clean
 ...
-amigachips: all checks passed     <- 16 testbenches
+amigachips: all checks passed     <- 23 testbenches
 
 $ make mutants
 mutants-cia8520:          all 16 mutations were caught
-mutants-cia8520_bus:      all  8 mutations were caught
 mutants-gary5719:         all 22 mutations were caught
-mutants-paula_int:        all 20 mutations were caught
-mutants-paula_audio:      all 19 mutations were caught
-mutants-paula_pots:       all 11 mutations were caught
-mutants-paula_uart:       all 18 mutations were caught
 mutants-paula_floppy:     all 24 mutations were caught
-mutants-paula8364:        all 14 mutations were caught
-mutants-denise_bitplanes: all  8 mutations were caught
-mutants-denise_sprites:   all  9 mutations were caught
-mutants-denise_priority:  all  8 mutations were caught
-mutants-denise_collision: all  9 mutations were caught
-mutants-denise_colortable:all  8 mutations were caught
-mutants-denise_mouse:     all  7 mutations were caught
-mutants-denise8362:       all  7 mutations were caught
+...                               <- 23 suites, 300 mutations
+mutants-agnus_dma:        all 17 mutations were caught
 ```
 
-**590 checks across 16 testbenches, 208 of 208 mutations caught.**
+
+**809 checks across 23 testbenches, 300 of 300 mutations caught.**
 make check      every testbench — this is the one to run
 make lint       Verilator -Wall over every chip and pin wrapper
 make mutants    put known bugs back and require a failure (~1 min)
