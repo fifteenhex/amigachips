@@ -52,7 +52,7 @@ below has failure modes that boot an Amiga.
 
 | Chip | Part | Package | Function | Status |
 |---|---|---|---|---|
-| **Alice** | 8374 / 391010 (?) | PLCC-120 | the AGA Agnus: DMA, copper, blitter, 32-bit fetches | — |
+| **Alice** | 8374 / 391010 (?) | PLCC-120 | the AGA Agnus: eight bitplanes, 2 MB chip RAM | **done** — [doc](agnus_alice.md); FMODE's wide fetch is a recorded gap |
 | **Lisa** | 391227 (?) | PLCC-120 | the AGA Denise: 8 bitplanes, 256 colours from 24-bit, HAM8, sprite scaling | — |
 | **Akiko** | 391563 | PLCC-? | CD32 only: chunky-to-planar conversion, the CD-ROM controller, I²C to the NVRAM | **done** (C2P + ID; CD and I²C are recorded gaps) — `rtl/akiko/` |
 

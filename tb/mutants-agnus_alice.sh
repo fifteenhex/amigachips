@@ -1,0 +1,125 @@
+#!/usr/bin/env bash
+# mutants-agnus_alice.sh - what AGA adds to Agnus.
+#
+# The one that matters most is the fourth BPU bit: it is BPLCON0 bit 4,
+# nowhere near the other three, and a core that reads bits 15..12 as the
+# whole field sees "eight planes" as zero and fetches nothing.
+#
+# Also here: the mutations for the memory-latency stage in agnus8367,
+# because this is the testbench that counts the BPLxDAT writes and
+# therefore the only one that can tell whether the fetched data ever
+# arrives anywhere.
+#
+# See tb/mutate-lib.sh for why this exists.
+# SPDX-License-Identifier: GPL-2.0-only
+set -uo pipefail
+cd "$(dirname "${BASH_SOURCE[0]}")/.."
+. tb/mutate-lib.sh
+MUT_TOP=agnus_alice
+MUT_TB=tb/tb_agnus_alice.cpp
+MUT_SRC="agnus8367/agnus_alice.sv agnus8367/agnus_fat.sv \
+         agnus8367/agnus8367.sv \
+         agnus8367/agnus_beam.sv agnus8367/agnus_copper.sv \
+         agnus8367/agnus_blitter.sv agnus8367/agnus_dma.sv \
+         agnus8367/agnus_bpldma.sv agnus8367/agnus_ptrdma.sv"
+MUT_INC="common agnus8367"
+trap mut_cleanup EXIT
+mut_init
+
+# ---- the part itself -----------------------------------------------------
+
+mutate "Alice is built without AGA" agnus8367/agnus_alice.sv '
+s = s.replace("        .AGA(1),", "        .AGA(0),")
+'
+
+mutate "Alice reports an ECS identification" agnus8367/agnus_alice.sv '
+s = s.replace("    parameter logic [6:0] CHIP_ID = 7\x27h22",
+              "    parameter logic [6:0] CHIP_ID = 7\x27h20")
+'
+
+mutate "Alice has only 1 MB of chip RAM" agnus8367/agnus_alice.sv '
+s = s.replace("    parameter int CHIP_RAM_512K = 4,", "    parameter int CHIP_RAM_512K = 2,")
+'
+
+# ---- the fourth BPU bit --------------------------------------------------
+
+mutate "the fourth BPU bit is ignored" agnus8367/agnus8367.sv '
+s = s.replace("            bpu_q <= {(AGA != 0) ? reg_din[4] : 1\x27b0, reg_din[14:12]};",
+              "            bpu_q <= {1\x27b0, reg_din[14:12]};")
+'
+
+mutate "the fourth BPU bit is taken from the wrong place" agnus8367/agnus8367.sv '
+s = s.replace("            bpu_q <= {(AGA != 0) ? reg_din[4] : 1\x27b0, reg_din[14:12]};",
+              "            bpu_q <= {(AGA != 0) ? reg_din[11] : 1\x27b0, reg_din[14:12]};")
+'
+
+mutate "the BPU field is read one bit low" agnus8367/agnus8367.sv '
+s = s.replace("            bpu_q <= {(AGA != 0) ? reg_din[4] : 1\x27b0, reg_din[14:12]};",
+              "            bpu_q <= {(AGA != 0) ? reg_din[4] : 1\x27b0, reg_din[13:11]};")
+'
+
+# ---- eight planes --------------------------------------------------------
+
+mutate "only six planes are fetched" agnus8367/agnus8367.sv '
+s = s.replace("    agnus_bpldma #(.ECS(ECS), .PLANES((AGA != 0) ? 8 : 6)) u_bpldma (",
+              "    agnus_bpldma #(.ECS(ECS), .PLANES(6)) u_bpldma (")
+'
+
+mutate "only six pointers are writable" agnus8367/agnus_bpldma.sv '
+s = s.replace("    wire       in_ptr  = (ptr_off < 8\x27(2 * PLANES));",
+              "    wire       in_ptr  = (ptr_off < 8\x27d12);")
+'
+
+mutate "the planes are fetched in ascending order" agnus8367/agnus_bpldma.sv '
+s = s.replace("            next_plane <= (bpu == 4\x27d0) ? 3\x27d0 : 3\x27(bpu - 4\x27d1);",
+              "            next_plane <= 3\x27d0;")
+'
+
+mutate "the modulo misses the top two planes" agnus8367/agnus_bpldma.sv '
+s = s.replace("                    if (4\x27(i) < bpu)", "                    if (4\x27(i) < 4\x27d6)")
+'
+
+# ---- FMODE ---------------------------------------------------------------
+
+mutate "FMODE is not writable" agnus8367/agnus_alice.sv '
+s = s.replace("        else if (cpu_we && cpu_addr == A_FMODE[8:1])", "        else if (1\x27b0)")
+'
+
+mutate "FMODE answers at the wrong address" agnus8367/agnus_alice.sv '
+s = s.replace("    localparam logic [8:0] A_FMODE = 9\x27h1FC;",
+              "    localparam logic [8:0] A_FMODE = 9\x27h1FE;")
+'
+
+mutate "FMODE swallows every read" agnus8367/agnus_alice.sv '
+s = s.replace("        if (~cpu_we && cpu_addr == A_FMODE[8:1])", "        if (~cpu_we)")
+'
+
+# ---- the memory latency stage -------------------------------------------
+#
+# This is the testbench that counts the BPLxDAT writes, so it is the one
+# that can see whether a fetch's data ever arrives.
+
+mutate "the data is captured at the grant, not at the memory answer" agnus8367/agnus8367.sv '
+s = s.replace("    assign bpl_dma_ack = s_bpl & mem_ack;", "    assign bpl_dma_ack = s_bpl;")
+'
+
+mutate "the grant is not latched, so a late answer finds nobody" agnus8367/agnus8367.sv '
+s = s.replace("""    wire       s_bpl = grant_any ? g_bpl : c_bpl;""",
+"""    wire       s_bpl = g_bpl;""")
+'
+
+mutate "the outstanding request is never cleared" agnus8367/agnus8367.sv '
+s = s.replace("        end else if (mem_ack) begin", "        end else if (1\x27b0) begin")
+'
+
+mutate "an overrun is not reported" agnus8367/agnus8367.sv '
+s = s.replace("    assign mem_overrun = grant_any & cur_any;", "    assign mem_overrun = 1\x27b0;")
+'
+
+# NOT MUTATED. Reordering the address mux's arms changes nothing: the
+# allocator grants exactly one client per slot, so at most one select is
+# ever set and the arms are mutually exclusive. The order is a style
+# choice and a mutation of it cannot fail -- which is the test that says
+# so.
+
+mut_summary

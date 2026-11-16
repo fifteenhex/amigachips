@@ -47,7 +47,7 @@ s = s.replace("    assign int_vertb = frame_start;", "    assign int_vertb = 1\x
 '
 
 mutate "the memory bus ignores the bitplane grant" agnus8367/agnus8367.sv '
-s = s.replace("""        if (bpl_dma_ack) begin
+s = s.replace("""        if (s_bpl) begin
             mem_req  = 1\x27b1;
             mem_addr = bpl_dma_addr;""",
 """        if (1\x27b0) begin

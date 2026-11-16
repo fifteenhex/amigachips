@@ -41,7 +41,7 @@ BLOCKS := cia8520 cia8520_bus gary5719 \
           denise_collision denise_colortable denise_mouse denise8362 \
           denise_super \
           agnus_beam agnus_copper agnus_blitter agnus_dma \
-          agnus_bpldma agnus_ptrdma agnus8367 agnus_fat agnus_ecs \
+          agnus_bpldma agnus_ptrdma agnus8367 agnus_fat agnus_ecs agnus_alice \
           kbd6570 gayle akiko ramsey dmac dmac_a3000 fatgary amber buster superbuster bridgette budgie
 
 CIA_CORE := rtl/cia8520/cia8520.sv \
@@ -94,6 +94,7 @@ SRC_agnus8367 := rtl/agnus8367/agnus8367.sv \
 # the -I path happened to find the modules by name.
 SRC_agnus_fat := rtl/agnus8367/agnus_fat.sv $(SRC_agnus8367)
 SRC_agnus_ecs := rtl/agnus8367/agnus_ecs.sv $(SRC_agnus_fat)
+SRC_agnus_alice := rtl/agnus8367/agnus_alice.sv $(SRC_agnus_fat)
 
 SRC_denise_bitplanes  := rtl/denise8362/denise_bitplanes.sv
 SRC_denise_sprites    := rtl/denise8362/denise_sprites.sv

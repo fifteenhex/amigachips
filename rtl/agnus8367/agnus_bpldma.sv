@@ -47,7 +47,12 @@
 module agnus_bpldma #(
     // 0 = OCS, 1 = ECS. ECS adds DIWHIGH: the display window's high
     // bits as real register bits instead of made-up ones.
-    parameter int ECS = 0
+    parameter int ECS = 0,
+
+    // Bitplanes, and therefore pointers: 6 up to ECS, 8 on AGA. The
+    // two extra pointers are at $0F8 and $0FC, which is why the
+    // pointer block is decoded by length rather than by a list.
+    parameter int PLANES = 6
 ) (
     input  var logic         clk,
     input  var logic         rst,
@@ -84,7 +89,7 @@ module agnus_bpldma #(
     localparam logic [8:0] A_BPL1MOD = 9'h108;
     localparam logic [8:0] A_BPL2MOD = 9'h10A;
 
-    logic [20:1] ptr [6];
+    logic [20:1] ptr [PLANES];
     logic [15:0] mod1, mod2;
     logic [15:0] diwstrt, diwstop;
     logic [7:0]  ddfstrt, ddfstop;
@@ -102,7 +107,7 @@ module agnus_bpldma #(
 
     // Pointers are high word then low word per plane, from $0E0.
     wire [7:0] ptr_off = addr - A_BPL1PTH[8:1];
-    wire       in_ptr  = (ptr_off < 8'd12);
+    wire       in_ptr  = (ptr_off < 8'(2 * PLANES));
     wire [2:0] ptr_n   = ptr_off[3:1];
     wire       ptr_low = ptr_off[0];
 
@@ -118,7 +123,7 @@ module agnus_bpldma #(
             hstop_hi <= 1'b1;
             ddfstrt <= 8'd0;
             ddfstop <= 8'd0;
-            for (int i = 0; i < 6; i++) ptr[i] <= '0;
+            for (int i = 0; i < PLANES; i++) ptr[i] <= '0;
         end else begin
             if (we) begin
                 if (in_ptr) begin
@@ -155,8 +160,8 @@ module agnus_bpldma #(
             // its modulo. In words, not bytes -- the registers are byte
             // offsets and a pointer is a word address.
             if (line_end && v_in) begin
-                for (int i = 0; i < 6; i++)
-                    if (3'(i) < bpu[2:0] || bpu == 4'd6)
+                for (int i = 0; i < PLANES; i++)
+                    if (4'(i) < bpu)
                         ptr[i] <= ptr[i] + ((i % 2 == 0) ? mod_words(mod1)
                                                          : mod_words(mod2));
             end else if (dma_ack) begin

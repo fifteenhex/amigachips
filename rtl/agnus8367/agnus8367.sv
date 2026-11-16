@@ -40,7 +40,11 @@
 module agnus8367 #(
     // 0 = OCS (8361/8367/8370/8371), 1 = ECS (8372A/8375): the
     // programmable beam and the ECS display window.
-    parameter int ECS = 0
+    parameter int ECS = 0,
+
+    // 0 = six bitplanes, 1 = AGA's eight (Alice). BPLCON0 grows a
+    // fourth BPU bit and there are two more bitplane pointers.
+    parameter int AGA = 0
 ) (
     input  var logic         clk,
     input  var logic         rst,
@@ -96,6 +100,13 @@ module agnus8367 #(
     output var logic         diw_line,     // this LINE is a display line
     output var logic         refresh,      // this slot is a DRAM refresh
 
+    // A slot was granted while the memory was still busy with the
+    // previous one, which loses a fetch. Impossible on hardware -- a
+    // slot is longer than a memory cycle -- and possible in a
+    // simulation whose colour clock is faster than its memory, so it is
+    // reported rather than ignored.
+    output var logic         mem_overrun,
+
     // ---- interrupts out, for Paula ----
     output var logic         int_vertb,
     output var logic         int_blit
@@ -138,16 +149,20 @@ module agnus8367 #(
     // bitplanes to fetch, so it watches the writes go past and keeps
     // just that field. Storing the whole register here would duplicate
     // state that Denise is the owner of.
-    logic [2:0] bpu_q;
+    // AGA has a FOURTH BPU bit, and it is not next to the other three:
+    // it is BPLCON0 bit 4, because bits 11..8 were already taken when
+    // eight bitplanes were added. A core that read bits 15..12 as the
+    // field would see 8 planes as 0 and fetch nothing at all.
+    logic [3:0] bpu_q;
 
     always_ff @(posedge clk) begin
         if (rst)
-            bpu_q <= 3'd0;
+            bpu_q <= 4'd0;
         else if (reg_we && reg_addr == 8'(9'h100 >> 1))
-            bpu_q <= reg_din[14:12];
+            bpu_q <= {(AGA != 0) ? reg_din[4] : 1'b0, reg_din[14:12]};
     end
 
-    wire [3:0] bpu = {1'b0, bpu_q};
+    wire [3:0] bpu = bpu_q;
 
     // ---- the beam ------------------------------------------------------------
     logic [15:0] dout_beam;
@@ -169,11 +184,11 @@ module agnus8367 #(
     // ---- bitplane DMA --------------------------------------------------------
     logic        bpl_dma_req;
     logic [20:1] bpl_dma_addr;
-    logic        bpl_dma_ack;
+    wire         bpl_dma_ack;
     logic [2:0]  fetch_plane;
     logic        display_window;
 
-    agnus_bpldma #(.ECS(ECS)) u_bpldma (
+    agnus_bpldma #(.ECS(ECS), .PLANES((AGA != 0) ? 8 : 6)) u_bpldma (
         .clk(clk), .rst(rst),
         .we(reg_we), .addr(reg_addr), .din(reg_din),
         .hpos(hpos), .vpos(vpos), .line_end(line_start), .bpu(bpu),
@@ -185,9 +200,86 @@ module agnus8367 #(
     );
 
     // ---- the slot allocator ---------------------------------------------------
+    //
+    // THE ALLOCATOR GRANTS A SLOT; THE MEMORY FINISHES THE CYCLE. Those
+    // are two different moments, and a client has to be told about the
+    // second one, because that is when its data exists.
+    //
+    // With a memory that answers in the same cycle -- which is what a
+    // memory controller in an FPGA does, and what agnus8367's own
+    // testbench provides -- the two coincide and this costs nothing.
+    // With a real DRAM controller under it, as Fat Agnus has, the
+    // answer comes several clocks later: the grant pulse is long gone,
+    // and a client that captured its data at the grant captures
+    // nothing. That is exactly what happened here -- Fat Agnus fetched
+    // bitplane data for a whole frame and wrote not one word of it to
+    // Denise -- and it was found by Alice's testbench counting the
+    // BPLxDAT writes, which nothing before it had done.
+    //
+    // So: the grant is LATCHED, the address stays presented until the
+    // memory answers, and each client's acknowledgement is its latched
+    // grant AND the memory's answer.
     logic [15:0] dout_dma;
-    logic        cop_dma_req, cop_dma_ack;
-    logic        blt_dma_req, blt_dma_ack, blt_busy, blt_zero;
+    logic        cop_dma_req;
+    wire         cop_dma_ack;
+    logic        blt_dma_req, blt_busy, blt_zero;
+    wire         blt_dma_ack;
+
+    // What the allocator granted this colour clock.
+    logic       g_bpl, g_cop, g_blt, g_dsk;
+    logic [3:0] g_aud;
+    logic [7:0] g_spr;
+
+    // What the memory is working on.
+    logic       c_bpl, c_cop, c_blt, c_dsk;
+    logic [3:0] c_aud;
+    logic [7:0] c_spr;
+
+    wire grant_any = g_bpl | g_cop | g_blt | g_dsk | (|g_aud) | (|g_spr);
+    wire cur_any   = c_bpl | c_cop | c_blt | c_dsk | (|c_aud) | (|c_spr);
+
+    // A fresh grant is served immediately -- so a zero-latency memory
+    // behaves exactly as it did before this stage existed -- and the
+    // latched one carries it on afterwards.
+    wire       s_bpl = grant_any ? g_bpl : c_bpl;
+    wire       s_cop = grant_any ? g_cop : c_cop;
+    wire       s_blt = grant_any ? g_blt : c_blt;
+    wire       s_dsk = grant_any ? g_dsk : c_dsk;
+    wire [3:0] s_aud = grant_any ? g_aud : c_aud;
+    wire [7:0] s_spr = grant_any ? g_spr : c_spr;
+
+    always_ff @(posedge clk) begin
+        if (rst) begin
+            c_bpl <= 1'b0; c_cop <= 1'b0; c_blt <= 1'b0; c_dsk <= 1'b0;
+            c_aud <= 4'd0; c_spr <= 8'd0;
+        end else if (grant_any) begin
+            // A new slot. If the memory answers in the same cycle there
+            // is nothing to carry.
+            c_bpl <= g_bpl & ~mem_ack; c_cop <= g_cop & ~mem_ack;
+            c_blt <= g_blt & ~mem_ack; c_dsk <= g_dsk & ~mem_ack;
+            c_aud <= mem_ack ? 4'd0 : g_aud;
+            c_spr <= mem_ack ? 8'd0 : g_spr;
+        end else if (mem_ack) begin
+            c_bpl <= 1'b0; c_cop <= 1'b0; c_blt <= 1'b0; c_dsk <= 1'b0;
+            c_aud <= 4'd0; c_spr <= 8'd0;
+        end
+    end
+
+    // A slot is longer than a memory cycle on every real Amiga -- 280 ns
+    // against a DRAM access -- so a grant arriving while the memory is
+    // still busy cannot happen on hardware. It CAN happen in a
+    // simulation that drives the colour clock faster than the memory,
+    // and it loses a fetch silently, so it is reported rather than
+    // ignored.
+    assign mem_overrun = grant_any & cur_any;
+
+    // The acknowledgement a client sees: its slot, and its data.
+    assign bpl_dma_ack = s_bpl & mem_ack;
+    assign cop_dma_ack = s_cop & mem_ack;
+    assign blt_dma_ack = s_blt & mem_ack;
+    assign dsk_ack     = s_dsk & mem_ack;
+    assign aud_ack     = s_aud & {4{mem_ack}};
+    assign spr_ack     = s_spr & {8{mem_ack}};
 
     agnus_dma u_dma (
         .clk(clk), .rst(rst), .cck(cck),
@@ -196,8 +288,8 @@ module agnus8367 #(
         .dsk_req(dsk_req), .aud_req(aud_req), .spr_req(spr_req),
         .bpl_req(bpl_dma_req), .cop_req(cop_dma_req), .blt_req(blt_dma_req),
         .cpu_req(cpu_req),
-        .dsk_ack(dsk_ack), .aud_ack(aud_ack), .spr_ack(spr_ack),
-        .bpl_ack(bpl_dma_ack), .cop_ack(cop_dma_ack), .blt_ack(blt_dma_ack),
+        .dsk_ack(g_dsk), .aud_ack(g_aud), .spr_ack(g_spr),
+        .bpl_ack(g_bpl), .cop_ack(g_cop), .blt_ack(g_blt),
         .cpu_ack(cpu_ack), .refresh(refresh),
         .blt_busy(blt_busy), .blt_zero(blt_zero),
         .dmacon_out()
@@ -260,24 +352,24 @@ module agnus8367 #(
         mem_addr = '0;
         mem_dout = 16'd0;
 
-        if (bpl_dma_ack) begin
+        if (s_bpl) begin
             mem_req  = 1'b1;
             mem_addr = bpl_dma_addr;
-        end else if (cop_dma_ack) begin
+        end else if (s_cop) begin
             mem_req  = 1'b1;
             mem_addr = cop_dma_addr;
-        end else if (blt_dma_ack) begin
+        end else if (s_blt) begin
             mem_req  = 1'b1;
             mem_wr   = blt_dma_wr;
             mem_addr = blt_dma_addr;
             mem_dout = blt_dma_dout;
-        end else if (dsk_ack) begin
+        end else if (s_dsk) begin
             mem_req  = 1'b1;
             mem_addr = dsk_addr;
-        end else if (|aud_ack) begin
+        end else if (|s_aud) begin
             mem_req  = 1'b1;
             mem_addr = aud_addr[20*aud_sel +: 20];
-        end else if (|spr_ack) begin
+        end else if (|s_spr) begin
             mem_req  = 1'b1;
             mem_addr = spr_addr[20*spr_sel +: 20];
         end
@@ -289,9 +381,9 @@ module agnus8367 #(
 
     always_comb begin
         aud_sel = 2'd0;
-        for (int i = 0; i < 4; i++) if (aud_ack[i]) aud_sel = 2'(i);
+        for (int i = 0; i < 4; i++) if (s_aud[i]) aud_sel = 2'(i);
         spr_sel = 3'd0;
-        for (int i = 0; i < 8; i++) if (spr_ack[i]) spr_sel = 3'(i);
+        for (int i = 0; i < 8; i++) if (s_spr[i]) spr_sel = 3'(i);
     end
 
     // ---- bitplane data to Denise ----------------------------------------------------
@@ -305,7 +397,7 @@ module agnus8367 #(
             bpl_data <= 16'd0;
         end else begin
             bpl_we <= 1'b0;
-            if (bpl_dma_ack && mem_ack) begin
+            if (bpl_dma_ack) begin
                 bpl_we   <= 1'b1;
                 bpl_addr <= 8'(9'h110 >> 1) + 8'({5'b0, fetch_plane});
                 bpl_data <= mem_din;

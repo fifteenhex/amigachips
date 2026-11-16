@@ -64,6 +64,14 @@ static void ckx(const char *w, int got, int want) {
 
 static int line_starts, hsync_cycles, hblank_cycles, vblank_lines;
 static int diw_lines, vertb_count;
+// Slots granted while the memory was still busy: see colour().
+static int overruns;
+// The row of the FIRST DRAM cycle. /RAS falling is what latches the
+// row, and the address still holds it at that instant -- a sample taken
+// while /RAS is low gets the column, and one taken at the end of a
+// frame gets whatever the pointer has advanced to.
+static int first_row = -1;
+static int prev_ras = 1;
 
 static void clk1(bool cck) {
     top->cck = cck; top->eval();
@@ -72,6 +80,7 @@ static void clk1(bool cck) {
     if (cck) {
         if (top->line_start) line_starts++;
         if (top->int_vertb)  vertb_count++;
+        if (top->mem_overrun) overruns++;
         if (top->hsync)  hsync_cycles++;
         if (top->hblank) hblank_cycles++;
         if (top->line_start) {
@@ -79,9 +88,28 @@ static void clk1(bool cck) {
             if (top->diw_line) diw_lines++;
         }
     }
+    // The DRAM strobes are watched on EVERY master clock and not only
+    // on the colour clocks: a memory cycle happens between them, and a
+    // sampler that only looks once per colour clock sees one clock in
+    // eight and misses every edge.
+    if (prev_ras && !top->ras_n && first_row < 0) first_row = top->dram_addr;
+    prev_ras = top->ras_n;
     top->cck = 0; top->eval();
 }
-static void colour(int n = 1) { for (int i = 0; i < n; i++) clk1(true); }
+// A COLOUR CLOCK IS EIGHT MASTER CLOCKS, not one. That matters here and
+// nowhere else: Fat Agnus has a real DRAM controller under it, a memory
+// cycle takes several clocks, and a slot has to be long enough to
+// contain one. On hardware it is -- 280 ns against a DRAM access -- and
+// a simulation that asserts the colour clock every master clock grants
+// slots faster than the memory can serve them, which loses fetches.
+// `mem_overrun` says when that has happened and is checked below.
+static const int CLKS_PER_CCK = 8;
+static void colour(int n = 1) {
+    for (int i = 0; i < n; i++) {
+        clk1(true);
+        for (int j = 1; j < CLKS_PER_CCK; j++) clk1(false);
+    }
+}
 
 static void wr(int a, uint16_t v) {
     top->cpu_addr = a; top->cpu_we = 1; top->cpu_din = v;
@@ -412,13 +440,16 @@ int main(int argc, char **argv) {
     wr(A_BPL1PTH, 0x0008);               // pointer bit 19 = word $40000
     wr(A_BPL1PTH + 1, 0x0200);           // + word $100
     wr(A_DMACON, SET | DMAEN | BPLEN);
-    int row_hi = -1;
-    for (int i = 0; i < 227 * 50; i++) {
-        colour();
-        if (top->ras_n) row_hi = top->dram_addr;
-    }
+    first_row = -1; prev_ras = 1;
+    for (int i = 0; i < 227 * 50; i++) colour();
+    int row_hi = first_row;
     // Word $40100: row = bits 20..11 = $40100 >> 10 = $100.
     ckx("word $40100 is reachable on a 1 MB part", row_hi, 0x100);
+
+    // And nothing was lost along the way: a slot granted while the
+    // memory was still busy loses a fetch, and the whole run is
+    // supposed to be free of them.
+    ckx("no DMA slot outran the memory", overruns, 0);
 
     printf("\n%s: %d failure(s)\n", fails ? "FAILED" : "passed", fails);
     delete top;

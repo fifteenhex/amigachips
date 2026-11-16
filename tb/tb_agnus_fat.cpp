@@ -52,6 +52,8 @@ static int last_row, last_col, dram_cycles, vertb_count;
 // leaves /CAS low holds the DRAM's output drivers on, and the next
 // access fights it.
 static int precharges;
+// Slots granted while the memory was still busy: see colour().
+static int overruns;
 // Lines, counted from inside the clock: line_start is a pulse on a
 // colour clock and is gone by the time colour() returns.
 static int line_starts;
@@ -94,12 +96,26 @@ static void clk1(bool cck) {
     // int_vertb is a pulse on a colour clock, so it has to be counted
     // inside the clock -- it is gone by the time colour() returns.
     if (top->int_vertb) vertb_count++;
+    if (top->mem_overrun) overruns++;
     if (top->line_start) line_starts++;
     prev_ras = top->ras_n;
     prev_cas = top->cas_n;
     top->cck = 0; top->eval();
 }
-static void colour(int n = 1) { for (int i = 0; i < n; i++) clk1(true); }
+// A COLOUR CLOCK IS EIGHT MASTER CLOCKS, not one. That matters here and
+// nowhere else: Fat Agnus has a real DRAM controller under it, a memory
+// cycle takes several clocks, and a slot has to be long enough to
+// contain one. On hardware it is -- 280 ns against a DRAM access -- and
+// a simulation that asserts the colour clock every master clock grants
+// slots faster than the memory can serve them, which loses fetches.
+// `mem_overrun` says when that has happened and is checked below.
+static const int CLKS_PER_CCK = 8;
+static void colour(int n = 1) {
+    for (int i = 0; i < n; i++) {
+        clk1(true);
+        for (int j = 1; j < CLKS_PER_CCK; j++) clk1(false);
+    }
+}
 
 static void wr(int a, uint16_t v) {
     top->cpu_addr = a; top->cpu_we = 1; top->cpu_din = v;
@@ -306,6 +322,11 @@ int main(int argc, char **argv) {
     vertb_count = 0;
     colour(227 * 313);
     ck("a frame still produces a vertical blank", vertb_count > 0);
+
+    // And nothing was lost along the way: a slot granted while the
+    // memory was still busy loses a fetch, and the whole run is
+    // supposed to be free of them.
+    ckx("no DMA slot outran the memory", overruns, 0);
 
     printf("\n%s: %d failure(s)\n", fails ? "FAILED" : "passed", fails);
     delete top;

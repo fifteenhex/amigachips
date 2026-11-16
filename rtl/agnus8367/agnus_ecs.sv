@@ -46,7 +46,6 @@ module agnus_ecs #(
     // VPOSR bits 14..8, less the NTSC bit, which is live.
     parameter logic [6:0] CHIP_ID = 7'h20
 ) (
-
     input  var logic         clk,
     input  var logic         rst,
     input  var logic         cck,
@@ -100,6 +99,7 @@ module agnus_ecs #(
     output var logic         int_blit,
     output var logic         diw_line,    // this LINE is a display line
     output var logic         refresh,     // this slot is a DRAM refresh
+    output var logic         mem_overrun, // see agnus8367.sv
 
     // ---- generated clocks ----
     output var logic         clk_cck,     // the colour clock
@@ -153,6 +153,7 @@ module agnus_ecs #(
         .int_blit(int_blit),
         .diw_line(diw_line),
         .refresh(refresh),
+        .mem_overrun(mem_overrun),
         .clk_cck(clk_cck),
         .clk_cpu(clk_cpu)
     );

@@ -46,6 +46,9 @@ module agnus_fat #(
     // and DIWHIGH. See agnus_ecs.sv, which is those parts.
     parameter int ECS = 0,
 
+    // 0 = six bitplanes, 1 = AGA's eight. See agnus_alice.sv.
+    parameter int AGA = 0,
+
     // VPOSR bits 14..8. Zero on OCS; software tests for non-zero to
     // detect an ECS Agnus. See the note above.
     parameter logic [6:0] CHIP_ID = 7'h00
@@ -103,6 +106,7 @@ module agnus_fat #(
     output var logic         int_blit,
     output var logic         diw_line,    // this LINE is a display line
     output var logic         refresh,     // this slot is a DRAM refresh
+    output var logic         mem_overrun, // see agnus8367.sv
 
     // ---- generated clocks ----
     output var logic         clk_cck,     // the colour clock
@@ -115,7 +119,7 @@ module agnus_fat #(
     logic [15:0] agnus_dout;
     logic        mem_ack;
 
-    agnus8367 #(.ECS(ECS)) u_agnus (
+    agnus8367 #(.ECS(ECS), .AGA(AGA)) u_agnus (
         .clk(clk), .rst(rst), .cck(cck),
         .ntsc(ntsc), .lace(lace),
         .cpu_we(cpu_we), .cpu_addr(cpu_addr), .cpu_din(cpu_din),
@@ -132,6 +136,7 @@ module agnus_fat #(
         .hsync(hsync), .vsync(vsync), .hblank(hblank), .vblank(vblank),
         .lof(lof), .lol(lol), .pal_mode(pal_mode),
         .diw_line(diw_line), .refresh(refresh),
+        .mem_overrun(mem_overrun),
         .int_vertb(int_vertb), .int_blit(int_blit)
     );
 
