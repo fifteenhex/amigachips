@@ -124,6 +124,14 @@ lint_off -rule UNUSEDSIGNAL -file "*/agnus_beam.sv" -match "*'hcenter'*"
 // "what is not implemented" in doc/denise_super.md.
 lint_off -rule UNUSEDSIGNAL -file "*/denise8362.sv" -match "*'bplcon3'*"
 
+// DAWR sets the width of the DMAC's /DACK pulse, in some unit of the
+// bus clock that nothing on hand states. This core's /DACK is one clock
+// wide, which is a timing property rather than a behaviour, so the
+// register is stored and read back and nothing acts on it. A RECORDED
+// GAP: see "what is not implemented" in doc/dmac.md. Remove this waiver
+// when the pulse is stretched.
+lint_off -rule UNUSEDSIGNAL -file "*/dmac.sv" -match "*'dawr'*"
+
 // A flop with BOTH a declaration initialiser and a process assignment.
 // That is how you get a power-on value on an FPGA: Xilinx and Intel
 // both honour the initial value in the bitstream, so the chip comes up

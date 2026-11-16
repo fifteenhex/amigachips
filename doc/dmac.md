@@ -1,0 +1,181 @@
+# DMAC 390563 / 8727 — SCSI DMA
+
+Status: **done** — 68 checks (49 + 19), 35 mutations (29 + 6),
+1450 cells / 403 flops. Verified in simulation only. `rtl/dmac/dmac.sv`,
+with `dmac_a3000.sv` for the A3000's wiring.
+
+Commodore's DMA controller, sitting between a WD33C93 SCSI chip and the
+Amiga bus. The SCSI chip hands over one byte at a time on request; the
+bus wants words, and would rather have them in bursts. The DMAC is the
+thing in between: a FIFO, an address counter that walks through memory
+on its own, and the bus mastering to get there. Used in the **A590**,
+the **A2091** and the **A3000**'s internal SCSI.
+
+Without it the CPU would copy every byte — which is exactly what the
+A590's XT side does, and why it is so much slower than the SCSI side of
+the same board.
+
+## Where the specification came from
+
+There is no datasheet on hand. What there is, on this machine, is the
+Linux driver — `drivers/scsi/a2091.{c,h}` and `a3000.{c,h}` — which is a
+*behavioural* specification of the parts software depends on, written by
+people with the hardware. Everything below is from those files, and
+where they are silent this doc says so.
+
+**The driver's two sequences are the specification**, and the testbench
+is built out of them:
+
+```
+start:  CNTR = PDMD | INTEN (| DDIR to write)
+        ACR  = the physical address
+        ST_DMA = 1
+
+stop:   CNTR = PDMD (| DDIR)          -- interrupts off
+        if reading:  FLUSH = 1; spin until ISTR & FE_FLG
+        CINT = 1
+        SP_DMA = 1
+        CNTR = PDMD | INTEN
+```
+
+## The registers
+
+Byte offsets from the board's base. **The two drivers give two
+different maps**, and both are implemented — `A3000` selects.
+
+| A2091/A590 | A3000 | Name | |
+|---|---|---|---|
+| `$40` | `$10` | ISTR | read: interrupt status |
+| `$42` | `$06` | CNTR | read/write: control |
+| `$80` | `$02` | WTC | 32-bit word transfer count |
+| `$84` | `$0A` | ACR | 32-bit address count |
+| `$8E` | `$00` | DAWR | write: /DACK width |
+| `$91` | `$41` | SASR | the WD33C93's address register |
+| `$93` | `$43` | SCMD | the WD33C93's data register |
+| `$E0` | `$0E` | ST_DMA | write: start |
+| `$E2` | `$32` | SP_DMA | write: stop |
+| `$E4` | `$12` | CINT | write: clear interrupt |
+| `$E8` | `$16` | FLUSH | write: empty the FIFO to memory |
+
+The two maps do not overlap anywhere, so a core built to the wrong one
+is simply silent where the driver looks — which is the easy failure.
+
+**CNTR's bits move with the map too**, and that is the part nothing on
+hand explains:
+
+| | A2091 | A3000 | |
+|---|---|---|---|
+| TCEN | 7 | 5 | terminal count enable |
+| PREST | 6 | 4 | peripheral reset |
+| PDMD | 5 | 3 | peripheral DMA mode |
+| INTEN | 4 | 2 | interrupt enable, gates /INT2 |
+| DDIR | 3 | 1 | 1 = memory to device |
+| IO_DX | — | 0 | A3000 only, undocumented |
+
+**ISTR** is the same in both:
+
+| Bit | Name | |
+|---|---|---|
+| 8 | INTX | the A590's XT controller |
+| 7 | INT_F | the state of the board's interrupt output |
+| 6 | INTS | the SCSI chip's own interrupt |
+| 5 | E_INT | end of process: WTC reached zero with TCEN set |
+| 4 | INT_P | an interrupt is pending |
+| 3 | UE_INT | under-run |
+| 2 | OE_INT | over-run |
+| 1 | FF_FLG | the FIFO is full |
+| 0 | FE_FLG | the FIFO is empty |
+
+The driver's own test for "this interrupt is mine" is
+`(ISTR & (INT_F | INT_P)) && (ISTR & INTS)`, so **INT_P** is "something
+is pending" and **INT_F** is the pin — the pending state gated by
+INTEN. That reading makes the driver's test work either way round,
+which is presumably why it is written like that.
+
+## FLUSH and FE_FLG are a handshake
+
+This is the one piece of the chip's behaviour the driver positively
+depends on: it writes FLUSH and **spins on FE_FLG**. So FE_FLG means
+"the flush has finished", not "the FIFO happens to be empty".
+
+A core where it means the latter lets the driver through early on the
+occasions when the FIFO was already empty, and the last words of the
+transfer are then still inside the chip. The disk ends up with a few
+corrupt blocks rather than a controller that visibly fails, which is
+the worst way for this to go wrong. The testbench stalls the memory so
+the flush *cannot* finish and checks that FE_FLG stays clear.
+
+**An odd trailing byte is still flushed.** A transfer of three bytes
+puts two in a word and holds the third; the flush writes it as a half
+word, because the SCSI chip's own count is what tells software how much
+of it was real. Dropping it loses the last byte of every odd-length
+transfer.
+
+## Byte order
+
+The first byte off the SCSI bus is the **top** half of the first word in
+memory. This is a big-endian machine, and getting it the other way round
+swaps every pair of bytes on the disk — a filesystem that is almost
+readable, which takes much longer to diagnose than one that is not.
+
+**ACR advances by two bytes per word**, since it is a byte address.
+
+## Two defects worth recording
+
+Both found by mutation, both of the kind that gives scrambled data
+rather than a failure:
+
+1. **The FIFO count moved in two separate assignments** — one for the
+   push, one for the pop. A push and a pop can land on the same clock
+   (the device hands over a byte while the memory acknowledges a word),
+   the later assignment wins, and the other movement is lost. A
+   transfer then arrives about half-length. The count is now decided
+   once from both.
+
+2. **The flush of an odd trailing byte popped a FIFO word that was
+   never there.** The count underflowed to its maximum and the chip
+   wrote the whole FIFO out again, and again — 32 writes where one was
+   wanted. A write now carries a flag saying whether it came from the
+   FIFO.
+
+## What is not implemented
+
+**DAWR** sets the width of the /DACK pulse, in some unit of the bus
+clock that nothing on hand states. This core's /DACK is one clock wide,
+which is a timing property rather than a behaviour, so the register is
+stored and read back and nothing acts on it. A named lint waiver covers
+it.
+
+**IO_DX** (A3000 CNTR bit 0) is stored and read back. What it does is
+not documented anywhere found so far.
+
+**The WD33C93 itself.** It is a second-party part (Western Digital), not
+a Commodore custom chip, so it is out of scope here: the DMAC decodes
+SASR and SCMD and passes the access through, which is what the real
+chip does. A whole-A2091-on-FPGA build needs a WD33C93 core as well.
+
+**The A590's XT (ST-506) side.** Its interrupt reaches ISTR bit 8 and is
+tested; the XT controller is a third-party part and is not here.
+
+**Bus mastering proper.** This core asks for a memory access and waits
+for an acknowledgement; in a real machine that means requesting the bus
+from Buster or Fat Gary and waiting for /BGACK. The arbitration belongs
+to those chips and the interface here is deliberately the simple one.
+
+## Open questions
+
+1. **Why the CNTR bit positions differ between the A2091 and the
+   A3000.** Both drivers were written by the same person for the same
+   chip, so one of three things is true: the two boards use different
+   DMAC revisions, the A3000 wires the register differently, or one of
+   the headers has a bug that no one noticed because each driver only
+   ever talks to its own board. Settling it needs a board or a
+   datasheet. Both layouts are implemented for that reason.
+2. **The FIFO's depth.** Not documented anywhere found so far; a
+   parameter, default 16 words. The behaviour does not depend on it,
+   only how long the bus may be busy before an over-run.
+3. **What UE_INT and OE_INT really mean** beyond "under-run" and
+   "over-run" — in particular whether they stop the transfer or merely
+   record it. This core records them and keeps going.
+4. **Whether ST_DMA, SP_DMA, CINT and FLUSH look at the value written.**
+   The driver always writes 1; this core does not look.
