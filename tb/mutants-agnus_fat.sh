@@ -1,0 +1,105 @@
+#!/usr/bin/env bash
+# mutants-agnus_fat.sh - Fat Agnus's wrapper.
+#
+# Only the wrapper's own additions are mutated: Agnus itself has its own
+# suites. The chip RAM wrap is the one that matters -- on a 512 KB part
+# address $080000 IS $000000, and a program written for 1 MB silently
+# overwrites its own screen.
+#
+# See tb/mutate-lib.sh for why this exists.
+# SPDX-License-Identifier: GPL-2.0-only
+set -uo pipefail
+cd "$(dirname "${BASH_SOURCE[0]}")/.."
+. tb/mutate-lib.sh
+MUT_TOP=agnus_fat
+MUT_TB=tb/tb_agnus_fat.cpp
+MUT_SRC="agnus8367/agnus_fat.sv agnus8367/agnus8367.sv \
+         agnus8367/agnus_beam.sv agnus8367/agnus_copper.sv \
+         agnus8367/agnus_blitter.sv agnus8367/agnus_dma.sv \
+         agnus8367/agnus_bpldma.sv agnus8367/agnus_ptrdma.sv"
+MUT_INC="common agnus8367"
+trap mut_cleanup EXIT
+mut_init
+
+mutate "the chip RAM wrap is not applied" agnus8367/agnus_fat.sv '
+s = s.replace("    wire [20:1] wrapped_addr = mem_addr & RAM_MASK;",
+              "    wire [20:1] wrapped_addr = mem_addr;")
+'
+
+mutate "the part believes it has 2 MB" agnus8367/agnus_fat.sv '
+s = s.replace("    parameter int CHIP_RAM_512K = 1,", "    parameter int CHIP_RAM_512K = 4,")
+'
+
+mutate "the chip identification is non-zero on an OCS part" agnus8367/agnus_fat.sv '
+s = s.replace("    parameter logic [6:0] CHIP_ID = 7\x27h00", "    parameter logic [6:0] CHIP_ID = 7\x27h20")
+'
+
+mutate "the identification overwrites LOF as well" agnus8367/agnus_fat.sv '
+s = s.replace("            dout = {agnus_dout[15], CHIP_ID, agnus_dout[7:0]};",
+              "            dout = {1\x27b0, CHIP_ID, agnus_dout[7:0]};")
+'
+
+mutate "the identification is merged into every register" agnus8367/agnus_fat.sv '
+s = s.replace("        if (sel_vposr)", "        if (1\x27b1)")
+'
+
+mutate "the DRAM row and column halves are swapped" agnus8367/agnus_fat.sv '
+s = s.replace("""    wire [9:0] row_half = addr_q[20:11];
+    wire [9:0] col_half = addr_q[10:1];""",
+"""    wire [9:0] row_half = addr_q[10:1];
+    wire [9:0] col_half = addr_q[20:11];""")
+'
+
+mutate "the column address is never presented" agnus8367/agnus_fat.sv '
+s = s.replace("""            D_COL: begin
+                dram_addr <= col_half;""",
+"""            D_COL: begin
+                dram_addr <= row_half;""")
+'
+
+mutate "/RAS falls before the row is presented" agnus8367/agnus_fat.sv '
+s = s.replace("""            D_ROWSET: begin
+                dram_addr <= row_half;""",
+"""            D_ROWSET: begin
+                ras_n     <= 1\x27b0;
+                dram_addr <= row_half;""")
+'
+
+mutate "the column replaces the row on the latching edge" agnus8367/agnus_fat.sv '
+s = s.replace("""            D_ROW: begin
+                // /RAS low with the ROW still on the pins.
+                ras_n  <= 1\x27b0;""",
+"""            D_ROW: begin
+                ras_n     <= 1\x27b0;
+                dram_addr <= col_half;""")
+'
+
+mutate "the address is not latched for the cycle" agnus8367/agnus_fat.sv '
+s = s.replace("    wire [9:0] row_half = addr_q[20:11];\n    wire [9:0] col_half = addr_q[10:1];",
+              "    wire [9:0] row_half = wrapped_addr[20:11];\n    wire [9:0] col_half = wrapped_addr[10:1];")
+'
+
+mutate "no DRAM cycles are generated at all" agnus8367/agnus_fat.sv '
+s = s.replace("                if (mem_req) begin\n                    addr_q <= wrapped_addr;",
+              "                if (1\x27b0) begin\n                    addr_q <= wrapped_addr;")
+'
+
+mutate "/CAS is left low after the access" agnus8367/agnus_fat.sv '
+s = s.replace("""            D_PRE: begin
+                ras_n     <= 1\x27b1;
+                cas_n     <= 1\x27b1;""",
+"""            D_PRE: begin
+                ras_n     <= 1\x27b1;""")
+'
+
+mutate "the two generated clocks are the same" agnus8367/agnus_fat.sv '
+s = s.replace("    assign clk_cck = clkdiv[1];", "    assign clk_cck = clkdiv[0];")
+'
+
+mutate "no clocks are generated" agnus8367/agnus_fat.sv '
+s = s.replace("""        else
+            clkdiv <= clkdiv + 2\x27d1;""", """        else
+            clkdiv <= clkdiv;""")
+'
+
+mut_summary

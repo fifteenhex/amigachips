@@ -161,8 +161,9 @@ module ramsey #(
     // priority over an access, because the alternative is losing memory.
     typedef enum logic [2:0] {
         ST_IDLE,
-        ST_ROW,       // row address presented, /RAS going low
-        ST_COL,       // column address presented, /CAS going low
+        ST_ROW,       // /RAS goes low with the ROW still presented
+        ST_COL,       // the column replaces it
+        ST_CAS,       // /CAS goes low with the column presented
         ST_DATA,      // the access completes
         ST_PAGE_OPEN, // page mode: row still open, waiting for the next
         ST_PRECHARGE, // both high again; DRAM needs this before the next
@@ -227,13 +228,21 @@ module ramsey #(
             end
 
             ST_ROW: begin
-                ras_n     <= 1'b0;
-                dram_addr <= col_addr;
-                we_n      <= ~mem_wr;
-                state     <= ST_COL;
+                // /RAS falling LATCHES the row, so the row must still be
+                // on the pins here. Switching to the column on this same
+                // edge would give the DRAM a changing address at the
+                // instant it samples.
+                ras_n <= 1'b0;
+                state <= ST_COL;
             end
 
             ST_COL: begin
+                dram_addr <= col_addr;
+                we_n      <= ~mem_wr;
+                state     <= ST_CAS;
+            end
+
+            ST_CAS: begin
                 cas_n <= 1'b0;
                 state <= ST_DATA;
             end
@@ -267,9 +276,11 @@ module ramsey #(
                     state <= ST_PRECHARGE;
                 end else if (mem_req && !mem_ack) begin
                     if (row_addr == open_row) begin
+                        // The row is already open and latched, so a
+                        // further access starts at the column.
                         dram_addr <= col_addr;
                         we_n      <= ~mem_wr;
-                        state     <= ST_COL;
+                        state     <= ST_CAS;
                     end else begin
                         // A different row: the page has to close first.
                         state <= ST_PRECHARGE;

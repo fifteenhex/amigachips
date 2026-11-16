@@ -190,6 +190,50 @@ above.
 super-hires modes, and the chip identification in VPOSR bits 14..8
 (which read zero here, as on OCS).
 
+## Fat Agnus — 8370 / 8371
+
+`agnus_fat.sv`: the same Agnus with three things bolted on, which is
+what the A500 and A2000 shipped. Status: **done** — 24 checks, 14
+mutations.
+
+| Addition | What it is |
+|---|---|
+| **a DRAM controller** | /RAS, /CAS, /WE and a 10-bit multiplexed address, so chip RAM is plain DRAM with no glue |
+| **clock generation** | the colour clock and the CPU clock divided from the 28 MHz crystal, as pins |
+| **a chip identification** | VPOSR bits 14..8, zero on OCS |
+| **a chip RAM size** | an address mask, so a 512 KB part wraps |
+
+**The address is latched for the whole DRAM cycle.** It has to be: a
+bitplane pointer advances when Agnus is *granted* its slot, not when
+the memory cycle finishes, so the address on the wire changes part way
+through the cycle. A controller that reads it live presents the row of
+one word and the column of the next, and the DRAM reads a word nobody
+asked for — once per fetch, so the picture is wrong everywhere rather
+than in one place.
+
+**/RAS must fall with the row still presented.** A DRAM samples the row
+on the falling edge of /RAS, so the row has to be stable *across* that
+edge. Driving the address and the strobe on the same clock edge is a
+setup-time violation: it simulates perfectly and fails on a board. That
+was the first implementation here, and it is why the state machine has
+six states for what looks like a four-state job —
+
+    D_IDLE -> D_ROWSET -> D_ROW -> D_COL -> D_CAS -> D_PRE
+              row out     /RAS    col out  /CAS     both high
+
+The same bug was in `ramsey.sv` and was fixed there at the same time.
+The testbench now checks the address on the clock *before* the strobe
+fell, which is the only form of the check that catches it.
+
+**The chip RAM wrap is a real behaviour, not a safety net.** On a
+512 KB part address $080000 *is* $000000. A program written for a 1 MB
+machine does not fail on a 512 KB one — it silently overwrites its own
+screen, which is why `CHIP_RAM_512K` masks rather than ignores.
+
+The 8372A and 8375 are the same die with more address lines and a
+non-zero identification; they are separate roadmap entries because the
+ECS display registers come with them.
+
 ## Open questions
 
 1. **The DMA slot positions**, as above — the single most important

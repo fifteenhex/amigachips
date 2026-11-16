@@ -132,17 +132,24 @@ int main(int argc, char **argv) {
     wr_reg(0xDE0003, 0xC0);
     top->mem_addr = 0x0ABCDE; top->mem_wr = 0; top->mem_req = 1;
     top->eval();
-    clk1();                              // IDLE -> ROW, row presented
+    clk1();                              // IDLE -> ROW: row presented
     int row_seen = top->dram_addr;
     ck("the row address is on the pins before /RAS falls", top->ras_n);
-    clk1();                              // ROW -> COL, /RAS low, column out
+    clk1();                              // ROW -> COL: /RAS low
     ck("/RAS is low", !top->ras_n);
+    // THE ROW IS STILL ON THE PINS. /RAS falling is what latches it, so
+    // switching to the column on the same edge would give the DRAM a
+    // changing address at the instant it samples.
+    ckx("and the row is still presented across the latching edge",
+        top->dram_addr, row_seen);
+    clk1();                              // COL -> CAS: column presented
     int col_seen = top->dram_addr;
-    ck("and the column address has replaced the row", col_seen != row_seen);
+    ck("then the column replaces it", col_seen != row_seen);
     ck("with /CAS still high", top->cas_n);
-    clk1();                              // COL -> DATA, /CAS low
+    clk1();                              // CAS -> DATA: /CAS low
     ck("then /CAS falls", !top->cas_n);
     ck("while /RAS stays low", !top->ras_n);
+    ckx("and the column is still presented", top->dram_addr, col_seen);
     top->mem_req = 0; top->eval();
     run(4);
 
@@ -150,11 +157,11 @@ int main(int argc, char **argv) {
     reset_chip();
     wr_reg(0xDE0003, 0xC0);
     top->mem_addr = 0x1000; top->mem_wr = 1; top->mem_req = 1; top->eval();
-    clk1(); clk1();
+    clk1(); clk1(); clk1();              // /WE is set with the column
     ck("a write asserts /WE", !top->we_n);
     top->mem_req = 0; top->eval(); run(4);
     top->mem_addr = 0x1000; top->mem_wr = 0; top->mem_req = 1; top->eval();
-    clk1(); clk1();
+    clk1(); clk1(); clk1();
     ck("and a read does not", top->we_n);
     top->mem_req = 0; top->eval(); run(4);
 
@@ -241,7 +248,8 @@ int main(int argc, char **argv) {
         top->mem_addr = 0x3FFFFF; top->mem_req = 1; top->eval();
         clk1();                          // IDLE -> ROW: row on the pins
         int r = top->dram_addr;
-        clk1();                          // ROW -> COL: column on the pins
+        clk1();                          // ROW -> COL: /RAS low, row held
+        clk1();                          // COL -> CAS: column on the pins
         int c = top->dram_addr;
         top->mem_req = 0; top->eval(); run(6);
         if (wide) { wide_row = r; wide_col = c; }

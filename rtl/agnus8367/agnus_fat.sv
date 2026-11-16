@@ -1,0 +1,274 @@
+// agnus_fat.sv - Fat Agnus and its ECS successors.
+//
+// The same Agnus with three things bolted on, which is why this is a
+// wrapper rather than a separate chip:
+//
+//   8370 / 8371  "Fat Agnus"      DIP-84, 512 KB chip RAM
+//   8372A        "Fatter Agnus"   ECS, 1 MB chip RAM
+//   8375         ECS              2 MB chip RAM, PLCC-120 (A600/A1200)
+//
+// WHAT WAS BOLTED ON
+//
+//   1. THE DRAM CONTROLLER. An OCS machine needs external logic to turn
+//      Agnus's addresses into /RAS, /CAS and a multiplexed row/column
+//      address for the chip RAM. Fat Agnus does it itself, which is
+//      most of why the A500 fits on one board.
+//   2. CLOCK GENERATION. Fat Agnus takes the 28 MHz crystal and
+//      produces the colour clock, the CPU clock and the 7 MHz E-clock
+//      feed, so the rest of the machine has no separate clock chain.
+//   3. THE CHIP IDENTIFICATION in VPOSR bits 14..8, which is zero on
+//      OCS and non-zero from the ECS parts onwards. Software reads it
+//      to find out how much chip RAM it may address and whether the
+//      ECS display modes exist.
+//
+// THE CHIP RAM SIZE IS NOT COSMETIC. Agnus generates DMA addresses, so
+// the size it believes in decides which addresses wrap: on a 512 KB
+// Agnus, address $080000 is $000000 again, and a program that assumes
+// 1 MB silently overwrites its own screen. The wrap is implemented here
+// rather than left to the memory, because that is where it happens in a
+// real machine.
+//
+// UNVERIFIED: the chip identification values. $00 for OCS is certain --
+// software tests for non-zero to detect ECS. The ECS and AGA values
+// quoted in various places disagree on the low bits, so CHIP_ID is a
+// parameter with the commonly cited defaults rather than a constant.
+//
+// SPDX-License-Identifier: GPL-2.0-only
+// Copyright (C) 2026 amigachips contributors
+
+`default_nettype none
+
+module agnus_fat #(
+    // Chip RAM in 512 KB units: 1 = 8370/8371, 2 = 8372A, 4 = 8375.
+    parameter int CHIP_RAM_512K = 1,
+
+    // VPOSR bits 14..8. Zero on OCS; software tests for non-zero to
+    // detect an ECS Agnus. See the note above.
+    parameter logic [6:0] CHIP_ID = 7'h00
+) (
+    input  var logic         clk,
+    input  var logic         rst,
+    input  var logic         cck,
+    input  var logic         ntsc,
+    input  var logic         lace,
+
+    // ---- the CPU's register accesses ----
+    input  var logic         cpu_we,
+    input  var logic [8:1]   cpu_addr,
+    input  var logic [15:0]  cpu_din,
+    output var logic [15:0]  dout,
+
+    // ---- what Agnus writes to the rest of the chipset ----
+    output var logic         rga_we,
+    output var logic [8:1]   rga_addr,
+    output var logic [15:0]  rga_data,
+
+    // ---- chip RAM, through the on-chip DRAM controller ----
+    output var logic         ras_n,
+    output var logic         cas_n,
+    output var logic         dram_we_n,
+    output var logic [9:0]   dram_addr,
+    input  var logic [15:0]  mem_din,
+    output var logic [15:0]  mem_dout,
+
+    // ---- Paula's DMA requests ----
+    input  var logic         dsk_req,
+    input  var logic [3:0]   aud_req,
+    input  var logic [3:0]   aud_reload,
+    input  var logic [7:0]   spr_req,
+    output var logic         dsk_ack,
+    output var logic [3:0]   aud_ack,
+    output var logic [7:0]   spr_ack,
+
+    input  var logic         cpu_req,
+    output var logic         cpu_ack,
+
+    // ---- timing out ----
+    output var logic [8:0]   hpos,
+    output var logic [8:0]   vpos,
+    output var logic         line_start,
+    output var logic         diw_active,
+    output var logic         hsync,
+    output var logic         vsync,
+    output var logic         hblank,
+    output var logic         vblank,
+    output var logic         lof,
+    output var logic         int_vertb,
+    output var logic         int_blit,
+    output var logic         diw_line,    // this LINE is a display line
+    output var logic         refresh,     // this slot is a DRAM refresh
+
+    // ---- generated clocks ----
+    output var logic         clk_cck,     // the colour clock
+    output var logic         clk_cpu      // 7 MHz, the CPU's clock
+);
+
+    // ---- the Agnus inside ---------------------------------------------------
+    logic        mem_req, mem_wr;
+    logic [20:1] mem_addr;
+    logic [15:0] agnus_dout;
+    logic        mem_ack;
+
+    agnus8367 u_agnus (
+        .clk(clk), .rst(rst), .cck(cck),
+        .ntsc(ntsc), .lace(lace),
+        .cpu_we(cpu_we), .cpu_addr(cpu_addr), .cpu_din(cpu_din),
+        .dout(agnus_dout),
+        .rga_we(rga_we), .rga_addr(rga_addr), .rga_data(rga_data),
+        .mem_req(mem_req), .mem_wr(mem_wr), .mem_addr(mem_addr),
+        .mem_dout(mem_dout), .mem_din(mem_din), .mem_ack(mem_ack),
+        .dsk_req(dsk_req), .aud_req(aud_req), .aud_reload(aud_reload),
+        .spr_req(spr_req),
+        .dsk_ack(dsk_ack), .aud_ack(aud_ack), .spr_ack(spr_ack),
+        .cpu_req(cpu_req), .cpu_ack(cpu_ack),
+        .hpos(hpos), .vpos(vpos), .line_start(line_start),
+        .diw_active(diw_active),
+        .hsync(hsync), .vsync(vsync), .hblank(hblank), .vblank(vblank),
+        .lof(lof), .diw_line(diw_line), .refresh(refresh),
+        .int_vertb(int_vertb), .int_blit(int_blit)
+    );
+
+    // ---- the chip identification ---------------------------------------------
+    //
+    // VPOSR is Agnus's register, and the inner Agnus reads zero in bits
+    // 14..8 as an OCS part does. The identification is merged in here,
+    // which is exactly what the ECS die did to the same register.
+    localparam logic [8:0] A_VPOSR = 9'h004;
+
+    wire sel_vposr = ~cpu_we & (cpu_addr == A_VPOSR[8:1]);
+
+    always_comb begin
+        dout = agnus_dout;
+        if (sel_vposr)
+            dout = {agnus_dout[15], CHIP_ID, agnus_dout[7:0]};
+    end
+
+    // ---- the chip RAM wrap ----------------------------------------------------
+    //
+    // Agnus generates 21-bit word addresses, and the part decides how
+    // many of them exist. Anything above the fitted size wraps, which is
+    // what happens on a real machine and is why a program written for
+    // 1 MB corrupts its own display on a 512 KB Agnus.
+    localparam int RAM_WORDS_LOG2 =
+        (CHIP_RAM_512K >= 4) ? 20 :      // 2 MB  = 1M words
+        (CHIP_RAM_512K >= 2) ? 19 :      // 1 MB
+                               18;       // 512 KB
+    localparam logic [20:1] RAM_MASK =
+        20'((32'h1 << RAM_WORDS_LOG2) - 32'h1);
+
+    wire [20:1] wrapped_addr = mem_addr & RAM_MASK;
+
+    // ---- the DRAM controller --------------------------------------------------
+    //
+    // The row is the HIGH half of the address and the column the low
+    // one, so consecutive accesses share a row -- the same reasoning as
+    // Ramsey's, and the reason Agnus can fetch a bitplane line without
+    // paying a row time per word.
+    // Five states, not four. /RAS falling is what LATCHES the row, so
+    // the row has to be stable on the pins across that edge -- asserting
+    // /RAS and switching to the column on the same edge gives the DRAM a
+    // changing address at the instant it samples, which is a race no
+    // real part will tolerate. D_ROW asserts /RAS with the row still
+    // presented; only then does D_COL switch the pins.
+    typedef enum logic [2:0] {
+        D_IDLE,    // latch the address
+        D_ROWSET,  // present the row from the latch
+        D_ROW,     // /RAS low, row still presented
+        D_COL,     // present the column
+        D_CAS,     // /CAS low, column still presented
+        D_PRE      // both high again
+    } dstate_t;
+
+    dstate_t dstate;
+
+    // THE ADDRESS IS LATCHED for the whole cycle. It has to be: the
+    // bitplane pointer advances when Agnus is GRANTED its slot, not
+    // when the DRAM cycle finishes, so the address on the wire changes
+    // part way through -- and a controller reading it live presents the
+    // row of one word and the column of the next. The DRAM would then
+    // read a word nobody asked for, once per fetch.
+    logic [20:1] addr_q;
+
+    // Ten bits each covers 1M words -- the 2 MB an 8375 can address --
+    // so the two halves together use the whole word address. An earlier
+    // split was one bit short and could not reach the top of a 2 MB
+    // Agnus at all.
+    //
+    // BOTH halves come from the latch, so they are certainly the same
+    // word. Taking the row from the live address and the column from
+    // the latch would be right today and wrong the moment the address
+    // changes a cycle earlier.
+    wire [9:0] row_half = addr_q[20:11];
+    wire [9:0] col_half = addr_q[10:1];
+
+    always_ff @(posedge clk) begin
+        if (rst) begin
+            dstate    <= D_IDLE;
+            ras_n     <= 1'b1;
+            cas_n     <= 1'b1;
+            dram_we_n <= 1'b1;
+            dram_addr <= '0;
+            addr_q    <= '0;
+            mem_ack   <= 1'b0;
+        end else begin
+            mem_ack <= 1'b0;
+            unique case (dstate)
+            D_IDLE: begin
+                ras_n <= 1'b1;
+                cas_n <= 1'b1;
+                if (mem_req) begin
+                    addr_q <= wrapped_addr;
+                    dstate <= D_ROWSET;
+                end
+            end
+            D_ROWSET: begin
+                dram_addr <= row_half;
+                dstate    <= D_ROW;
+            end
+            D_ROW: begin
+                // /RAS low with the ROW still on the pins.
+                ras_n  <= 1'b0;
+                dstate <= D_COL;
+            end
+            D_COL: begin
+                dram_addr <= col_half;
+                dram_we_n <= ~mem_wr;
+                dstate    <= D_CAS;
+            end
+            D_CAS: begin
+                cas_n   <= 1'b0;
+                mem_ack <= 1'b1;
+                dstate  <= D_PRE;
+            end
+            D_PRE: begin
+                ras_n     <= 1'b1;
+                cas_n     <= 1'b1;
+                dram_we_n <= 1'b1;
+                dstate    <= D_IDLE;
+            end
+            endcase
+        end
+    end
+
+    // ---- clock generation -------------------------------------------------------
+    //
+    // Fat Agnus divides the 28 MHz crystal down. Here `clk` stands in
+    // for that crystal and the two outputs are its divisions: the
+    // colour clock at a quarter of it, and the CPU clock at a half. On
+    // a real part these are pins, and they are why an A500 has no
+    // separate clock chain.
+    logic [1:0] clkdiv;
+
+    always_ff @(posedge clk) begin
+        if (rst)
+            clkdiv <= 2'd0;
+        else
+            clkdiv <= clkdiv + 2'd1;
+    end
+
+    assign clk_cpu = clkdiv[0];
+    assign clk_cck = clkdiv[1];
+
+endmodule
+
+`default_nettype wire

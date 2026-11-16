@@ -39,7 +39,7 @@ BLOCKS := cia8520 cia8520_bus gary5719 \
           denise_bitplanes denise_sprites denise_priority \
           denise_collision denise_colortable denise_mouse denise8362 \
           agnus_beam agnus_copper agnus_blitter agnus_dma \
-          agnus_bpldma agnus_ptrdma agnus8367 \
+          agnus_bpldma agnus_ptrdma agnus8367 agnus_fat \
           kbd6570 gayle akiko ramsey
 
 CIA_CORE := rtl/cia8520/cia8520.sv \
@@ -78,6 +78,12 @@ SRC_agnus8367 := rtl/agnus8367/agnus8367.sv \
                  rtl/agnus8367/agnus_bpldma.sv \
                  rtl/agnus8367/agnus_ptrdma.sv
 
+# Fat Agnus wraps the whole of Agnus, so it needs all of it. Defined
+# AFTER SRC_agnus8367 because := expands immediately -- referencing it
+# earlier silently gave an empty list, and the build only worked because
+# the -I path happened to find the modules by name.
+SRC_agnus_fat := rtl/agnus8367/agnus_fat.sv $(SRC_agnus8367)
+
 SRC_denise_bitplanes  := rtl/denise8362/denise_bitplanes.sv
 SRC_denise_sprites    := rtl/denise8362/denise_sprites.sv
 SRC_denise_priority   := rtl/denise8362/denise_priority.sv
@@ -111,10 +117,10 @@ LINT_TOPS := cia8520 cia8520_bus cia8520_pins gary5719 gary5719_pins \
              denise_bitplanes denise_sprites denise_priority \
              denise_collision denise_colortable denise_mouse denise8362 \
              agnus_beam agnus_copper agnus_blitter agnus_dma \
-             agnus_bpldma agnus_ptrdma agnus8367 \
+             agnus_bpldma agnus_ptrdma agnus8367 agnus_fat \
              kbd6570 gayle akiko ramsey ramsey akiko gayle \
           kbd6570 gayle akiko ramsey agnus_dma \
-          agnus_bpldma agnus_ptrdma agnus8367 \
+          agnus_bpldma agnus_ptrdma agnus8367 agnus_fat \
           kbd6570 gayle akiko ramsey
 
 SRC_cia8520_pins  := $(SRC_cia8520_bus) rtl/cia8520/cia8520_pins.sv
