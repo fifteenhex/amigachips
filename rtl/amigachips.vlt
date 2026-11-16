@@ -144,6 +144,12 @@ lint_off -rule UNUSEDSIGNAL -file "*/fatgary.sv" -match "*'din'[6:0]*"
 // consumer by design.
 lint_off -rule UNUSEDSIGNAL -file "*/bridgette.sv" -match "*_unused_low*"
 
+// Budgie decodes 64 KB pages, the two CIAs by A12 and A13, and Gayle's
+// ID register by A15..A12. The low twelve address lines go to the
+// selected chip, which decodes them itself -- a decoder that looked at
+// them would be answering a finer address than the real one does.
+lint_off -rule UNUSEDSIGNAL -file "*/budgie.sv" -match "*'a'[11:0]*"
+
 // A flop with BOTH a declaration initialiser and a process assignment.
 // That is how you get a power-on value on an FPGA: Xilinx and Intel
 // both honour the initial value in the bitstream, so the chip comes up

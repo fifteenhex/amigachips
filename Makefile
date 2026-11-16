@@ -23,7 +23,7 @@ YOSYS     ?= yosys
 VFLAGS := --cc --exe --build -j 0 -O2 --x-assign fast --x-initial fast
 VINC   := -Irtl/common -Irtl/cia8520 -Irtl/gary5719 -Irtl/paula8364 \
           -Irtl/denise8362 -Irtl/agnus8367 -Irtl/kbd6570 -Irtl/gayle -Irtl/akiko -Irtl/ramsey \
-           -Irtl/dmac -Irtl/fatgary -Irtl/amber -Irtl/buster -Irtl/superbuster -Irtl/bridgette
+           -Irtl/dmac -Irtl/fatgary -Irtl/amber -Irtl/buster -Irtl/superbuster -Irtl/bridgette -Irtl/budgie
 VLT    := rtl/amigachips.vlt
 
 COMMON := rtl/common/ac_edge.sv
@@ -42,7 +42,7 @@ BLOCKS := cia8520 cia8520_bus gary5719 \
           denise_super \
           agnus_beam agnus_copper agnus_blitter agnus_dma \
           agnus_bpldma agnus_ptrdma agnus8367 agnus_fat agnus_ecs \
-          kbd6570 gayle akiko ramsey dmac dmac_a3000 fatgary amber buster superbuster bridgette
+          kbd6570 gayle akiko ramsey dmac dmac_a3000 fatgary amber buster superbuster bridgette budgie
 
 CIA_CORE := rtl/cia8520/cia8520.sv \
             rtl/cia8520/cia8520_timer.sv \
@@ -69,6 +69,7 @@ SRC_amber         := rtl/amber/amber.sv
 SRC_buster        := rtl/buster/buster.sv
 SRC_superbuster   := rtl/superbuster/superbuster.sv $(SRC_buster)
 SRC_bridgette     := rtl/bridgette/bridgette.sv
+SRC_budgie        := rtl/budgie/budgie.sv
 SRC_dmac          := rtl/dmac/dmac.sv
 SRC_dmac_a3000    := rtl/dmac/dmac_a3000.sv $(SRC_dmac)
 

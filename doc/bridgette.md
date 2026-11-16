@@ -1,6 +1,6 @@
 # Bridgette 8242 — the A3000's bus buffer
 
-Status: **core done** — 27 checks, 15 mutations, 10 cells / 0 flops.
+Status: **core done** — 27 checks, 15 mutations, 5 cells / 0 flops.
 Verified in simulation only. `rtl/bridgette/bridgette.sv`. **No pin
 wrapper**: the pinout is not on this machine.
 
