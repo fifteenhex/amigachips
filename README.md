@@ -59,11 +59,11 @@ $ make mutants
 mutants-cia8520:          all 16 mutations were caught
 mutants-gary5719:         all 22 mutations were caught
 mutants-paula_floppy:     all 24 mutations were caught
-...                               <- 41 suites
+...                               <- 41 suites, 743 mutations
 mutants-denise_lisa:      all 30 mutations were caught
 ```
 
-**1557 checks across 41 testbenches, and every mutation caught.**
+**1557 checks across 41 testbenches, and all 743 mutations caught.**
 
 Each chip's doc ends with its open questions — the things that need a
 board, a scope or a document rather than more thought.
