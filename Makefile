@@ -36,16 +36,19 @@ GARY_ALL  := $(GARY_CORE) rtl/gary5719/gary5719_pins.sv
 
 # Paula is being built block by block; see doc/paula8364.md for which
 # blocks exist. There is no pin wrapper until the whole chip does.
-PAULA_INT := rtl/paula8364/paula_int.sv
+PAULA_INT   := rtl/paula8364/paula_int.sv
+PAULA_AUDIO := rtl/paula8364/paula_audio.sv rtl/paula8364/paula_audio_channel.sv
 
 .PHONY: all check lint mutants area clean \
         check-cia8520 check-cia8520-bus check-cia8520-mutants \
         check-gary5719 check-gary5719-mutants \
-        check-paula-int check-paula-int-mutants
+        check-paula-int check-paula-int-mutants \
+        check-paula-audio check-paula-audio-mutants
 
 all: check
 
-check: lint check-cia8520 check-cia8520-bus check-gary5719 check-paula-int
+check: lint check-cia8520 check-cia8520-bus check-gary5719 \
+       check-paula-int check-paula-audio
 	@echo "amigachips: all checks passed"
 
 # ---- lint --------------------------------------------------------------
@@ -64,6 +67,8 @@ lint:
 		$(VLT) $(GARY_ALL)
 	@$(VERILATOR) --lint-only -Wall $(VINC) --top-module paula_int \
 		$(VLT) $(PAULA_INT)
+	@$(VERILATOR) --lint-only -Wall $(VINC) --top-module paula_audio \
+		$(VLT) $(PAULA_AUDIO)
 	@echo "lint: clean"
 
 # ---- the 8520 ----------------------------------------------------------
@@ -93,12 +98,19 @@ check-paula-int:
 		$(VLT) $(PAULA_INT) tb/tb_paula_int.cpp > /dev/null
 	@./obj_paula_int/Vpaula_int
 
+check-paula-audio:
+	@rm -rf obj_paula_audio
+	@$(VERILATOR) $(VFLAGS) $(VINC) -Mdir obj_paula_audio --top-module paula_audio \
+		$(VLT) $(PAULA_AUDIO) tb/tb_paula_audio.cpp > /dev/null
+	@./obj_paula_audio/Vpaula_audio
+
 # ---- mutation testing --------------------------------------------------
 #
 # Not part of `make check`: it rebuilds the design once per mutation and
 # takes about a minute. Run it after changing a chip or its testbench --
 # it is what tells you the testbench can still fail.
-mutants: check-cia8520-mutants check-gary5719-mutants check-paula-int-mutants
+mutants: check-cia8520-mutants check-gary5719-mutants \
+         check-paula-int-mutants check-paula-audio-mutants
 
 check-cia8520-mutants:
 	@./tb/mutants-cia8520.sh
@@ -108,6 +120,9 @@ check-gary5719-mutants:
 
 check-paula-int-mutants:
 	@./tb/mutants-paula-int.sh
+
+check-paula-audio-mutants:
+	@./tb/mutants-paula-audio.sh
 
 # ---- area --------------------------------------------------------------
 #
@@ -124,6 +139,9 @@ area:
 	@echo "=== Paula: interrupt controller ==="
 	@$(YOSYS) -q -p "read_verilog -sv $(PAULA_INT); \
 		synth -top paula_int; tee -o /dev/stdout stat"
+	@echo "=== Paula: audio ==="
+	@$(YOSYS) -q -p "read_verilog -sv $(PAULA_AUDIO); \
+		synth -top paula_audio; tee -o /dev/stdout stat"
 
 clean:
 	rm -rf obj_* *.log

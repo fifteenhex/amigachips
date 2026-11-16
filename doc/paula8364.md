@@ -5,7 +5,7 @@ Status: **work in progress.** One of five blocks is done.
 | Block | What it is | Status |
 |---|---|---|
 | **Interrupt controller** | the whole machine's interrupt system: 14 sources, INTENA/INTREQ, the priority encoder, /IPL0–2 | **done** — 46 checks, 19 mutations, 215 cells / 33 flops |
-| Audio | four DMA channels: period, volume, length, the 8-bit DACs | — |
+| **Audio** | four DMA channels: the HRM state machine, period, length, volume, the mixer | **done** — 43 checks, 19 mutations, 2881 cells / 448 flops |
 | Floppy | MFM encode and decode, word sync against DSKSYNC, disk DMA | — |
 | UART | SERDAT/SERDATR/SERPER, the serial port proper | — |
 | Pots | POTGO, the paddle counters, the mouse/joystick button inputs | — |
@@ -17,6 +17,60 @@ wrapper built around one block would have to be thrown away.
 
 Paula is unchanged from OCS through AGA, so this one chip covers every
 Amiga ever made.
+
+## Audio
+
+Four channels. Each is a small DMA engine and a two-byte shift-out:
+Agnus fetches a 16-bit word into AUDxDAT, and the channel plays its
+high byte then its low byte, each for AUDxPER colour clocks, scaled by
+AUDxVOL. After AUDxLEN words it raises its interrupt and starts again.
+
+AUDxLCH/AUDxLCL — the sample pointer — are deliberately **not** here.
+Every DMA pointer in the machine lives in Agnus; a channel asks for a
+word with `dma_req` and asks for the pointer to be reloaded with
+`dma_special`.
+
+| Offset | Name | Notes |
+|---|---|---|
+| `$x4` | AUDxLEN | length in **words**, not bytes |
+| `$x6` | AUDxPER | colour clocks per sample; each byte is held exactly this many |
+| `$x8` | AUDxVOL | 0..64 — see below |
+| `$xA` | AUDxDAT | the data word, written by DMA or by the CPU |
+
+Channel 0 is at `$DFF0A0` and the channels are 16 bytes apart.
+
+The state machine is the Hardware Reference Manual's audio state
+diagram, and the state encodings are kept as the Gray code the real
+machine uses rather than a tidy 0,1,2,3,4 — so a logic analyser trace
+from a real Paula can be compared against this directly.
+
+Four things here are easy to get wrong, all of which still make a
+noise, which is why each is tested on its output values rather than on
+"something moved":
+
+* **The first word after DMA is switched on is thrown away.** It is
+  fetched only so Agnus reloads the pointer from AUDxLCH/LCL. A channel
+  that played it would emit one word of whatever preceded the sample in
+  memory at the start of every note.
+* **The high byte plays first.** Backwards, this is a sample with its
+  byte pairs swapped — noise at the right pitch and the right length.
+* **AUDxVOL is 7 bits and 64 means full scale.** Bit 6 saturates the
+  6-bit field. A core that masked AUDxVOL to six bits would make every
+  channel set to maximum volume — which is most of them — play
+  silently.
+* **Channels 0 and 3 are LEFT, 1 and 2 are RIGHT.** Not a choice anyone
+  made for sound reasons; it is how the pins came out, and it is why
+  Amiga music modules are written with the voices in that order. Get it
+  wrong and it still sounds correct in mono.
+
+With DMA off, a write to AUDxDAT plays that one word and the interrupt
+asks for the next. That is how the boot beep and a good deal of early
+software make sound.
+
+minimig's channel carries a `silence` workaround for repeat lengths of
+0 or 1, added by a later contributor rather than present in the die. It
+is not reproduced here: real hardware with AUDxLEN of 1 plays a
+one-word loop, and AUDxLEN of 0 means 65536 words.
 
 ## The interrupt controller
 
