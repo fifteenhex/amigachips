@@ -15,7 +15,7 @@ VERILATOR ?= verilator
 YOSYS     ?= yosys
 
 VFLAGS := --cc --exe --build -j 0 -O2 --x-assign fast --x-initial fast
-VINC   := -Irtl/common -Irtl/cia8520 -Irtl/gary5719
+VINC   := -Irtl/common -Irtl/cia8520 -Irtl/gary5719 -Irtl/paula8364
 VLT    := rtl/amigachips.vlt
 
 COMMON := rtl/common/ac_edge.sv
@@ -34,13 +34,18 @@ CIA_ALL  := $(CIA_BUS) rtl/cia8520/cia8520_pins.sv
 GARY_CORE := rtl/gary5719/gary5719.sv
 GARY_ALL  := $(GARY_CORE) rtl/gary5719/gary5719_pins.sv
 
+# Paula is being built block by block; see doc/paula8364.md for which
+# blocks exist. There is no pin wrapper until the whole chip does.
+PAULA_INT := rtl/paula8364/paula_int.sv
+
 .PHONY: all check lint mutants area clean \
         check-cia8520 check-cia8520-bus check-cia8520-mutants \
-        check-gary5719 check-gary5719-mutants
+        check-gary5719 check-gary5719-mutants \
+        check-paula-int check-paula-int-mutants
 
 all: check
 
-check: lint check-cia8520 check-cia8520-bus check-gary5719
+check: lint check-cia8520 check-cia8520-bus check-gary5719 check-paula-int
 	@echo "amigachips: all checks passed"
 
 # ---- lint --------------------------------------------------------------
@@ -57,6 +62,8 @@ lint:
 		$(VLT) $(GARY_CORE)
 	@$(VERILATOR) --lint-only -Wall $(VINC) --top-module gary5719_pins \
 		$(VLT) $(GARY_ALL)
+	@$(VERILATOR) --lint-only -Wall $(VINC) --top-module paula_int \
+		$(VLT) $(PAULA_INT)
 	@echo "lint: clean"
 
 # ---- the 8520 ----------------------------------------------------------
@@ -79,18 +86,28 @@ check-gary5719:
 		$(VLT) $(GARY_CORE) tb/tb_gary5719.cpp > /dev/null
 	@./obj_gary5719/Vgary5719
 
+# ---- Paula -------------------------------------------------------------
+check-paula-int:
+	@rm -rf obj_paula_int
+	@$(VERILATOR) $(VFLAGS) $(VINC) -Mdir obj_paula_int --top-module paula_int \
+		$(VLT) $(PAULA_INT) tb/tb_paula_int.cpp > /dev/null
+	@./obj_paula_int/Vpaula_int
+
 # ---- mutation testing --------------------------------------------------
 #
 # Not part of `make check`: it rebuilds the design once per mutation and
 # takes about a minute. Run it after changing a chip or its testbench --
 # it is what tells you the testbench can still fail.
-mutants: check-cia8520-mutants check-gary5719-mutants
+mutants: check-cia8520-mutants check-gary5719-mutants check-paula-int-mutants
 
 check-cia8520-mutants:
 	@./tb/mutants-cia8520.sh
 
 check-gary5719-mutants:
 	@./tb/mutants-gary5719.sh
+
+check-paula-int-mutants:
+	@./tb/mutants-paula-int.sh
 
 # ---- area --------------------------------------------------------------
 #
@@ -104,6 +121,9 @@ area:
 	@echo "=== 5719 Gary ==="
 	@$(YOSYS) -q -p "read_verilog -sv $(GARY_CORE); \
 		synth -top gary5719; tee -o /dev/stdout stat"
+	@echo "=== Paula: interrupt controller ==="
+	@$(YOSYS) -q -p "read_verilog -sv $(PAULA_INT); \
+		synth -top paula_int; tee -o /dev/stdout stat"
 
 clean:
 	rm -rf obj_* *.log

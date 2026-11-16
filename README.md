@@ -21,8 +21,9 @@ drive types — and each one gets a testbench that can fail.
 
 ## Current state
 
-**Two chips done: the 8520 CIA and the 5719 Gary.** Verified in
-simulation only — nothing here has been on an FPGA or in an Amiga yet.
+**Two chips done — the 8520 CIA and the 5719 Gary — and Paula started.**
+Verified in simulation only; nothing here has been on an FPGA or in an
+Amiga yet.
 
 ```
 $ make check
@@ -31,17 +32,20 @@ lint: clean
 passed: 0 failure(s)     <- tb_cia8520,     106 checks
 passed: 0 failure(s)     <- tb_cia8520_bus,  19 checks
 passed: 0 failure(s)     <- tb_gary5719,     64 checks
+passed: 0 failure(s)     <- tb_paula_int,    47 checks
 amigachips: all checks passed
 
 $ make mutants
-mutants-cia8520:  all 16 mutations were caught
-mutants-gary5719: all 22 mutations were caught
+mutants-cia8520:   all 16 mutations were caught
+mutants-gary5719:  all 22 mutations were caught
+mutants-paula_int: all 19 mutations were caught
 ```
 
 | Chip | What it does | Area | Doc |
 |---|---|---|---|
 | **8520 CIA** (×2 per machine) | keyboard, mouse buttons, parallel port, serial handshake, floppy control latch, timers, /INT2 and /INT6 | 1100 cells, 289 flops | [doc](doc/cia8520.md) |
 | **5719 Gary** | address decode, /DTACK generation, the ROM overlay that lets a machine boot, video-bus buffers | 66 cells, 10 flops | [doc](doc/gary5719.md) |
+| **8364 Paula** | *in progress* — the interrupt controller is done: 14 sources, INTENA/INTREQ, the priority encoder, /IPL0–2. Audio, floppy, UART and pots to go | 215 cells, 33 flops | [doc](doc/paula8364.md) |
 
 Both are real chips to start with rather than toys. The CIAs fail often
 — they sit on the external connectors and take the static — and Gary
