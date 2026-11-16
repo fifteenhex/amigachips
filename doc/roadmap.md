@@ -39,7 +39,7 @@ below has failure modes that boot an Amiga.
 | Chip | Part | Package | Function | Status |
 |---|---|---|---|---|
 | **Fat(ter) Agnus** | 8372A / 8375 | DIP-84, PLCC-120 | ECS Agnus: 1 MB or 2 MB chip RAM, the programmable beam, DIWHIGH | **done** — [doc](agnus_ecs.md) |
-| **Super Denise** | 8373 | DIP-48, PLCC-52 | ECS display: border blank, sprite changes, genlock support, extra scan modes | — |
+| **Super Denise** | 8373 | DIP-48, PLCC-52 | ECS display: border blank, sprites in the border, KILLEHB, super-hires | **done** — [doc](denise_super.md) |
 | **Gayle** | 5721 / 391010 (?) | PLCC-? | A600/A1200 Gary replacement, plus the IDE interface, PCMCIA and ROM mapping | **done** — `rtl/gayle/` |
 | **Budgie** | 390537 (?) | — | A1200 bus controller | — |
 | **Fat Gary** | 390540 | PLCC-? | A3000/A4000 bus controller and DMA arbitration | — |

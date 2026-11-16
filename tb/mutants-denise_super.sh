@@ -1,0 +1,134 @@
+#!/usr/bin/env bash
+# mutants-denise_super.sh - what ECS adds to Denise.
+#
+# The gating mutations are the ones that matter. Every BPLCON3 bit is
+# gated by ECSENA, and a core that implements them unconditionally
+# passes every check that sets the bit -- and then breaks OCS software
+# on an ECS machine, which is the hardest kind of bug to attribute.
+#
+# See tb/mutate-lib.sh for why this exists.
+# SPDX-License-Identifier: GPL-2.0-only
+set -uo pipefail
+cd "$(dirname "${BASH_SOURCE[0]}")/.."
+. tb/mutate-lib.sh
+MUT_TOP=denise_super
+MUT_TB=tb/tb_denise_super.cpp
+MUT_SRC="denise8362/denise_super.sv denise8362/denise8362.sv \
+         denise8362/denise_bitplanes.sv denise8362/denise_sprites.sv \
+         denise8362/denise_priority.sv denise8362/denise_collision.sv \
+         denise8362/denise_colortable.sv denise8362/denise_mouse.sv"
+MUT_INC="common denise8362"
+trap mut_cleanup EXIT
+mut_init
+
+mutate "Super Denise is built as an OCS part" denise8362/denise_super.sv '
+s = s.replace("    denise8362 #(.ECS(1)) u_denise (", "    denise8362 #(.ECS(0)) u_denise (")
+'
+
+# ---- the identification -------------------------------------------------
+
+mutate "the identification answers the wrong value" denise8362/denise8362.sv '
+s = s.replace("                        ? 16\x27hFFFC : 16\x27h0000;",
+              "                        ? 16\x27h00F8 : 16\x27h0000;")
+'
+
+mutate "the identification answers at every address" denise8362/denise8362.sv '
+s = s.replace("    wire [15:0] dout_id = (ECS != 0 && addr == A_DENISEID[8:1])",
+              "    wire [15:0] dout_id = (ECS != 0)")
+'
+
+mutate "the identification is gated by ECSENA" denise8362/denise8362.sv '
+s = s.replace("    wire [15:0] dout_id = (ECS != 0 && addr == A_DENISEID[8:1])",
+              "    wire [15:0] dout_id = (ecsena && addr == A_DENISEID[8:1])")
+'
+
+# ---- ECSENA and the border bits -----------------------------------------
+
+mutate "the border bits need no ECSENA" denise8362/denise8362.sv '
+s = s.replace("    wire ecsena   = bplcon0_out[0] & (ECS != 0);",
+              "    wire ecsena   = (ECS != 0);")
+'
+
+mutate "ECSENA is the wrong bit of BPLCON0" denise8362/denise8362.sv '
+s = s.replace("    wire ecsena   = bplcon0_out[0] & (ECS != 0);",
+              "    wire ecsena   = bplcon0_out[1] & (ECS != 0);")
+'
+
+mutate "BRDRBLNK and BRDSPRT swap" denise8362/denise8362.sv '
+s = s.replace("""    wire brdrblnk = bplcon3[5] & ecsena;   // border black, not colour 0
+    wire brdsprt  = bplcon3[1] & ecsena;   // sprites in the border""",
+"""    wire brdrblnk = bplcon3[1] & ecsena;   // border black, not colour 0
+    wire brdsprt  = bplcon3[5] & ecsena;   // sprites in the border""")
+'
+
+mutate "BPLCON3 is not writable" denise8362/denise8362.sv '
+s = s.replace("        else if (we && addr == A_BPLCON3[8:1] && ECS != 0)",
+              "        else if (1\x27b0)")
+'
+
+mutate "BPLCON3 answers the wrong address" denise8362/denise8362.sv '
+s = s.replace("    localparam logic [8:0] A_BPLCON3  = 9\x27h106;",
+              "    localparam logic [8:0] A_BPLCON3  = 9\x27h104;")
+'
+
+# ---- the border itself --------------------------------------------------
+
+mutate "the border is blanked whether or not it is the border" denise8362/denise8362.sv '
+s = s.replace("    assign blank = brdrblnk & ~window;", "    assign blank = brdrblnk;")
+'
+
+mutate "the blank is inverted" denise8362/denise8362.sv '
+s = s.replace("    assign blank = brdrblnk & ~window;", "    assign blank = brdrblnk & window;")
+'
+
+mutate "the playfield is visible in the border" denise8362/denise_priority.sv '
+s = s.replace("    wire [5:0] planes_b = pf_ena ? planes : 6\x27d0;",
+              "    wire [5:0] planes_b = planes;")
+'
+
+mutate "sprites are always visible in the border" denise8362/denise8362.sv '
+s = s.replace("        .pf_ena(window), .spr_ena(window | brdsprt),",
+              "        .pf_ena(window), .spr_ena(1\x27b1),")
+'
+
+mutate "BRDSPRT lets the playfield into the border too" denise8362/denise8362.sv '
+s = s.replace("        .pf_ena(window), .spr_ena(window | brdsprt),",
+              "        .pf_ena(window | brdsprt), .spr_ena(window | brdsprt),")
+'
+
+mutate "BRDSPRT does nothing" denise8362/denise8362.sv '
+s = s.replace("        .pf_ena(window), .spr_ena(window | brdsprt),",
+              "        .pf_ena(window), .spr_ena(window),")
+'
+
+# ---- KILLEHB and SHRES --------------------------------------------------
+
+mutate "KILLEHB does nothing" denise8362/denise8362.sv '
+s = s.replace("                    & ~(killehb & (ECS != 0));", "                    ;")
+'
+
+mutate "KILLEHB is the wrong bit of BPLCON2" denise8362/denise_priority.sv '
+s = s.replace("    assign killehb = bplcon2[9];", "    assign killehb = bplcon2[8];")
+'
+
+mutate "KILLEHB kills HAM as well" denise8362/denise8362.sv '
+s = s.replace("    wire ham_mode   = six_planes & homod;",
+              "    wire ham_mode   = six_planes & homod & ~killehb;")
+'
+
+mutate "SHRES is not reported" denise8362/denise8362.sv '
+s = s.replace("    assign shres = bplcon0_out[6] & (ECS != 0);",
+              "    assign shres = 1\x27b0;")
+'
+
+mutate "SHRES is the wrong bit of BPLCON0" denise8362/denise8362.sv '
+s = s.replace("    assign shres = bplcon0_out[6] & (ECS != 0);",
+              "    assign shres = bplcon0_out[15] & (ECS != 0);")
+'
+
+mutate "SHRES is gated by ECSENA" denise8362/denise8362.sv '
+s = s.replace("    assign shres = bplcon0_out[6] & (ECS != 0);",
+              "    assign shres = bplcon0_out[6] & ecsena;")
+'
+
+mut_summary

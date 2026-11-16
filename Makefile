@@ -38,6 +38,7 @@ BLOCKS := cia8520 cia8520_bus gary5719 \
           paula8364 \
           denise_bitplanes denise_sprites denise_priority \
           denise_collision denise_colortable denise_mouse denise8362 \
+          denise_super \
           agnus_beam agnus_copper agnus_blitter agnus_dma \
           agnus_bpldma agnus_ptrdma agnus8367 agnus_fat agnus_ecs \
           kbd6570 gayle akiko ramsey
@@ -99,6 +100,11 @@ SRC_denise8362 := rtl/denise8362/denise8362.sv \
                   rtl/denise8362/denise_collision.sv \
                   rtl/denise8362/denise_colortable.sv \
                   rtl/denise8362/denise_mouse.sv
+
+# AFTER SRC_denise8362: these are := assignments, so a reference to a
+# variable defined later expands to nothing and the build silently
+# finds the modules by -I path instead of by the list.
+SRC_denise_super := rtl/denise8362/denise_super.sv $(SRC_denise8362)
 
 # The whole chip: the five blocks wired together.
 SRC_paula8364   := rtl/paula8364/paula8364.sv \

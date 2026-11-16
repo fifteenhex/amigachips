@@ -43,6 +43,9 @@ static void reset_chip() {
     top->rst = 1; top->we = 0; top->addr = 0; top->din = 0;
     top->planes = 0; top->pf1 = 0; top->pf2 = 0; top->dblpf = 0;
     top->sprdat = 0; top->attach = 0;
+    // Inside the display window, which is where all of these checks
+    // live; the border has its own section at the end.
+    top->pf_ena = 1; top->spr_ena = 1;
     clk1(); clk1();
     top->rst = 0; clk1();
 }
@@ -178,6 +181,30 @@ int main(int argc, char **argv) {
     // After reset PF1P is 0, so every sprite is in front; with no
     // sprites the playfield shows.
     ckx("reset clears BPLCON2", index(), 0x05);
+
+    // ---- the border ------------------------------------------------------
+    //
+    // Outside the display window there is no playfield: the border is
+    // colour 0, which is why an Amiga screen's border is whatever
+    // COLOR00 happens to be rather than black. The shifters keep
+    // running -- the data is already in flight -- so this is a gate on
+    // the way out, not a reset.
+    printf("\nthe border\n");
+    reset_chip();
+    wr(A_BPLCON2, 0x0004);               // PF1P = 4: playfield in front
+    top->planes = 0x15;
+    ckx("inside the window the playfield shows", index(), 0x15);
+    top->pf_ena = 0;
+    ckx("outside it the playfield is colour 0", index(), 0);
+    set_pair(1, 2);
+    top->spr_ena = 0;
+    ckx("and a sprite in the border shows nothing either", index(), 0);
+    // BRDSPRT, on Super Denise, lets the sprites in without the
+    // playfield: a mouse pointer that can leave the screen.
+    top->spr_ena = 1;
+    ckx("with the sprites enabled in the border, the sprite shows",
+        index(), 16 + 4 * 1 + 2);
+    ck("and the playfield still does not", index() != 0x15);
 
     printf("\n%s: %d failure(s)\n", fails ? "FAILED" : "passed", fails);
     delete top;

@@ -15,8 +15,8 @@ MUT_SRC="denise8362/denise8362.sv denise8362/denise_bitplanes.sv \
 mut_init
 
 mutate "EHB does not require six planes" denise8362/denise8362.sv '
-s = s.replace("    wire ehb_mode   = six_planes & ~homod & ~dblpf;",
-              "    wire ehb_mode   = ~homod & ~dblpf;")
+s = s.replace("    wire ehb_mode   = six_planes & ~homod & ~dblpf",
+              "    wire ehb_mode   = ~homod & ~dblpf")
 '
 
 # NOT MUTATED. Removing the ~dblpf term from ehb_mode changes nothing
@@ -45,7 +45,24 @@ s = s.replace("        .pix_en(pix_en), .index(index),", "        .pix_en(pix_en
 '
 
 mutate "the mouse is left out of the read bus" denise8362/denise8362.sv '
-s = s.replace("    assign dout = dout_collision | dout_mouse;", "    assign dout = dout_collision;")
+s = s.replace("    assign dout = dout_collision | dout_mouse | dout_id;",
+              "    assign dout = dout_collision | dout_id;")
+'
+
+# The ECS additions must not be there on an OCS part. Each of these is
+# a chip that answers to something the 8362 ignores.
+mutate "an OCS Denise answers the ECS identification" denise8362/denise8362.sv '
+s = s.replace("    wire [15:0] dout_id = (ECS != 0 && addr == A_DENISEID[8:1])",
+              "    wire [15:0] dout_id = (addr == A_DENISEID[8:1])")
+'
+
+mutate "KILLEHB works on an OCS part" denise8362/denise8362.sv '
+s = s.replace("                    & ~(killehb & (ECS != 0));", "                    & ~killehb;")
+'
+
+mutate "the playfield is visible in the border" denise8362/denise8362.sv '
+s = s.replace("        .pf_ena(window), .spr_ena(window | brdsprt),",
+              "        .pf_ena(1\x27b1), .spr_ena(window | brdsprt),")
 '
 
 mutate "line_start never reaches the colour table" denise8362/denise8362.sv '

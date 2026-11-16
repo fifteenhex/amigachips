@@ -80,6 +80,10 @@ static void reset_chip() {
     top->rst = 1; top->we = 0; top->addr = 0; top->din = 0;
     top->pix_en = 0; top->hpos = 0x1FF; top->line_start = 0;
     top->quad_a = 0; top->quad_b = 0;
+    // Inside the display window: outside it there is no playfield at
+    // all, and every check here is about what the pipeline makes of
+    // one. The border has its own section.
+    top->window = 1;
     clk1(); clk1();
     top->rst = 0; clk1();
     line_start();
@@ -250,6 +254,56 @@ int main(int argc, char **argv) {
     top->rst = 1; clk1(); clk1(); top->rst = 0; clk1();
     ck16("reset blacks the palette", pixel(), 0x000);
     ck16("and clears BPLCON0", top->bplcon0_out, 0x0000);
+
+    // ---- there is no identification register on an 8362 -----------------------
+    //
+    // $07C is Super Denise's DENISEID. On an OCS part there is no
+    // register there at all: a read gets whatever the bus is holding,
+    // which on a real machine is $FFFF, and this core answers zero and
+    // leaves the floating value to the pad layer -- the only place that
+    // can honestly produce one. What matters is that it does not answer
+    // an ECS identification, because that is how software decides the
+    // ECS features exist.
+    printf("\nno identification register\n");
+    reset_chip();
+    ck16("$07C reads zero, not an ECS identification", rd(0x07C >> 1), 0x0000);
+
+    // ---- KILLEHB is not there on OCS -----------------------------------------
+    //
+    // Six bitplanes with HAM and dual playfield off ALWAYS means
+    // extra-half-brite on an 8362: there is no off switch. BPLCON2 bit
+    // 9 is Super Denise's KILLEHB, and writing it here must change
+    // nothing -- a core that implements it unconditionally gives a
+    // 6-plane screen on an OCS machine colours it cannot have.
+    printf("\nsix planes always mean extra-half-brite\n");
+    reset_chip();
+    wr_color(0, 0x0000);
+    wr_color(1, 0x0456);
+    wr(A_BPLCON2, 0x0004);               // PF1P = 4
+    wr(A_BPLCON0, 0x6000);               // BPU = 6
+    wr_plane(5, 0xFFFF);
+    wr_plane(0, 0xFFFF);                 // BPL1DAT last: loads them all
+    ck16("index 33 is colour 1 at half brightness", pixel(), 0x0223);
+    wr(A_BPLCON2, 0x0004 | 0x0200);      // KILLEHB, if it existed
+    ck16("and BPLCON2 bit 9 does nothing on an 8362", pixel(), 0x0223);
+
+    // ---- the border ----------------------------------------------------------
+    //
+    // Outside the display window Denise shows COLOR00 whatever the
+    // shifters hold -- which is why an Amiga's border is the background
+    // colour and not black, and why a program that changes COLOR00
+    // changes the border too.
+    printf("\nthe border is colour 0\n");
+    reset_chip();
+    wr_color(0, 0x0123);
+    wr_color(1, 0x0456);
+    wr(A_BPLCON2, 0x0004);               // PF1P = 4
+    wr(A_BPLCON0, 0x1000);               // one bitplane
+    wr_plane(0, 0xFFFF);                 // every pixel set
+    ck16("inside the window a set pixel is colour 1", pixel(), 0x456);
+    top->window = 0; top->eval();
+    ck16("in the border the same pixel is colour 0", pixel(), 0x123);
+    ck("and an OCS part never blanks it", top->blank == 0);
 
     printf("\n%s: %d failure(s)\n", fails ? "FAILED" : "passed", fails);
     delete top;

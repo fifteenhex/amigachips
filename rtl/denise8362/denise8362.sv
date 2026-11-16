@@ -34,7 +34,12 @@
 
 `default_nettype none
 
-module denise8362 (
+module denise8362 #(
+    // 0 = OCS Denise (8362), 1 = ECS Super Denise (8373): the
+    // identification, BPLCON3's border bits, KILLEHB and SHRES. See
+    // denise_super.sv, which is that part.
+    parameter int ECS = 0
+) (
     input  var logic        clk,
     input  var logic        rst,
 
@@ -49,6 +54,9 @@ module denise8362 (
     input  var logic [8:0]  hpos,        // the beam's horizontal position
     input  var logic        line_start,  // start of a scanline
 
+    // The display window, from Agnus. Outside it is the border.
+    input  var logic        window,
+
     // ---- controller ports ----
     input  var logic [3:0]  quad_a,
     input  var logic [3:0]  quad_b,
@@ -58,7 +66,13 @@ module denise8362 (
 
     // ---- what the rest of the machine needs to know ----
     output var logic [15:0] bplcon0_out,
-    output var logic        hires
+    output var logic        hires,
+
+    // ECS. SHRES asks the pixel clock for four pixels per colour clock
+    // instead of two; blank asks the pad layer for black rather than a
+    // colour. Both read zero on an OCS part.
+    output var logic        shres,
+    output var logic        blank
 );
 
     logic [5:0]  planes;
@@ -70,6 +84,7 @@ module denise8362 (
     logic [7:0]  spr_active;
     logic [5:0]  index;
     logic [15:0] dout_collision, dout_mouse;
+    logic        killehb;
 
     denise_bitplanes u_bpl (
         .clk(clk), .rst(rst),
@@ -92,7 +107,8 @@ module denise8362 (
         .addr(addr), .we(we), .din(din),
         .planes(planes), .pf1(pf1), .pf2(pf2), .dblpf(dblpf),
         .sprdat(sprdat), .attach(attach),
-        .index(index)
+        .pf_ena(window), .spr_ena(window | brdsprt),
+        .index(index), .killehb(killehb)
     );
 
     denise_collision u_clx (
@@ -109,7 +125,13 @@ module denise8362 (
     // off, which is why it has no enable bit of its own.
     wire six_planes = (bpu == 4'd6);
     wire ham_mode   = six_planes & homod;
-    wire ehb_mode   = six_planes & ~homod & ~dblpf;
+
+    // KILLEHB (BPLCON2 bit 9, ECS) turns extra-half-brite off, which is
+    // the only way to get a plain 6-plane screen without it: EHB has no
+    // enable bit of its own, so before Super Denise six planes ALWAYS
+    // meant EHB unless HAM or dual playfield was on.
+    wire ehb_mode   = six_planes & ~homod & ~dblpf
+                    & ~(killehb & (ECS != 0));
 
     denise_colortable u_col (
         .clk(clk), .rst(rst),
@@ -125,10 +147,51 @@ module denise8362 (
         .quad_a(quad_a), .quad_b(quad_b)
     );
 
-    // Only collision and the mouse counters are readable on OCS Denise;
-    // everything else is write-only. They answer disjoint addresses, so
-    // the OR is a mux -- tb_denise8362 checks that rather than assuming.
-    assign dout = dout_collision | dout_mouse;
+    // ---- the ECS additions -------------------------------------------------
+    //
+    // BPLCON3 at $106 holds them, and ECSENA -- BPLCON0 bit 0 -- gates
+    // every one. That is deliberate in the real chip: an ECS machine
+    // running OCS software must behave like an OCS machine, and OCS
+    // software leaves BPLCON0 bit 0 clear.
+    localparam logic [8:0] A_BPLCON3  = 9'h106;
+    localparam logic [8:0] A_DENISEID = 9'h07C;
+
+    logic [15:0] bplcon3;
+
+    always_ff @(posedge clk) begin
+        if (rst)
+            bplcon3 <= 16'h0C00;         // the documented reset value
+        else if (we && addr == A_BPLCON3[8:1] && ECS != 0)
+            bplcon3 <= din;
+    end
+
+    wire ecsena   = bplcon0_out[0] & (ECS != 0);
+    wire brdrblnk = bplcon3[5] & ecsena;   // border black, not colour 0
+    wire brdsprt  = bplcon3[1] & ecsena;   // sprites in the border
+
+    assign shres = bplcon0_out[6] & (ECS != 0);
+
+    // BRDRBLNK blanks the border instead of filling it with COLOR00 --
+    // which is what a Workbench screen on an A600 looks like, and what
+    // genlock needs. The colour table still produces colour 0; the
+    // blank is a separate output, because on the real chip it is the
+    // /ZD pin's business and not a colour.
+    assign blank = brdrblnk & ~window;
+
+    // Only collision, the mouse counters and -- on Super Denise -- the
+    // identification are readable; everything else is write-only. They
+    // answer disjoint addresses, so the OR is a mux -- tb_denise8362
+    // checks that rather than assuming.
+    //
+    // DENISEID reads $FFFC on Super Denise and $00F8 on Lisa. There is
+    // no such register on OCS Denise at all: a read gets whatever the
+    // bus happens to be holding, which on a real machine is $FFFF. This
+    // core answers zero there and leaves the floating value to the pad
+    // layer, which is the only place that can honestly produce one.
+    wire [15:0] dout_id = (ECS != 0 && addr == A_DENISEID[8:1])
+                        ? 16'hFFFC : 16'h0000;
+
+    assign dout = dout_collision | dout_mouse | dout_id;
 
 endmodule
 

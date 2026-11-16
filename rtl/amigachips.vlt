@@ -84,10 +84,13 @@ lint_off -rule UNUSEDSIGNAL -file "*/agnus_copper.sv" -match "*'hpos'[8]*"
 // to Lisa, not here.)
 lint_off -rule UNUSEDSIGNAL -file "*/denise_colortable.sv" -match "*'din'[15:12]*"
 
-// BPLCON2's highest used bit on OCS Denise is 6 (PF2PRI). Bits 15..7
-// are ECS and AGA additions (KILLEHB, ZDCTL, the extra sprite priority
-// field) and belong to Super Denise and Lisa.
-lint_off -rule UNUSEDSIGNAL -file "*/denise_priority.sv" -match "*'din'[15:7]*"
+// BPLCON2's highest used bit on OCS Denise is 6 (PF2PRI), and bit 9 is
+// ECS KILLEHB, which this module stores and reports. Bits 8..7 are
+// ZDCTL and ZDBPSEL -- genlock control, which belongs to the pad layer
+// and the /ZD pin -- and 15..10 are AGA's extra sprite priority field
+// and belong to Lisa.
+lint_off -rule UNUSEDSIGNAL -file "*/denise_priority.sv" -match "*'din'[15:10]*"
+lint_off -rule UNUSEDSIGNAL -file "*/denise_priority.sv" -match "*'bplcon2'[8:7]*"
 
 // ADKCON's audio modulation bits (7..0: USE3PN..USE0P1 and
 // USE3VN..USE0V1) are not implemented. Paula stores them and reads them
@@ -111,6 +114,15 @@ lint_off -rule UNUSEDSIGNAL -file "*/agnus_beam.sv" -match "*'beamcon0'*"
 // interlaced programmable mode, which needs a half-line sync this
 // counter does not generate. Stored and read back; a recorded gap.
 lint_off -rule UNUSEDSIGNAL -file "*/agnus_beam.sv" -match "*'hcenter'*"
+
+// BPLCON3's remaining bits. Bits 15..10 (BANK, PF2OF), 9 (LOCT) and
+// 7..6 (SPRES) are AGA and belong to Lisa. Bit 4 BRDNTRAN, bit 2
+// ZDCLKEN and bit 0 EXTBLKEN are ECS genlock controls: they decide what
+// the /ZD pin does and when an external source may blank the display,
+// which is the pad layer's business and not the pixel pipeline's. The
+// register stores all of them and reads them back; RECORDED GAPS, see
+// "what is not implemented" in doc/denise_super.md.
+lint_off -rule UNUSEDSIGNAL -file "*/denise8362.sv" -match "*'bplcon3'*"
 
 // A flop with BOTH a declaration initialiser and a process assignment.
 // That is how you get a power-on value on an FPGA: Xilinx and Intel

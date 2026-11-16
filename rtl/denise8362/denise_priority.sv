@@ -47,23 +47,45 @@ module denise_priority (
     input  var logic [15:0] sprdat,     // 2 bits per sprite
     input  var logic [3:0]  attach,     // per pair
 
-    output var logic [5:0]  index       // the colour index for this pixel
+    // THE BORDER. Outside the display window there is no playfield --
+    // the border is colour 0, which is why every Amiga screen's border
+    // is whatever COLOR00 happens to be. Sprites have their own enable
+    // because Super Denise can let them into the border (BRDSPRT) while
+    // the playfield stays out.
+    input  var logic        pf_ena,
+    input  var logic        spr_ena,
+
+    output var logic [5:0]  index,      // the colour index for this pixel
+    output var logic        killehb     // BPLCON2 bit 9, ECS: no EHB
 );
 
     localparam logic [8:0] A_BPLCON2 = 9'h104;
 
-    logic [6:0] bplcon2;
+    logic [9:0] bplcon2;
 
     always_ff @(posedge clk) begin
         if (rst)
-            bplcon2 <= 7'd0;
+            bplcon2 <= 10'd0;
         else if (we && addr == A_BPLCON2[8:1])
-            bplcon2 <= din[6:0];
+            bplcon2 <= din[9:0];
     end
 
     wire       pf2pri = bplcon2[6];
     wire [2:0] pf2p   = bplcon2[5:3];
     wire [2:0] pf1p   = bplcon2[2:0];
+
+    // KILLEHB is bit 9 and is an ECS addition. It is reported rather
+    // than acted on here, because EHB is the colour table's business:
+    // see denise8362.sv, which gates it with its own ECS parameter.
+    assign killehb = bplcon2[9];
+
+    // In the border the planes read as zero, whatever the shifters
+    // hold. The shifters keep running -- they have to, the data is
+    // already in flight -- so this is a gate on the way out and not a
+    // reset.
+    wire [5:0] planes_b = pf_ena ? planes : 6'd0;
+    wire [2:0] pf1_b    = pf_ena ? pf1    : 3'd0;
+    wire [2:0] pf2_b    = pf_ena ? pf2    : 3'd0;
 
     // ---- the sprites ---------------------------------------------------
     //
@@ -112,24 +134,24 @@ module denise_priority (
             // Two independent playfields; PF2PRI says which is in front
             // of the other.
             if (pf2pri) begin
-                if (pf2 != 3'd0) begin
-                    pf_index = {2'b00, 1'b1, pf2};   // colours 9..15
+                if (pf2_b != 3'd0) begin
+                    pf_index = {2'b00, 1'b1, pf2_b}; // colours 9..15
                     pf_on    = 1'b1;
                     pf_pri   = pf2p;
-                end else if (pf1 != 3'd0) begin
-                    pf_index = {3'b000, pf1};        // colours 1..7
+                end else if (pf1_b != 3'd0) begin
+                    pf_index = {3'b000, pf1_b};      // colours 1..7
                     pf_on    = 1'b1;
                     pf_pri   = pf1p;
                 end else begin
                     pf_index = 6'd0; pf_on = 1'b0; pf_pri = pf1p;
                 end
             end else begin
-                if (pf1 != 3'd0) begin
-                    pf_index = {3'b000, pf1};
+                if (pf1_b != 3'd0) begin
+                    pf_index = {3'b000, pf1_b};
                     pf_on    = 1'b1;
                     pf_pri   = pf1p;
-                end else if (pf2 != 3'd0) begin
-                    pf_index = {2'b00, 1'b1, pf2};
+                end else if (pf2_b != 3'd0) begin
+                    pf_index = {2'b00, 1'b1, pf2_b};
                     pf_on    = 1'b1;
                     pf_pri   = pf2p;
                 end else begin
@@ -138,8 +160,8 @@ module denise_priority (
             end
         end else begin
             // One playfield: the planes are the index.
-            pf_index = planes;
-            pf_on    = (planes != 6'd0);
+            pf_index = planes_b;
+            pf_on    = (planes_b != 6'd0);
             pf_pri   = pf1p;
         end
     end
@@ -148,7 +170,7 @@ module denise_priority (
     //
     // A sprite pair is in front of the playfield when its number is less
     // than the playfield's priority value.
-    wire sprite_in_front = any_sprite
+    wire sprite_in_front = any_sprite & spr_ena
                          & ({1'b0, front_pair} < pf_pri);
 
     always_comb begin
@@ -156,7 +178,7 @@ module denise_priority (
             index = spr_index;
         else if (pf_on)
             index = pf_index;
-        else if (any_sprite)
+        else if (any_sprite & spr_ena)
             index = spr_index;
         else
             index = 6'd0;          // background

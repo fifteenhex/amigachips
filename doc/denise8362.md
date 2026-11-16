@@ -179,6 +179,27 @@ changes by one on every transition of its primary line has this property
 for free; one that counted whole quadrature cycles would break every
 joystick game while the picture still looked fine.
 
+## The border
+
+Denise is told where the display window is, and outside it there is no
+playfield: the border is **COLOR00**. That is why an Amiga's border is
+the background colour rather than black, and why a program that changes
+COLOR00 changes the border too.
+
+The shifters keep running there — the data is already in flight — so
+this is a gate on the way out of the priority resolver, not a reset.
+Sprites have a separate enable because ECS Super Denise can let them
+into the border on their own (BRDSPRT); on an 8362 both follow the
+window.
+
+## What ECS adds, and where
+
+[Super Denise](denise_super.md) is this chip with an `ECS` parameter
+set: the identification at `$07C`, ECSENA and BPLCON3's border bits,
+KILLEHB and SHRES. With the parameter clear none of it is there, and
+the OCS suites check that -- an 8362 that answered the ECS
+identification would have software switch on features it does not have.
+
 ## Open questions
 
 1. **Mouse direction.** Which way is "right" is set by how the port is
