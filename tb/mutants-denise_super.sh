@@ -28,18 +28,18 @@ s = s.replace("    denise8362 #(.ECS(1)) u_denise (", "    denise8362 #(.ECS(0))
 # ---- the identification -------------------------------------------------
 
 mutate "the identification answers the wrong value" denise8362/denise8362.sv '
-s = s.replace("                        ? 16\x27hFFFC : 16\x27h0000;",
-              "                        ? 16\x27h00F8 : 16\x27h0000;")
+s = s.replace("        (ECS != 0 && addr == A_DENISEID[8:1]) ? 16\x27hFFFC : 16\x27h0000;",
+              "        (ECS != 0 && addr == A_DENISEID[8:1]) ? 16\x27h00F8 : 16\x27h0000;")
 '
 
 mutate "the identification answers at every address" denise8362/denise8362.sv '
-s = s.replace("    wire [15:0] dout_id = (ECS != 0 && addr == A_DENISEID[8:1])",
-              "    wire [15:0] dout_id = (ECS != 0)")
+s = s.replace("        (ECS != 0 && addr == A_DENISEID[8:1]) ? 16\x27hFFFC : 16\x27h0000;",
+              "        (ECS != 0) ? 16\x27hFFFC : 16\x27h0000;")
 '
 
 mutate "the identification is gated by ECSENA" denise8362/denise8362.sv '
-s = s.replace("    wire [15:0] dout_id = (ECS != 0 && addr == A_DENISEID[8:1])",
-              "    wire [15:0] dout_id = (ecsena && addr == A_DENISEID[8:1])")
+s = s.replace("        (ECS != 0 && addr == A_DENISEID[8:1]) ? 16\x27hFFFC : 16\x27h0000;",
+              "        (ecsena && addr == A_DENISEID[8:1]) ? 16\x27hFFFC : 16\x27h0000;")
 '
 
 # ---- ECSENA and the border bits -----------------------------------------
@@ -82,8 +82,8 @@ s = s.replace("    assign blank = brdrblnk & ~window;", "    assign blank = brdr
 '
 
 mutate "the playfield is visible in the border" denise8362/denise_priority.sv '
-s = s.replace("    wire [5:0] planes_b = pf_ena ? planes : 6\x27d0;",
-              "    wire [5:0] planes_b = planes;")
+s = s.replace("    wire [PLANES-1:0] planes_b = pf_ena ? planes : {PLANES{1\x27b0}};",
+              "    wire [PLANES-1:0] planes_b = planes;")
 '
 
 mutate "sprites are always visible in the border" denise8362/denise8362.sv '
@@ -112,8 +112,8 @@ s = s.replace("    assign killehb = bplcon2[9];", "    assign killehb = bplcon2[
 '
 
 mutate "KILLEHB kills HAM as well" denise8362/denise8362.sv '
-s = s.replace("    wire ham_mode   = six_planes & homod;",
-              "    wire ham_mode   = six_planes & homod & ~killehb;")
+s = s.replace("    wire ham_mode     = (six_planes | eight_planes) & homod;",
+              "    wire ham_mode     = (six_planes | eight_planes) & homod & ~killehb;")
 '
 
 mutate "SHRES is not reported" denise8362/denise8362.sv '

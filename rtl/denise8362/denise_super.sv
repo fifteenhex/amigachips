@@ -73,7 +73,12 @@ module denise_super (
     // instead of two; blank asks the pad layer for black rather than a
     // colour. Both read zero on an OCS part.
     output var logic        shres,
-    output var logic        blank
+    output var logic        blank,
+
+    // AGA. The 24-bit colour is what Lisa's pins carry; `rgb` above is
+    // the top nibble of each component, which is what an OCS or ECS
+    // part has and what every earlier testbench checks.
+    output var logic [23:0] rgb24
 );
 
     denise8362 #(.ECS(1)) u_denise (
@@ -93,7 +98,8 @@ module denise_super (
         .bplcon0_out(bplcon0_out),
         .hires(hires),
         .shres(shres),
-        .blank(blank)
+        .blank(blank),
+        .rgb24(rgb24)
     );
 
 endmodule

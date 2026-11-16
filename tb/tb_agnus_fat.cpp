@@ -74,8 +74,13 @@ static void clk1(bool cck) {
     top->clk = 1; top->eval();
     // The row is on the pins while /RAS is still high; the column once
     // it has fallen.
-    if (top->ras_n) last_row = top->dram_addr;
-    else            last_col = top->dram_addr;
+    // The row and column of the FIRST cycle of a run, captured at the
+    // strobes that latch them. "Whatever was on the pins last" is not
+    // the same thing: between cycles the pins hold a stale value, and
+    // with a colour clock eight master clocks long most clocks are
+    // between cycles.
+    if (prev_ras && !top->ras_n && last_row < 0) last_row = top->dram_addr;
+    if (prev_cas && !top->cas_n && last_col < 0) last_col = top->dram_addr;
     // The FIRST cycle, captured on the strobe edges: /RAS falling
     // latches the row, so the row is whatever was on the pins at that
     // moment; /CAS falling latches the column likewise.
@@ -134,7 +139,7 @@ static void reset_chip() {
     top->cck = 0; top->ntsc = 0; top->lace = 0;
     top->dsk_req = 0; top->aud_req = 0; top->aud_reload = 0;
     top->spr_req = 0; top->cpu_req = 0; top->mem_din = 0;
-    last_row = last_col = dram_cycles = 0; vertb_count = 0;
+    last_row = last_col = -1; dram_cycles = 0; vertb_count = 0;
     precharges = 0; line_starts = 0;
     dstate_prev_ras = 1;
     row_at_ras = col_at_cas = row_before_ras = -1;

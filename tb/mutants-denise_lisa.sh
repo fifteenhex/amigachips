@@ -1,0 +1,206 @@
+#!/usr/bin/env bash
+# mutants-denise_lisa.sh - what AGA adds to Denise.
+#
+# The ones that matter are the compatibility rules. A core that wrote
+# only the high nibble of each component on an OCS-style write passes
+# every check that looks at the 12-bit output and makes every white
+# slightly grey; a core that ignored BANK has the second bank's writes
+# land on the first's and looks right until a program uses more than 32
+# colours.
+#
+# See tb/mutate-lib.sh for why this exists.
+# SPDX-License-Identifier: GPL-2.0-only
+set -uo pipefail
+cd "$(dirname "${BASH_SOURCE[0]}")/.."
+. tb/mutate-lib.sh
+MUT_TOP=denise_lisa
+MUT_TB=tb/tb_denise_lisa.cpp
+MUT_SRC="denise8362/denise_lisa.sv denise8362/denise8362.sv \
+         denise8362/denise_bitplanes.sv denise8362/denise_sprites.sv \
+         denise8362/denise_priority.sv denise8362/denise_collision.sv \
+         denise8362/denise_colortable.sv denise8362/denise_mouse.sv"
+MUT_INC="common denise8362"
+trap mut_cleanup EXIT
+mut_init
+
+# ---- the part ------------------------------------------------------------
+
+mutate "Lisa is built as an ECS part" denise8362/denise_lisa.sv '
+s = s.replace("    denise8362 #(.ECS(1), .AGA(1)) u_denise (",
+              "    denise8362 #(.ECS(1), .AGA(0)) u_denise (")
+'
+
+mutate "Lisa answers Super Denise\x27s identification" denise8362/denise8362.sv '
+s = s.replace("        (AGA != 0 && addr == A_DENISEID[8:1]) ? 16\x27h00F8 :", "")
+'
+
+# ---- 24-bit colour -------------------------------------------------------
+
+mutate "an OCS-style write sets only the high nibbles" denise8362/denise_colortable.sv '
+s = s.replace("""    wire [23:0] wide = {din[11:8], din[11:8],
+                        din[7:4],  din[7:4],
+                        din[3:0],  din[3:0]};""",
+"""    wire [23:0] wide = {din[11:8], 4\x27h0,
+                        din[7:4],  4\x27h0,
+                        din[3:0],  4\x27h0};""")
+'
+
+mutate "LOCT writes the high nibbles instead of the low" denise8362/denise_colortable.sv '
+s = s.replace("""                ctable[wr_adr][19:16] <= din[11:8];
+                ctable[wr_adr][11:8]  <= din[7:4];
+                ctable[wr_adr][3:0]   <= din[3:0];""",
+"""                ctable[wr_adr][23:20] <= din[11:8];
+                ctable[wr_adr][15:12] <= din[7:4];
+                ctable[wr_adr][7:4]   <= din[3:0];""")
+'
+
+mutate "LOCT is ignored, so every write is a full one" denise8362/denise_colortable.sv '
+s = s.replace("            if ((AGA != 0) && loct) begin", "            if (1\x27b0) begin")
+'
+
+mutate "LOCT is the wrong bit of BPLCON3" denise8362/denise8362.sv '
+s = s.replace("    wire       loct  = (AGA != 0) ? bplcon3[9]     : 1\x27b0;",
+              "    wire       loct  = (AGA != 0) ? bplcon3[8]     : 1\x27b0;")
+'
+
+mutate "the 12-bit output takes the low nibbles" denise8362/denise_colortable.sv '
+s = s.replace("    assign rgb   = {next[23:20], next[15:12], next[7:4]};",
+              "    assign rgb   = {next[19:16], next[11:8], next[3:0]};")
+'
+
+mutate "the components are interleaved wrongly" denise8362/denise_colortable.sv '
+s = s.replace("    assign rgb24 = next;",
+              "    assign rgb24 = {next[7:0], next[15:8], next[23:16]};")
+'
+
+# ---- the banks -----------------------------------------------------------
+
+mutate "BANK is ignored" denise8362/denise_colortable.sv '
+s = s.replace("    wire [AW-1:0] wr_adr = (AGA != 0) ? AW\x27({bank, regno}) : AW\x27(regno);",
+              "    wire [AW-1:0] wr_adr = AW\x27(regno);")
+'
+
+mutate "BANK is the wrong field of BPLCON3" denise8362/denise8362.sv '
+s = s.replace("    wire [2:0] bank  = (AGA != 0) ? bplcon3[15:13] : 3\x27d0;",
+              "    wire [2:0] bank  = (AGA != 0) ? bplcon3[12:10] : 3\x27d0;")
+'
+
+mutate "the index only reaches the first 32 registers" denise8362/denise_colortable.sv '
+s = s.replace("                         ? (ham8 ? AW\x27({2\x27b00, index[7:2]}) : AW\x27(index))",
+              "                         ? (ham8 ? AW\x27({2\x27b00, index[7:2]}) : AW\x27({3\x27b000, index[4:0]}))")
+'
+
+mutate "a read ignores the bank" denise8362/denise_colortable.sv '
+s = s.replace("    wire [23:0] rd_entry = ctable[wr_adr];",
+              "    wire [23:0] rd_entry = ctable[AW\x27(regno)];")
+'
+
+mutate "the registers cannot be read back" denise8362/denise_colortable.sv '
+s = s.replace("        if ((AGA != 0) && ~we && sel)", "        if (1\x27b0)")
+'
+
+# ---- eight bitplanes -----------------------------------------------------
+
+mutate "Denise ignores the fourth BPU bit" denise8362/denise_bitplanes.sv '
+s = s.replace("    assign bpu   = {(PLANES >= 8) ? bplcon0[4] : 1\x27b0, bplcon0[14:12]};",
+              "    assign bpu   = {1\x27b0, bplcon0[14:12]};")
+'
+
+mutate "only six planes are shifted" denise8362/denise8362.sv '
+s = s.replace("    localparam int PLANES = (AGA != 0) ? 8 : 6;",
+              "    localparam int PLANES = 6;")
+'
+
+mutate "the two extra planes go to the wrong playfield" denise8362/denise_bitplanes.sv '
+s = s.replace("""    assign pf1 = {(PLANES >= 8) ? pb[6] : 1\x27b0, pb[4], pb[2], pb[0]};
+    assign pf2 = {(PLANES >= 8) ? pb[7] : 1\x27b0, pb[5], pb[3], pb[1]};""",
+"""    assign pf1 = {(PLANES >= 8) ? pb[7] : 1\x27b0, pb[4], pb[2], pb[0]};
+    assign pf2 = {(PLANES >= 8) ? pb[6] : 1\x27b0, pb[5], pb[3], pb[1]};""")
+'
+
+# ---- HAM8 ----------------------------------------------------------------
+
+mutate "HAM8 is decoded as HAM6" denise8362/denise8362.sv '
+s = s.replace("    wire ham8_mode    = eight_planes & homod;",
+              "    wire ham8_mode    = 1\x27b0;")
+'
+
+mutate "HAM8\x27s code and value swap places" denise8362/denise_colortable.sv '
+s = s.replace("            unique case (index[1:0])", "            unique case (index[7:6])")
+'
+
+mutate "HAM8 code 00 uses the whole index" denise8362/denise_colortable.sv '
+s = s.replace("                         ? (ham8 ? AW\x27({2\x27b00, index[7:2]}) : AW\x27(index))",
+              "                         ? AW\x27(index)")
+'
+
+mutate "HAM8 replaces the wrong component" denise8362/denise_colortable.sv '
+s = s.replace("                2\x27b01: next = {hold[23:8],  index[7:2], hold[1:0]};   // blue",
+              "                2\x27b01: next = {index[7:2],  hold[17:0]};              // blue")
+'
+
+mutate "HAM8 holds nothing" denise8362/denise_colortable.sv '
+s = s.replace("                2\x27b01: next = {hold[23:8],  index[7:2], hold[1:0]};   // blue",
+              "                2\x27b01: next = {16\x27h0000, index[7:2], 2\x27b00};         // blue")
+'
+
+mutate "eight planes do not mean HAM" denise8362/denise8362.sv '
+s = s.replace("    wire eight_planes = (bpu == 4\x27d8) & (AGA != 0);",
+              "    wire eight_planes = 1\x27b0;")
+'
+
+# ---- BPLAM ---------------------------------------------------------------
+
+mutate "BPLAM does nothing" denise8362/denise_priority.sv '
+s = s.replace("    wire [7:0] pf_final = pf_index ^ ((PLANES >= 8) ? bplam : 8\x27h00);",
+              "    wire [7:0] pf_final = pf_index;")
+'
+
+mutate "BPLAM is added rather than XORed" denise8362/denise_priority.sv '
+s = s.replace("    wire [7:0] pf_final = pf_index ^ ((PLANES >= 8) ? bplam : 8\x27h00);",
+              "    wire [7:0] pf_final = pf_index + ((PLANES >= 8) ? bplam : 8\x27h00);")
+'
+
+mutate "BPLAM moves the sprites too" denise8362/denise_priority.sv '
+s = s.replace("""        if (sprite_in_front)
+            index = spr_index;
+        else if (pf_on)
+            index = pf_final;
+        else if (any_sprite & spr_ena)
+            index = spr_index;""",
+"""        if (sprite_in_front)
+            index = spr_index ^ ((PLANES >= 8) ? bplam : 8\x27h00);
+        else if (pf_on)
+            index = pf_final;
+        else if (any_sprite & spr_ena)
+            index = spr_index;""")
+'
+
+mutate "BPLAM is the wrong half of BPLCON4" denise8362/denise8362.sv '
+s = s.replace("    wire [7:0] bplam = (AGA != 0) ? bplcon4[15:8]  : 8\x27h00;",
+              "    wire [7:0] bplam = (AGA != 0) ? bplcon4[7:0]   : 8\x27h00;")
+'
+
+mutate "BPLCON4 is not writable" denise8362/denise8362.sv '
+s = s.replace("        else if (we && addr == A_BPLCON4[8:1] && AGA != 0)", "        else if (1\x27b0)")
+'
+
+# ---- PF2OF ---------------------------------------------------------------
+
+mutate "PF2OF is ignored, so playfield 2 is always at 8" denise8362/denise_priority.sv '
+s = s.replace("            unique case (pf2of)", "            unique case (3\x27d3)")
+'
+
+mutate "PF2OF\x27s table is shifted by one" denise8362/denise_priority.sv '
+s = s.replace("""                3\x27d0: pf2_base = 8\x27d0;
+                3\x27d1: pf2_base = 8\x27d2;""",
+"""                3\x27d0: pf2_base = 8\x27d2;
+                3\x27d1: pf2_base = 8\x27d0;""")
+'
+
+mutate "PF2OF is the wrong field of BPLCON3" denise8362/denise8362.sv '
+s = s.replace("    wire [2:0] pf2of = (AGA != 0) ? bplcon3[12:10] : 3\x27d0;",
+              "    wire [2:0] pf2of = (AGA != 0) ? bplcon3[15:13] : 3\x27d0;")
+'
+
+mut_summary

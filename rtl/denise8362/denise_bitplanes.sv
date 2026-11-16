@@ -33,7 +33,11 @@
 
 `default_nettype none
 
-module denise_bitplanes (
+module denise_bitplanes #(
+    // 6 up to ECS, 8 on AGA (Lisa). The dual-playfield halves grow with
+    // it: four planes each instead of three.
+    parameter int PLANES = 6
+) (
     input  var logic        clk,
     input  var logic        rst,
 
@@ -43,9 +47,9 @@ module denise_bitplanes (
 
     input  var logic        pix_en,      // one pulse per pixel
 
-    output var logic [5:0]  planes,      // one bit per plane, this pixel
-    output var logic [2:0]  pf1,         // playfield 1 index (odd planes)
-    output var logic [2:0]  pf2,         // playfield 2 index (even planes)
+    output var logic [PLANES-1:0] planes, // one bit per plane, this pixel
+    output var logic [3:0]  pf1,         // playfield 1 index (odd planes)
+    output var logic [3:0]  pf2,         // playfield 2 index (even planes)
     output var logic [3:0]  bpu,         // BPLCON0 bits 14..12, extended
     output var logic        hires,
     output var logic        homod,
@@ -84,7 +88,11 @@ module denise_bitplanes (
     assign bplcon0_out = bplcon0;
 
     assign hires = bplcon0[15];
-    assign bpu   = {1'b0, bplcon0[14:12]};
+    // BPU is bits 14..12, plus BIT 4 as its top bit on AGA -- which is
+    // nowhere near the other three, because by the time eight planes
+    // were added bits 11..8 were taken. Alice has the same oddity for
+    // the same reason; see rtl/agnus8367/agnus8367.sv.
+    assign bpu   = {(PLANES >= 8) ? bplcon0[4] : 1'b0, bplcon0[14:12]};
     assign homod = bplcon0[11];
     assign dblpf = bplcon0[10];
 
@@ -96,14 +104,14 @@ module denise_bitplanes (
     // Each plane has a latch, written by Agnus, and a shifter. A write to
     // BPL1DAT transfers every latch into every shifter at once, so the
     // planes stay aligned however Agnus ordered the writes.
-    logic [15:0] latch   [6];
-    logic [15:0] shifter [6];
+    logic [15:0] latch   [PLANES];
+    logic [15:0] shifter [PLANES];
 
     wire wr_bpldat = we & (addr[8:4] == A_BPL1DAT[8:4]);
     wire [2:0] bpldat_n = addr[3:1] - A_BPL1DAT[3:1];   // 0..5
     wire load = we & (addr == A_BPL1DAT[8:1]);
 
-    for (genvar p = 0; p < 6; p++) begin : g_plane
+    for (genvar p = 0; p < PLANES; p++) begin : g_plane
         always_ff @(posedge clk) begin
             if (rst)
                 latch[p] <= 16'd0;
@@ -133,10 +141,10 @@ module denise_bitplanes (
     // lower bit is a bit that has not arrived yet rather than one that
     // has been held back, and with a single set bit in the word the tap
     // never sees it at all.
-    logic [15:0] scroller [6];
-    logic [5:0]  plane_bit;
+    logic [15:0] scroller [PLANES];
+    logic [PLANES-1:0] plane_bit;
 
-    for (genvar p = 0; p < 6; p++) begin : g_scroll
+    for (genvar p = 0; p < PLANES; p++) begin : g_scroll
         always_ff @(posedge clk) begin
             if (rst)
                 scroller[p] <= 16'd0;
@@ -155,8 +163,18 @@ module denise_bitplanes (
 
     // Playfield 1 is planes 1, 3, 5 (indices 0, 2, 4); playfield 2 is
     // planes 2, 4, 6 (indices 1, 3, 5).
-    assign pf1 = {plane_bit[4], plane_bit[2], plane_bit[0]};
-    assign pf2 = {plane_bit[5], plane_bit[3], plane_bit[1]};
+    // The odd-numbered planes are one playfield and the even-numbered
+    // ones the other. With eight planes that is four bits each; with
+    // six, three and a zero on top -- so the port is the same width
+    // either way and the priority resolver does not have to care.
+    // Written by indexing a padded copy rather than by selecting bits
+    // 6 and 7 behind a condition: a bit select out of range is an error
+    // even in a branch that cannot be taken, and the padded form says
+    // the same thing without one.
+    wire [7:0] pb = 8'(plane_bit);
+
+    assign pf1 = {(PLANES >= 8) ? pb[6] : 1'b0, pb[4], pb[2], pb[0]};
+    assign pf2 = {(PLANES >= 8) ? pb[7] : 1'b0, pb[5], pb[3], pb[1]};
 
 endmodule
 

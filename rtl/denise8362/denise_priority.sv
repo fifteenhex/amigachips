@@ -32,7 +32,11 @@
 
 `default_nettype none
 
-module denise_priority (
+module denise_priority #(
+    // 6 up to ECS, 8 on AGA. With eight planes the colour index is
+    // eight bits wide and reaches all 256 of Lisa's registers.
+    parameter int PLANES = 6
+) (
     input  var logic        clk,
     input  var logic        rst,
 
@@ -40,10 +44,17 @@ module denise_priority (
     input  var logic [8:1]  addr,
     input  var logic [15:0] din,
 
-    input  var logic [5:0]  planes,
-    input  var logic [2:0]  pf1,
-    input  var logic [2:0]  pf2,
+    input  var logic [PLANES-1:0] planes,
+    input  var logic [3:0]  pf1,
+    input  var logic [3:0]  pf2,
     input  var logic        dblpf,
+
+    // AGA only, from BPLCON3 and BPLCON4. PF2OF is where playfield 2's
+    // colours start in dual-playfield mode, and BPLAM is XORed into
+    // the index on its way out -- which is how AGA can move a whole
+    // screen's colours without rewriting the palette.
+    input  var logic [2:0]  pf2of,
+    input  var logic [7:0]  bplam,
     input  var logic [15:0] sprdat,     // 2 bits per sprite
     input  var logic [3:0]  attach,     // per pair
 
@@ -55,7 +66,7 @@ module denise_priority (
     input  var logic        pf_ena,
     input  var logic        spr_ena,
 
-    output var logic [5:0]  index,      // the colour index for this pixel
+    output var logic [7:0]  index,      // the colour index for this pixel
     output var logic        killehb     // BPLCON2 bit 9, ECS: no EHB
 );
 
@@ -83,9 +94,9 @@ module denise_priority (
     // hold. The shifters keep running -- they have to, the data is
     // already in flight -- so this is a gate on the way out and not a
     // reset.
-    wire [5:0] planes_b = pf_ena ? planes : 6'd0;
-    wire [2:0] pf1_b    = pf_ena ? pf1    : 3'd0;
-    wire [2:0] pf2_b    = pf_ena ? pf2    : 3'd0;
+    wire [PLANES-1:0] planes_b = pf_ena ? planes : {PLANES{1'b0}};
+    wire [3:0]        pf1_b    = pf_ena ? pf1    : 4'd0;
+    wire [3:0]        pf2_b    = pf_ena ? pf2    : 4'd0;
 
     // ---- the sprites ---------------------------------------------------
     //
@@ -119,13 +130,40 @@ module denise_priority (
 
     // An attached pair is one 16-colour sprite in colours 16..31; an
     // unattached one gets its own four: 16 + 4g + v.
-    wire [5:0] spr_index = attach[front_pair]
-                         ? (6'd16 + {2'b00, spr_v})
-                         : (6'd16 + {2'b00, front_pair, 2'b00}
-                                  + {4'b0000, spr_v[1:0]});
+    wire [7:0] spr_index = attach[front_pair]
+                         ? (8'd16 + {4'b0000, spr_v})
+                         : (8'd16 + {4'b0000, front_pair, 2'b00}
+                                  + {6'b000000, spr_v[1:0]});
+
+    // ---- where playfield 2's colours start --------------------------------
+    //
+    // On OCS the second playfield of a dual-playfield screen uses
+    // colours 9..15 -- the index with bit 3 set -- and that is all
+    // there is. AGA's PF2OF chooses the offset instead, which is what
+    // lets a dual-playfield screen have more than eight colours a side.
+    // The values are from minimig's table.
+    logic [7:0] pf2_base;
+
+    always_comb begin
+        if (PLANES >= 8) begin
+            unique case (pf2of)
+                3'd0: pf2_base = 8'd0;
+                3'd1: pf2_base = 8'd2;
+                3'd2: pf2_base = 8'd4;
+                3'd3: pf2_base = 8'd8;
+                3'd4: pf2_base = 8'd16;
+                3'd5: pf2_base = 8'd32;
+                3'd6: pf2_base = 8'd64;
+                3'd7: pf2_base = 8'd128;
+            endcase
+        end else begin
+            // OCS and ECS: colours 9..15, which is an offset of 8.
+            pf2_base = 8'd8;
+        end
+    end
 
     // ---- the playfields -------------------------------------------------
-    logic [5:0] pf_index;
+    logic [7:0] pf_index;
     logic       pf_on;
     logic [2:0] pf_pri;
 
@@ -134,34 +172,34 @@ module denise_priority (
             // Two independent playfields; PF2PRI says which is in front
             // of the other.
             if (pf2pri) begin
-                if (pf2_b != 3'd0) begin
-                    pf_index = {2'b00, 1'b1, pf2_b}; // colours 9..15
+                if (pf2_b != 4'd0) begin
+                    pf_index = pf2_base + {4'd0, pf2_b};
                     pf_on    = 1'b1;
                     pf_pri   = pf2p;
-                end else if (pf1_b != 3'd0) begin
-                    pf_index = {3'b000, pf1_b};      // colours 1..7
+                end else if (pf1_b != 4'd0) begin
+                    pf_index = {4'd0, pf1_b};
                     pf_on    = 1'b1;
                     pf_pri   = pf1p;
                 end else begin
-                    pf_index = 6'd0; pf_on = 1'b0; pf_pri = pf1p;
+                    pf_index = 8'd0; pf_on = 1'b0; pf_pri = pf1p;
                 end
             end else begin
-                if (pf1_b != 3'd0) begin
-                    pf_index = {3'b000, pf1_b};
+                if (pf1_b != 4'd0) begin
+                    pf_index = {4'd0, pf1_b};
                     pf_on    = 1'b1;
                     pf_pri   = pf1p;
-                end else if (pf2_b != 3'd0) begin
-                    pf_index = {2'b00, 1'b1, pf2_b};
+                end else if (pf2_b != 4'd0) begin
+                    pf_index = pf2_base + {4'd0, pf2_b};
                     pf_on    = 1'b1;
                     pf_pri   = pf2p;
                 end else begin
-                    pf_index = 6'd0; pf_on = 1'b0; pf_pri = pf1p;
+                    pf_index = 8'd0; pf_on = 1'b0; pf_pri = pf1p;
                 end
             end
         end else begin
             // One playfield: the planes are the index.
-            pf_index = planes_b;
-            pf_on    = (planes_b != 6'd0);
+            pf_index = 8'(planes_b);
+            pf_on    = (planes_b != {PLANES{1'b0}});
             pf_pri   = pf1p;
         end
     end
@@ -173,15 +211,21 @@ module denise_priority (
     wire sprite_in_front = any_sprite & spr_ena
                          & ({1'b0, front_pair} < pf_pri);
 
+    // BPLAM (BPLCON4 bits 15..8) is XORed into the BITPLANE index and
+    // not the sprites': it is there to move a playfield's colours
+    // without rewriting the palette, and a sprite's colours are not
+    // part of that. It is zero on anything before AGA.
+    wire [7:0] pf_final = pf_index ^ ((PLANES >= 8) ? bplam : 8'h00);
+
     always_comb begin
         if (sprite_in_front)
             index = spr_index;
         else if (pf_on)
-            index = pf_index;
+            index = pf_final;
         else if (any_sprite & spr_ena)
             index = spr_index;
         else
-            index = 6'd0;          // background
+            index = 8'd0;          // background
     end
 
 endmodule

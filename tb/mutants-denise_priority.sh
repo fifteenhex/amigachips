@@ -39,8 +39,8 @@ s = s.replace("    wire       pf2pri = bplcon2[6];", "    wire       pf2pri = ~b
 '
 
 mutate "sprite colour base is 16 + 2g, not 16 + 4g" denise8362/denise_priority.sv '
-s = s.replace("                         : (6\x27d16 + {2\x27b00, front_pair, 2\x27b00}",
-              "                         : (6\x27d16 + {3\x27b000, front_pair, 1\x27b0}")
+s = s.replace("                         : (8\x27d16 + {4\x27b0000, front_pair, 2\x27b00}",
+              "                         : (8\x27d16 + {5\x27b00000, front_pair, 1\x27b0}")
 '
 
 mutate "an attached pair uses only its even sprite" denise8362/denise_priority.sv '
@@ -49,18 +49,15 @@ s = s.replace("        assign pair_val[g] = attach[g] ? {odd_v, even_v}",
 '
 
 mutate "playfield 2 colours start at 1, not 9" denise8362/denise_priority.sv '
-s = s.replace("                    pf_index = {2\x27b00, 1\x27b1, pf2};   // colours 9..15",
-              "                    pf_index = {3\x27b000, pf2};")
+s = s.replace("""            // OCS and ECS: colours 9..15, which is an offset of 8.
+            pf2_base = 8\x27d8;""",
+"""            pf2_base = 8\x27d0;""")
 '
 
 mutate "a transparent playfield still hides sprites" denise8362/denise_priority.sv '
 s = s.replace("""        else if (pf_on)
-            index = pf_index;
-        else if (any_sprite)
-            index = spr_index;""",
+            index = pf_final;""",
 """        else if (1\x27b1)
-            index = pf_index;
-        else if (any_sprite)
-            index = spr_index;""")
+            index = pf_final;""")
 '
 mut_summary

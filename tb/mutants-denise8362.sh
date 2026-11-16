@@ -28,32 +28,35 @@ s = s.replace("    wire ehb_mode   = six_planes & ~homod & ~dblpf",
 # because it protects the next person who widens the index.
 
 mutate "HAM does not require six planes" denise8362/denise8362.sv '
-s = s.replace("    wire ham_mode   = six_planes & homod;", "    wire ham_mode   = homod;")
+s = s.replace("    wire ham_mode     = (six_planes | eight_planes) & homod;",
+              "    wire ham_mode     = homod;")
 '
 
 mutate "five planes counts as six" denise8362/denise8362.sv '
-s = s.replace("    wire six_planes = (bpu == 4\x27d6);", "    wire six_planes = (bpu >= 4\x27d5);")
+s = s.replace("    wire six_planes   = (bpu == 4\x27d6);",
+              "    wire six_planes   = (bpu >= 4\x27d5);")
 '
 
 mutate "sprites never reach the collision detector" denise8362/denise8362.sv '
-s = s.replace("        .pix_en(pix_en), .planes(planes), .spr_active(spr_active),",
-              "        .pix_en(pix_en), .planes(planes), .spr_active(8\x27b0),")
+s = s.replace("        .pix_en(pix_en), .planes(planes[5:0]), .spr_active(spr_active),",
+              "        .pix_en(pix_en), .planes(planes[5:0]), .spr_active(8\x27b0),")
 '
 
 mutate "the colour table gets the raw planes, not the priority index" denise8362/denise8362.sv '
-s = s.replace("        .pix_en(pix_en), .index(index),", "        .pix_en(pix_en), .index(planes),")
+s = s.replace("        .pix_en(pix_en), .index(index),",
+              "        .pix_en(pix_en), .index({2\x27b00, planes}),")
 '
 
 mutate "the mouse is left out of the read bus" denise8362/denise8362.sv '
-s = s.replace("    assign dout = dout_collision | dout_mouse | dout_id;",
-              "    assign dout = dout_collision | dout_id;")
+s = s.replace("    assign dout = dout_collision | dout_mouse | dout_id | dout_colour;",
+              "    assign dout = dout_collision | dout_id | dout_colour;")
 '
 
 # The ECS additions must not be there on an OCS part. Each of these is
 # a chip that answers to something the 8362 ignores.
 mutate "an OCS Denise answers the ECS identification" denise8362/denise8362.sv '
-s = s.replace("    wire [15:0] dout_id = (ECS != 0 && addr == A_DENISEID[8:1])",
-              "    wire [15:0] dout_id = (addr == A_DENISEID[8:1])")
+s = s.replace("        (ECS != 0 && addr == A_DENISEID[8:1]) ? 16\x27hFFFC : 16\x27h0000;",
+              "        (addr == A_DENISEID[8:1]) ? 16\x27hFFFC : 16\x27h0000;")
 '
 
 mutate "KILLEHB works on an OCS part" denise8362/denise8362.sv '
@@ -66,7 +69,7 @@ s = s.replace("        .pf_ena(window), .spr_ena(window | brdsprt),",
 '
 
 mutate "line_start never reaches the colour table" denise8362/denise8362.sv '
-s = s.replace(".ham(ham_mode), .ehb(ehb_mode), .line_start(line_start),",
-              ".ham(ham_mode), .ehb(ehb_mode), .line_start(1\x27b0),")
+s = s.replace("        .ehb(ehb_mode), .line_start(line_start),",
+              "        .ehb(ehb_mode), .line_start(1\x27b0),")
 '
 mut_summary

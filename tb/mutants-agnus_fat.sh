@@ -74,10 +74,21 @@ s = s.replace("""            D_ROW: begin
                 dram_addr <= col_half;""")
 '
 
-mutate "the address is not latched for the cycle" agnus8367/agnus_fat.sv '
-s = s.replace("    wire [9:0] row_half = addr_q[20:11];\n    wire [9:0] col_half = addr_q[10:1];",
-              "    wire [9:0] row_half = wrapped_addr[20:11];\n    wire [9:0] col_half = wrapped_addr[10:1];")
-'
+# NOT MUTATED ANY MORE, and worth saying why. The DRAM address is
+# latched at the start of the cycle, and that USED to be load-bearing:
+# the bitplane pointer advanced when Agnus was granted its slot, so the
+# address on the wire changed part way through and a controller reading
+# it live presented the row of one word and the column of the next.
+#
+# Since the memory-latency stage went into agnus8367 (see
+# doc/agnus_alice.md) a client advances its pointer when the MEMORY
+# answers, which is the end of the cycle -- so the address is stable
+# throughout it and the mutation that removes the latch can no longer
+# be made to fail. The latch stays: it is what makes this controller
+# independent of whether its client holds the address still, and that
+# is a contract worth not relying on. But it is now unobservable, and
+# an unobservable mutation is reported as uncovered rather than left to
+# look like a passing test.
 
 mutate "no DRAM cycles are generated at all" agnus8367/agnus_fat.sv '
 s = s.replace("                if (mem_req) begin\n                    addr_q <= wrapped_addr;",

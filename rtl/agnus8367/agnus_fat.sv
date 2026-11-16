@@ -200,12 +200,21 @@ module agnus_fat #(
 
     dstate_t dstate;
 
-    // THE ADDRESS IS LATCHED for the whole cycle. It has to be: the
-    // bitplane pointer advances when Agnus is GRANTED its slot, not
-    // when the DRAM cycle finishes, so the address on the wire changes
-    // part way through -- and a controller reading it live presents the
-    // row of one word and the column of the next. The DRAM would then
-    // read a word nobody asked for, once per fetch.
+    // THE ADDRESS IS LATCHED for the whole cycle.
+    //
+    // It had to be: the bitplane pointer used to advance when Agnus was
+    // GRANTED its slot rather than when the DRAM cycle finished, so the
+    // address on the wire changed part way through, and a controller
+    // reading it live presented the row of one word and the column of
+    // the next -- reading a word nobody asked for, once per fetch.
+    //
+    // A client now advances its pointer when the MEMORY answers, which
+    // is the end of the cycle, so the address is stable throughout it
+    // and this latch is no longer load-bearing. It stays because it is
+    // what makes this controller independent of whether its client
+    // holds the address still, which is a contract worth not relying
+    // on; the mutation suite records that the mutation removing it can
+    // no longer be made to fail, and why.
     logic [20:1] addr_q;
 
     // Ten bits each covers 1M words -- the 2 MB an 8375 can address --

@@ -38,7 +38,12 @@ module denise8362 #(
     // 0 = OCS Denise (8362), 1 = ECS Super Denise (8373): the
     // identification, BPLCON3's border bits, KILLEHB and SHRES. See
     // denise_super.sv, which is that part.
-    parameter int ECS = 0
+    parameter int ECS = 0,
+
+    // 0 = six bitplanes and 32 colours of 12 bits; 1 = AGA (Lisa):
+    // eight bitplanes, 256 colours of 24 bits, HAM8, BPLCON4. See
+    // denise_lisa.sv.
+    parameter int AGA = 0
 ) (
     input  var logic        clk,
     input  var logic        rst,
@@ -72,21 +77,28 @@ module denise8362 #(
     // instead of two; blank asks the pad layer for black rather than a
     // colour. Both read zero on an OCS part.
     output var logic        shres,
-    output var logic        blank
+    output var logic        blank,
+
+    // AGA. The 24-bit colour is what Lisa's pins carry; `rgb` above is
+    // the top nibble of each component, which is what an OCS or ECS
+    // part has and what every earlier testbench checks.
+    output var logic [23:0] rgb24
 );
 
-    logic [5:0]  planes;
-    logic [2:0]  pf1, pf2;
+    localparam int PLANES = (AGA != 0) ? 8 : 6;
+
+    logic [PLANES-1:0] planes;
+    logic [3:0]  pf1, pf2;
     logic [3:0]  bpu;
     logic        homod, dblpf;
     logic [15:0] sprdat;
     logic [3:0]  attach;
     logic [7:0]  spr_active;
-    logic [5:0]  index;
-    logic [15:0] dout_collision, dout_mouse;
+    logic [7:0]  index;
+    logic [15:0] dout_collision, dout_mouse, dout_colour;
     logic        killehb;
 
-    denise_bitplanes u_bpl (
+    denise_bitplanes #(.PLANES(PLANES)) u_bpl (
         .clk(clk), .rst(rst),
         .addr(addr), .we(we), .din(din),
         .pix_en(pix_en),
@@ -102,19 +114,23 @@ module denise8362 #(
         .sprdat(sprdat), .attach(attach), .active(spr_active)
     );
 
-    denise_priority u_pri (
+    denise_priority #(.PLANES(PLANES)) u_pri (
         .clk(clk), .rst(rst),
         .addr(addr), .we(we), .din(din),
         .planes(planes), .pf1(pf1), .pf2(pf2), .dblpf(dblpf),
         .sprdat(sprdat), .attach(attach),
         .pf_ena(window), .spr_ena(window | brdsprt),
+        .pf2of(pf2of), .bplam(bplam),
         .index(index), .killehb(killehb)
     );
 
+    // Collision detection is over the first SIX planes on every part.
+    // AGA adds CLXCON2 for planes 7 and 8, which is not here -- see
+    // doc/denise_lisa.md.
     denise_collision u_clx (
         .clk(clk), .rst(rst),
         .addr(addr), .we(we), .din(din), .dout(dout_collision),
-        .pix_en(pix_en), .planes(planes), .spr_active(spr_active),
+        .pix_en(pix_en), .planes(planes[5:0]), .spr_active(spr_active),
         .dblpf(dblpf)
     );
 
@@ -123,8 +139,12 @@ module denise8362 #(
     // Both of these need six bitplanes. HAM additionally needs HOMOD;
     // EHB is what six planes mean when HAM and dual playfield are both
     // off, which is why it has no enable bit of its own.
-    wire six_planes = (bpu == 4'd6);
-    wire ham_mode   = six_planes & homod;
+    // HAM needs six planes, or eight on AGA -- and the two are decoded
+    // differently, which is what `ham8` says.
+    wire six_planes   = (bpu == 4'd6);
+    wire eight_planes = (bpu == 4'd8) & (AGA != 0);
+    wire ham_mode     = (six_planes | eight_planes) & homod;
+    wire ham8_mode    = eight_planes & homod;
 
     // KILLEHB (BPLCON2 bit 9, ECS) turns extra-half-brite off, which is
     // the only way to get a plain 6-plane screen without it: EHB has no
@@ -133,12 +153,14 @@ module denise8362 #(
     wire ehb_mode   = six_planes & ~homod & ~dblpf
                     & ~(killehb & (ECS != 0));
 
-    denise_colortable u_col (
+    denise_colortable #(.AGA(AGA)) u_col (
         .clk(clk), .rst(rst),
         .addr(addr), .we(we), .din(din),
         .pix_en(pix_en), .index(index),
-        .ham(ham_mode), .ehb(ehb_mode), .line_start(line_start),
-        .rgb(rgb)
+        .ham(ham_mode), .ham8(ham8_mode),
+        .ehb(ehb_mode), .line_start(line_start),
+        .bank(bank), .loct(loct),
+        .rgb(rgb), .rgb24(rgb24), .dout(dout_colour)
     );
 
     denise_mouse u_mouse (
@@ -171,6 +193,29 @@ module denise8362 #(
 
     assign shres = bplcon0_out[6] & (ECS != 0);
 
+    // ---- the AGA additions ---------------------------------------------------
+    //
+    // BPLCON3 carries the colour bank and the 12-bit/24-bit select as
+    // well as the border bits; BPLCON4 at $10C is new.
+    //
+    //   BPLCON3  15..13 BANK, 12..10 PF2OF, 9 LOCT
+    //   BPLCON4  15..8  BPLAM, 7..4 ESPRM, 3..0 OSPRM
+    localparam logic [8:0] A_BPLCON4 = 9'h10C;
+
+    logic [15:0] bplcon4;
+
+    always_ff @(posedge clk) begin
+        if (rst)
+            bplcon4 <= 16'h0011;         // the documented reset value
+        else if (we && addr == A_BPLCON4[8:1] && AGA != 0)
+            bplcon4 <= din;
+    end
+
+    wire [2:0] bank  = (AGA != 0) ? bplcon3[15:13] : 3'd0;
+    wire [2:0] pf2of = (AGA != 0) ? bplcon3[12:10] : 3'd0;
+    wire       loct  = (AGA != 0) ? bplcon3[9]     : 1'b0;
+    wire [7:0] bplam = (AGA != 0) ? bplcon4[15:8]  : 8'h00;
+
     // BRDRBLNK blanks the border instead of filling it with COLOR00 --
     // which is what a Workbench screen on an A600 looks like, and what
     // genlock needs. The colour table still produces colour 0; the
@@ -188,10 +233,14 @@ module denise8362 #(
     // bus happens to be holding, which on a real machine is $FFFF. This
     // core answers zero there and leaves the floating value to the pad
     // layer, which is the only place that can honestly produce one.
-    wire [15:0] dout_id = (ECS != 0 && addr == A_DENISEID[8:1])
-                        ? 16'hFFFC : 16'h0000;
+    // DENISEID: $00F8 on Lisa, $FFFC on Super Denise. Software tells
+    // the two apart by it, and an AGA program that read $FFFC would
+    // decide it was on an ECS machine and offer none of the AGA modes.
+    wire [15:0] dout_id =
+        (AGA != 0 && addr == A_DENISEID[8:1]) ? 16'h00F8 :
+        (ECS != 0 && addr == A_DENISEID[8:1]) ? 16'hFFFC : 16'h0000;
 
-    assign dout = dout_collision | dout_mouse | dout_id;
+    assign dout = dout_collision | dout_mouse | dout_id | dout_colour;
 
 endmodule
 

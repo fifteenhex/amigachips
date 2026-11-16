@@ -1,0 +1,375 @@
+// tb_denise_lisa.cpp - Lisa, the AGA display chip.
+//
+//     make check-denise_lisa
+//
+// Only what AGA adds is tested here. OCS Denise and Super Denise have
+// their own testbenches and still pass unaltered, which is the point of
+// the parameter. What is new:
+//
+//   * 256 COLOUR REGISTERS through 32 addresses, picked by BPLCON3's
+//     BANK field. Two banks are written with different values and both
+//     are read back, because a core that ignored BANK would have the
+//     second write land on the first's registers and every check that
+//     only used one bank would pass.
+//
+//   * 24-BIT COLOUR in two halves, and the compatibility rule that
+//     makes it work: with LOCT clear a write sets BOTH nibbles of each
+//     component, so a 4-bit $F becomes $FF and not $F0. White has to
+//     stay white.
+//
+//   * HAM8, whose instruction is the other way up from HAM6.
+//
+//   * BPLAM, XORed into the bitplane index -- and NOT into a sprite's.
+//
+//   * PF2OF, where playfield 2's colours start.
+//
+//   * THE IDENTIFICATION, $00F8 rather than Super Denise's $FFFC.
+//
+// SPDX-License-Identifier: GPL-2.0-only
+// Copyright (C) 2026 amigachips contributors
+
+#include "Vdenise_lisa.h"
+#include "verilated.h"
+#include <cstdio>
+#include <cstdint>
+
+static Vdenise_lisa *top;
+static int fails;
+
+enum { A_BPLCON0 = 0x100 >> 1, A_BPLCON1 = 0x102 >> 1,
+       A_BPLCON2 = 0x104 >> 1, A_BPLCON3 = 0x106 >> 1,
+       A_BPLCON4 = 0x10C >> 1, A_DENISEID = 0x07C >> 1 };
+
+static const uint16_t ECSENA = 1 << 0;
+static const uint16_t LOCT = 1 << 9;
+
+static void ck(const char *w, bool ok) {
+    if (ok) printf("  ok   %s\n", w);
+    else { printf("  FAIL %s\n", w); fails++; }
+}
+static void ck16(const char *w, uint16_t got, uint16_t want) {
+    if (got == want) printf("  ok   %s\n", w);
+    else { printf("  FAIL %s: got %04x want %04x\n", w, got, want); fails++; }
+}
+static void ck24(const char *w, uint32_t got, uint32_t want) {
+    if (got == want) printf("  ok   %s\n", w);
+    else { printf("  FAIL %s: got %06x want %06x\n", w, got, want); fails++; }
+}
+
+static void clk1() { top->clk = 0; top->eval(); top->clk = 1; top->eval(); }
+
+static void wr(int rga_addr, uint16_t v) {
+    top->addr = rga_addr; top->we = 1; top->din = v;
+    clk1();
+    top->we = 0; top->addr = 0; top->eval();
+}
+static void wrb(int byte_off, uint16_t v) { wr(byte_off >> 1, v); }
+static uint16_t rd(int a) {
+    top->addr = a; top->we = 0; top->eval();
+    uint16_t v = top->dout;
+    clk1();
+    top->addr = 0; top->eval();
+    return v;
+}
+static void wr_color(int n, uint16_t rgb) { wrb(0x180 + 2 * (n & 31), rgb); }
+static void wr_plane(int n, uint16_t v)   { wrb(0x110 + 2 * n, v); }
+
+// A pixel: returns the 24-bit colour.
+static uint32_t pixel24() {
+    top->pix_en = 1; top->eval();
+    uint32_t v = top->rgb24;
+    clk1();
+    top->pix_en = 0; top->eval();
+    return v;
+}
+static uint16_t pixel12() {
+    top->pix_en = 1; top->eval();
+    uint16_t v = top->rgb;
+    clk1();
+    top->pix_en = 0; top->eval();
+    return v;
+}
+
+static void line_start() {
+    top->line_start = 1; clk1(); top->line_start = 0; top->eval();
+}
+
+static void reset_chip() {
+    top->rst = 1; top->we = 0; top->addr = 0; top->din = 0;
+    top->pix_en = 0; top->hpos = 0x1FF; top->line_start = 0;
+    top->quad_a = 0; top->quad_b = 0; top->window = 1;
+    clk1(); clk1();
+    top->rst = 0; clk1();
+}
+
+// Select a colour bank, keeping ECSENA out of it: BANK is in BPLCON3,
+// which needs no ECSENA (it is not one of the border bits).
+static void set_bank(int bank, bool loct = false) {
+    wr(A_BPLCON3, (uint16_t)((bank << 13) | (loct ? LOCT : 0)));
+}
+
+// Eight bitplanes, playfield in front, with a given index showing.
+static void show_index(int index) {
+    wr(A_BPLCON2, 0x0004);               // PF1P = 4
+    // BPU = 8: bits 14..12 are the low three bits and bit 4 the fourth.
+    wr(A_BPLCON0, (uint16_t)(((8 & 7) << 12) | ((8 >> 3) << 4)));
+    for (int p = 7; p >= 1; p--)
+        wr_plane(p, (index & (1 << p)) ? 0xFFFF : 0x0000);
+    wr_plane(0, (index & 1) ? 0xFFFF : 0x0000);
+}
+
+int main(int argc, char **argv) {
+    Verilated::commandArgs(argc, argv);
+    top = new Vdenise_lisa;
+    reset_chip();
+
+    // ---- the identification ---------------------------------------------------
+    printf("the identification says AGA\n");
+    ck16("Lisa answers $00F8 at $07C", rd(A_DENISEID), 0x00F8);
+    ck("which is not Super Denise's $FFFC", rd(A_DENISEID) != 0xFFFC);
+
+    // ---- 24-bit colour, and the compatibility rule ----------------------------
+    printf("\n24-bit colour, written in two halves\n");
+    reset_chip();
+    set_bank(0);
+    wr_color(1, 0x0FFF);                 // white, OCS style
+    show_index(1);
+    ck24("an OCS-style write of $FFF gives $FFFFFF, not $F0F0F0",
+         pixel24(), 0xFFFFFF);
+    ck16("and the 12-bit output is still $FFF", pixel12(), 0x0FFF);
+
+    // Now the low nibbles, which only AGA software writes.
+    set_bank(0, true);                   // LOCT
+    wr_color(1, 0x0000);
+    ck24("writing the low half with LOCT clears the low nibbles",
+         pixel24(), 0xF0F0F0);
+    ck16("and the 12-bit output is unchanged by it", pixel12(), 0x0FFF);
+    set_bank(0, true);
+    wr_color(1, 0x0123);
+    ck24("and sets them to what was written", pixel24(), 0xF1F2F3);
+
+    // A full 24-bit colour, written the way AGA software does it: the
+    // high nibbles first, then the low.
+    set_bank(0);
+    wr_color(2, 0x0123);
+    set_bank(0, true);
+    wr_color(2, 0x0456);
+    show_index(2);
+    ck24("two writes make an arbitrary 24-bit colour",
+         pixel24(), 0x142536);
+
+    // ---- 256 registers through 32 addresses -----------------------------------
+    printf("\n256 registers, through BPLCON3's BANK field\n");
+    reset_chip();
+    // The same address in two banks, with different colours.
+    set_bank(0);
+    wr_color(5, 0x0F00);                 // bank 0, register 5: red
+    set_bank(3);
+    wr_color(5, 0x000F);                 // bank 3, register 5: blue
+    // Bank 3's register 5 is index 3*32 + 5 = 101.
+    show_index(5);
+    ck24("index 5 is bank 0's colour", pixel24(), 0xFF0000);
+    show_index(3 * 32 + 5);
+    ck24("index 101 is bank 3's", pixel24(), 0x0000FF);
+    ck("so the two writes did not land on each other",
+       pixel24() != 0xFF0000);
+
+    // And every bank is reachable: the top one, 7.
+    set_bank(7);
+    wr_color(31, 0x00F0);                // index 255: green
+    show_index(255);
+    ck24("index 255 is bank 7's last register", pixel24(), 0x00FF00);
+
+    // ---- reading the registers back -------------------------------------------
+    //
+    // AGA can, and a screen-grabber or a palette-saving tool needs it.
+    printf("\nthe registers read back\n");
+    reset_chip();
+    set_bank(2);
+    wr_color(7, 0x0ABC);
+    set_bank(2);
+    ck16("a colour register reads back", rd((0x180 + 2 * 7) >> 1), 0x0ABC);
+    set_bank(2, true);
+    ck16("and its low half with LOCT set",
+         rd((0x180 + 2 * 7) >> 1), 0x0ABC);
+    set_bank(2, true);
+    wr_color(7, 0x0123);
+    set_bank(2, true);
+    ck16("which changes on its own", rd((0x180 + 2 * 7) >> 1), 0x0123);
+    set_bank(2);
+    ck16("while the high half does not", rd((0x180 + 2 * 7) >> 1), 0x0ABC);
+    // The bank applies to reads too, or a palette dump reads one bank
+    // eight times.
+    set_bank(5);
+    ck16("a different bank reads a different register",
+         rd((0x180 + 2 * 7) >> 1), 0x0000);
+
+    // ---- eight bitplanes ------------------------------------------------------
+    printf("\neight bitplanes, and 256 colours in one screen\n");
+    reset_chip();
+    // A colour in each bank, then an index in each.
+    for (int b = 0; b < 8; b++) {
+        set_bank(b);
+        wr_color(1, (uint16_t)(0x0100 * (b + 1)));
+    }
+    bool all_right = true;
+    for (int b = 0; b < 8; b++) {
+        show_index(b * 32 + 1);
+        uint32_t want = (uint32_t)((b + 1) * 0x11) << 16;
+        uint32_t got = pixel24();
+        if (got != want) {
+            if (all_right)
+                printf("       bank %d: got %06x want %06x\n", b, got, want);
+            all_right = false;
+        }
+    }
+    ck("an 8-plane index reaches all eight banks", all_right);
+
+    // The fourth BPU bit is BPLCON0 bit 4. Without it, eight planes
+    // look like zero planes and nothing shows at all.
+    reset_chip();
+    set_bank(0);
+    wr_color(0, 0x0000);
+    wr_color(1, 0x0F00);
+    wr(A_BPLCON2, 0x0004);
+    wr(A_BPLCON0, 0x0010);               // BPU = 8, and nothing else
+    for (int p = 7; p >= 1; p--) wr_plane(p, 0x0000);
+    wr_plane(0, 0xFFFF);
+    ck24("BPLCON0 bit 4 is the fourth BPU bit", pixel24(), 0xFF0000);
+
+    // ---- HAM8 -----------------------------------------------------------------
+    //
+    // The instruction is the other way up from HAM6: the code is the
+    // index's bottom two bits and the value its top six.
+    printf("\nHAM8\n");
+    reset_chip();
+    set_bank(0);
+    for (int n = 0; n < 32; n++) wr_color(n, (uint16_t)(n * 0x111));
+    wr(A_BPLCON2, 0x0004);
+    // Eight planes and HOMOD.
+    wr(A_BPLCON0, (uint16_t)(((8 & 7) << 12) | ((8 >> 3) << 4) | 0x0800));
+    line_start();                        // clears the hold register
+    // Code 00 with value 1: the palette entry at index 1.
+    for (int p = 7; p >= 1; p--) wr_plane(p, (((1 << 2) & (1 << p)) ? 0xFFFF : 0));
+    wr_plane(0, 0x0000);
+    ck24("code 00 takes a colour from the first 64 registers",
+         pixel24(), 0x111111);
+    // Code 01 with value $3F: hold red and green, replace blue's top
+    // six bits. The hold register is the previous pixel, $111111.
+    for (int p = 7; p >= 1; p--) wr_plane(p, 0xFFFF);
+    wr_plane(0, 0xFFFF);                 // index $FF: value $3F, code 11
+    // ...that is code 11, green. Blue first, with index $FD.
+    for (int p = 7; p >= 1; p--) wr_plane(p, (((0xFD) & (1 << p)) ? 0xFFFF : 0));
+    wr_plane(0, (0xFD & 1) ? 0xFFFF : 0);
+    ck24("code 01 replaces blue's top six bits and holds the rest",
+         pixel24(), 0x1111FD);
+    // ...where $FD's top six bits are $3F, so blue becomes $FD: the
+    // six bits in the top and the previous pixel's bottom two.
+
+    // ---- BPLAM ----------------------------------------------------------------
+    //
+    // XORed into the bitplane index on its way out, which is how a
+    // whole screen's colours move without rewriting the palette.
+    printf("\nBPLAM moves a screen's colours\n");
+    reset_chip();
+    set_bank(0);
+    wr_color(1, 0x0F00);                 // index 1: red
+    set_bank(1);
+    wr_color(1, 0x000F);                 // index 33: blue
+    wr(A_BPLCON4, 0x0000);
+    show_index(1);
+    ck24("with BPLAM zero, index 1 is index 1", pixel24(), 0xFF0000);
+    wr(A_BPLCON4, 0x2000);               // BPLAM = $20
+    ck24("with BPLAM $20, index 1 becomes index 33", pixel24(), 0x0000FF);
+    wr(A_BPLCON4, 0x0000);
+    ck24("and back again", pixel24(), 0xFF0000);
+    // XOR, not addition. With index 1 and BPLAM $20 the two agree --
+    // which is why this check uses index 33, where XOR gives 1 and
+    // addition gives 65.
+    show_index(33);
+    wr(A_BPLCON4, 0x2000);
+    ck24("BPLAM is XORed, so index 33 becomes index 1", pixel24(), 0xFF0000);
+
+    // It must NOT move a sprite's colours: a sprite is not part of the
+    // playfield whose colours are being moved.
+    reset_chip();
+    set_bank(0);
+    wr_color(17, 0x0F0F);                // sprite pair 0's first colour
+    set_bank(1);
+    wr_color(17, 0x00F0);                // index 49, if BPLAM applied
+    wr(A_BPLCON2, 0x0004);               // PF1P = 4: sprites in front
+    wr(A_BPLCON0, (uint16_t)(((8 & 7) << 12) | ((8 >> 3) << 4)));
+    wr(A_BPLCON4, 0x2000);               // BPLAM = $20
+    top->hpos = 0x040; top->eval();
+    wrb(0x140, 0x0020);                  // SPR0POS
+    wrb(0x142, 0x0000);                  // SPR0CTL
+    wrb(0x144, 0xFFFF);                  // SPR0DATA: arms it
+    wrb(0x146, 0x0000);
+    ck24("BPLAM does not move a sprite's colours", pixel24(), 0xFF00FF);
+
+    // ---- PF2OF ----------------------------------------------------------------
+    //
+    // Where playfield 2's colours start in a dual-playfield screen. On
+    // OCS that is fixed at 8; here it is chosen.
+    printf("\nPF2OF: where playfield 2's colours start\n");
+    reset_chip();
+    set_bank(0);
+    for (int n = 0; n < 32; n++) wr_color(n, (uint16_t)(0x0100 + n));
+    wr(A_BPLCON2, 0x0044);               // dual playfield, PF2PRI, PF1P=4
+    wr(A_BPLCON0, (uint16_t)(((8 & 7) << 12) | ((8 >> 3) << 4) | 0x0400));
+    // Playfield 2 is the even planes: plane 2 set means PF2 = 1.
+    for (int p = 7; p >= 2; p--) wr_plane(p, 0x0000);
+    wr_plane(1, 0xFFFF);                 // plane 2
+    wr_plane(0, 0x0000);
+    wr(A_BPLCON3, 0x0C00);               // PF2OF = 3, which is 8
+    ck16("PF2OF 3 puts playfield 2 at colour 9", pixel12(), 0x0109);
+    wr(A_BPLCON3, 0x1000);               // PF2OF = 4, which is 16
+    ck16("PF2OF 4 puts it at colour 17", pixel12(), 0x0111);
+    wr(A_BPLCON3, 0x0000);               // PF2OF = 0, no offset
+    ck16("PF2OF 0 puts it at colour 1", pixel12(), 0x0101);
+
+    // The two extra planes belong to the two playfields like the rest:
+    // plane 7 to playfield 1 and plane 8 to playfield 2, each as the
+    // TOP bit of its four-bit index. Swap them and a dual-playfield
+    // screen's two halves exchange their deepest colours.
+    printf("\nthe extra planes join the right playfields\n");
+    reset_chip();
+    set_bank(0);
+    for (int n = 0; n < 32; n++) wr_color(n, (uint16_t)(0x0100 + n));
+    wr(A_BPLCON2, 0x0004);               // PF1 in front
+    wr(A_BPLCON0, (uint16_t)(((8 & 7) << 12) | ((8 >> 3) << 4) | 0x0400));
+    wr(A_BPLCON3, 0x0000);               // PF2OF = 0
+    // Plane 7 only: playfield 1's top bit, so PF1 = 8.
+    for (int p = 7; p >= 0; p--) wr_plane(p, (p == 6) ? 0xFFFF : 0x0000);
+    wr_plane(0, 0x0000);
+    ck16("plane 7 is playfield 1's top bit -- colour 8", pixel12(), 0x0108);
+    // Plane 8 only: playfield 2's top bit. With PF2OF 0 and PF1 in
+    // front but empty, playfield 2 shows colour 8 as well -- so the
+    // offset is set to 16 to tell them apart.
+    wr(A_BPLCON3, 0x1000);               // PF2OF = 4, which is 16
+    for (int p = 7; p >= 0; p--) wr_plane(p, (p == 7) ? 0xFFFF : 0x0000);
+    wr_plane(0, 0x0000);
+    ck16("plane 8 is playfield 2's top bit -- colour 16 + 8",
+         pixel12(), 0x0118);
+
+    // ---- the ECS features are still here --------------------------------------
+    printf("\nLisa is a Super Denise too\n");
+    reset_chip();
+    set_bank(0);
+    wr_color(0, 0x0123);
+    wr_color(1, 0x0456);
+    wr(A_BPLCON2, 0x0004);
+    wr(A_BPLCON0, 0x1000 | ECSENA);
+    wr_plane(0, 0xFFFF);
+    wr(A_BPLCON3, 1 << 5);               // BRDRBLNK, with ECSENA set
+    top->window = 0; top->eval();
+    ck("BRDRBLNK still blanks the border", top->blank == 1);
+    top->window = 1; top->eval();
+    ck("and not inside the window", top->blank == 0);
+    wr(A_BPLCON0, 0x1000 | ECSENA | (1 << 6));
+    ck("SHRES is still reported", top->shres == 1);
+
+    printf("\n%s: %d failure(s)\n", fails ? "FAILED" : "passed", fails);
+    delete top;
+    return fails ? 1 : 0;
+}

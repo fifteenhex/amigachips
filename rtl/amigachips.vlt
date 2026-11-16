@@ -150,6 +150,14 @@ lint_off -rule UNUSEDSIGNAL -file "*/bridgette.sv" -match "*_unused_low*"
 // them would be answering a finer address than the real one does.
 lint_off -rule UNUSEDSIGNAL -file "*/budgie.sv" -match "*'a'[11:0]*"
 
+// BPLCON4's low byte is ESPRM and OSPRM: the palette offsets for the
+// even and odd sprites, which let AGA's sprites use any four blocks of
+// sixteen colours instead of 16..31. NOT IMPLEMENTED -- the sprites
+// here use 16..31 as every earlier part does. A RECORDED GAP: see
+// "what is not implemented" in doc/denise_lisa.md. Remove this waiver
+// when the offsets are built.
+lint_off -rule UNUSEDSIGNAL -file "*/denise8362.sv" -match "*'bplcon4'[7:0]*"
+
 // A flop with BOTH a declaration initialiser and a process assignment.
 // That is how you get a power-on value on an FPGA: Xilinx and Intel
 // both honour the initial value in the bitstream, so the chip comes up

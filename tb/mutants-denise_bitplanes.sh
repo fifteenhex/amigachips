@@ -39,10 +39,10 @@ s = s.replace("""    wire [3:0] pf1_scroll = bplcon1[3:0];
 '
 
 mutate "playfield 1 and 2 take the wrong planes" denise8362/denise_bitplanes.sv '
-s = s.replace("""    assign pf1 = {plane_bit[4], plane_bit[2], plane_bit[0]};
-    assign pf2 = {plane_bit[5], plane_bit[3], plane_bit[1]};""",
-"""    assign pf1 = {plane_bit[5], plane_bit[3], plane_bit[1]};
-    assign pf2 = {plane_bit[4], plane_bit[2], plane_bit[0]};""")
+s = s.replace("""    assign pf1 = {(PLANES >= 8) ? pb[6] : 1\x27b0, pb[4], pb[2], pb[0]};
+    assign pf2 = {(PLANES >= 8) ? pb[7] : 1\x27b0, pb[5], pb[3], pb[1]};""",
+"""    assign pf1 = {(PLANES >= 8) ? pb[7] : 1\x27b0, pb[5], pb[3], pb[1]};
+    assign pf2 = {(PLANES >= 8) ? pb[6] : 1\x27b0, pb[4], pb[2], pb[0]};""")
 '
 
 mutate "HIRES and HOMOD read the wrong bits" denise8362/denise_bitplanes.sv '
@@ -50,7 +50,7 @@ s = s.replace("    assign hires = bplcon0[15];", "    assign hires = bplcon0[11]
 '
 
 mutate "BPU is one bit too narrow" denise8362/denise_bitplanes.sv '
-s = s.replace("    assign bpu   = {1\x27b0, bplcon0[14:12]};",
+s = s.replace("    assign bpu   = {(PLANES >= 8) ? bplcon0[4] : 1\x27b0, bplcon0[14:12]};",
               "    assign bpu   = {2\x27b0, bplcon0[14:13]};")
 '
 mut_summary

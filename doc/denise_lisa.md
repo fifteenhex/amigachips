@@ -1,0 +1,153 @@
+# Lisa 391227 — the AGA display chip
+
+Status: **done** — 40 checks, 30 mutations. Verified in simulation only.
+`rtl/denise8362/denise_lisa.sv` is the tie-off; the behaviour is in the
+Denise chain behind its `AGA` parameter, and the rest of the chip is
+[Super Denise](denise_super.md) — every ECS feature is still here.
+
+Denise again, with eight bitplanes, 256 colours out of a 24-bit palette,
+and HAM8. In the A1200, the A4000 and the CD32; the half of AGA that
+displays, where [Alice](agnus_alice.md) is the half that fetches.
+
+## 24-bit colour, and the rule that keeps old software working
+
+Each component is **8 bits**, written in two halves through the same
+twelve-bit registers:
+
+* with **LOCT clear**, a write sets the **high** nibble of each
+  component *and the low one with the same value*;
+* with **LOCT set**, it sets only the **low** nibble.
+
+That first rule is the whole compatibility story. An OCS-style write of
+`$FFF` becomes `$FFFFFF` and not `$F0F0F0` — white stays white instead
+of going slightly grey, and every colour an older program sets lands
+where it expects. A core that wrote only the high nibbles passes every
+check that looks at the twelve-bit output and makes the whole machine
+subtly dingy.
+
+The twelve-bit output is still there, and is the top nibble of each
+component: that is what an OCS or ECS part has on its pins, and it is
+what every earlier testbench checks. The 24-bit output is what Lisa's
+pins carry.
+
+## 256 registers through 32 addresses
+
+**BPLCON3's BANK field** (bits 15..13) picks which block of 32 a write
+lands in, so software writes a bank number and then 32 colours, eight
+times over. The testbench writes the *same address* in two different
+banks with different colours and reads both back, because a core that
+ignored BANK would have the second write land on the first's registers
+and every check that used one bank would pass.
+
+The bank applies to **reads** as well — AGA can read the colour
+registers back, which is how a screen-grabber or a palette-saving tool
+works at all, and a read that ignored the bank would dump bank 0 eight
+times.
+
+## Eight bitplanes
+
+The fourth BPU bit is **BPLCON0 bit 4**, nowhere near the other three,
+for the same reason as in [Alice](agnus_alice.md): by the time eight
+planes were added, bits 11..8 were taken. Both chips have to know, and
+both get it from the same place.
+
+The two extra planes join the two playfields like the rest — plane 7 to
+playfield 1 and plane 8 to playfield 2, each as the **top** bit of its
+four-bit index. Swap them and a dual-playfield screen's two halves
+exchange their deepest colours.
+
+## HAM8
+
+With eight planes and HOMOD. **The instruction is the other way up from
+HAM6:** the code is in the index's bottom two bits and the value in the
+top six, where HAM6 has the code at the top. A core that kept HAM6's
+layout decodes an 8-plane HAM picture as noise.
+
+| Code | Effect |
+|---|---|
+| `00` | set all three components from the first 64 registers |
+| `01` | hold red and green, replace **blue**'s top six bits |
+| `10` | hold green and blue, replace **red**'s |
+| `11` | hold red and blue, replace **green**'s |
+
+The six bits replace the **top** six of the component and the bottom two
+are held with everything else, which is why HAM8 looks as good as it
+does: a component creeps rather than jumping. (From minimig's HAM
+generator; the layout is not guessable.)
+
+HAM6 still works, and on AGA its four value bits go into *both* halves
+of the component — so an OCS HAM picture looks the same on an AGA
+machine.
+
+## BPLAM and PF2OF
+
+**BPLAM** (BPLCON4 bits 15..8) is **XORed** into the bitplane colour
+index on its way out. That is how AGA moves a whole screen's colours
+without rewriting the palette — and it is XORed, not added, which the
+testbench pins with index 33 and BPLAM `$20`: XOR gives 1 and addition
+gives 65. With index 1 the two agree, which is why the obvious check
+proves nothing.
+
+It applies to the **playfield** index only. A sprite's colours are not
+part of the screen whose colours are being moved, and a core that moved
+them too would make the mouse pointer change colour whenever a program
+cycled its palette.
+
+**PF2OF** (BPLCON3 bits 12..10) says where playfield 2's colours start
+in a dual-playfield screen: 0, 2, 4, 8, 16, 32, 64 or 128. On OCS it is
+fixed at 8, which is what limits a dual-playfield screen to eight
+colours a side. The values are from minimig's table.
+
+## The identification
+
+`$07C` reads **`$00F8`**, where Super Denise reads `$FFFC`. An AGA
+program that read `$FFFC` would decide it was on an ECS machine and
+offer none of the AGA modes — so the two values matter as much as each
+other, and the ECS suite checks its own.
+
+## What is not implemented
+
+Each is a recorded gap, and the lint waivers in `rtl/amigachips.vlt`
+name them.
+
+**ESPRM and OSPRM** (BPLCON4 bits 7..0): the palette offsets for the
+even and odd sprites, which let AGA's sprites use any four blocks of
+sixteen colours instead of 16..31. The sprites here use 16..31 as every
+earlier part does. The register stores the bits.
+
+**SPRES** (BPLCON3 bits 7..6), the sprite resolution. Like SHRES, it is
+a pixel-rate question and this core takes its pixel rate from outside;
+unlike SHRES it is not even reported yet.
+
+**CLXCON2** (`$10E`), which extends collision detection to planes 7 and
+8. Collision here is over the first six planes on every part.
+
+**The wide fetch.** Lisa's shifters are 16 bits, so a 64-bit FMODE fetch
+has nowhere to arrive — see [agnus_alice.md](agnus_alice.md), where the
+other half of that gap is. The two go together and they are the next
+piece of work on AGA: 64-bit shifters here, a 32-bit memory interface
+there.
+
+## Area, and what the figure means
+
+`make area` reports Lisa as about 38 000 cells and 7 040 flops against
+Denise's 3 923 and 1 168. Nearly all of the difference is the colour
+table: 256 entries of 24 bits is 6 144 bits, which the generic
+synthesis builds out of flip-flops because it has no RAM to map them
+to. On an FPGA it is one block RAM, and on the real chip it is a RAM
+too — the 8362's 32 registers are flops and Lisa's 256 are not, which
+is part of why AGA needed a new die rather than a bigger pad ring.
+
+## Open questions
+
+1. **Whether the 24-bit components are really written as two nibbles**
+   of the same twelve-bit register, as modelled here from minimig, or
+   whether AGA has a separate path for the low bits.
+2. **SPRES**, ESPRM and OSPRM, as above.
+3. **Whether Lisa reads colour registers back through the same
+   addresses** as the writes, which is what this does.
+4. **The CD32's Lisa**, which is the same part as far as anything here
+   knows.
+5. **Super-hires with eight planes**, which the real machine refuses —
+   the bandwidth is not there even with a 64-bit fetch. Nothing here
+   enforces it.

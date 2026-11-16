@@ -12,6 +12,22 @@ done when it has a core, a pin wrapper, a self-checking testbench and a
 mutation run; "it boots an Amiga" is not the bar, because every chip
 below has failure modes that boot an Amiga.
 
+## Where this has got to
+
+**Every chip in the list below now exists**, with a core, a
+self-checking testbench and a mutation suite, and every known bug in
+each one is reinjected by that suite and has to make the testbench fail.
+
+**Only two have a pin wrapper**: the CIA and Gary. For the rest the
+pinout is either not on this machine or not needed yet, and each chip's
+doc says which. That is the next piece of work and most of it needs
+documents rather than more RTL — which is why the one deliverable this
+project cannot fake is the one it has deferred.
+
+The two biggest recorded gaps in the cores are both halves of AGA's wide
+fetch -- a 32-bit memory interface in [Alice](agnus_alice.md) and
+64-bit shifters in [Lisa](denise_lisa.md) -- and they go together.
+
 ## Status
 
 | | Meaning |
@@ -53,7 +69,7 @@ below has failure modes that boot an Amiga.
 | Chip | Part | Package | Function | Status |
 |---|---|---|---|---|
 | **Alice** | 8374 / 391010 (?) | PLCC-120 | the AGA Agnus: eight bitplanes, 2 MB chip RAM | **done** — [doc](agnus_alice.md); FMODE's wide fetch is a recorded gap |
-| **Lisa** | 391227 (?) | PLCC-120 | the AGA Denise: 8 bitplanes, 256 colours from 24-bit, HAM8, sprite scaling | — |
+| **Lisa** | 391227 (?) | PLCC-120 | the AGA Denise: 8 bitplanes, 256 colours from 24-bit, HAM8, BPLAM, PF2OF | **done** — [doc](denise_lisa.md) |
 | **Akiko** | 391563 | PLCC-? | CD32 only: chunky-to-planar conversion, the CD-ROM controller, I²C to the NVRAM | **done** (C2P + ID; CD and I²C are recorded gaps) — `rtl/akiko/` |
 
 Paula is unchanged from OCS through AGA, so the 8364 entry covers every

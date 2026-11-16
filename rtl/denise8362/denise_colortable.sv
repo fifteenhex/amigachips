@@ -29,15 +29,39 @@
 // every frame -- otherwise the first pixels of a line inherit the last
 // pixels of the one above and the picture smears diagonally.
 //
-// The colour registers are WRITE-ONLY on OCS Denise. ECS Super Denise
-// and AGA Lisa can read them back; this does not, and returns zero.
+// The colour registers are WRITE-ONLY on OCS Denise. AGA Lisa can read
+// them back, and does here when AGA is set.
+//
+// AGA, with the AGA parameter set, makes three changes and they are all
+// in this module:
+//
+//   256 REGISTERS INSTEAD OF 32, reached through the same 32 addresses:
+//   BPLCON3's BANK field picks which block of 32 a write lands in. So
+//   software writes a bank number and then 32 colours, eight times
+//   over.
+//
+//   24 BITS INSTEAD OF 12. Each component is 8 bits, written in two
+//   halves: with LOCT clear the write sets the HIGH nibble of each
+//   component AND the low one with the same value, and with LOCT set it
+//   sets only the low nibble. That is what makes OCS software work
+//   unchanged on AGA: a 4-bit $F becomes $FF rather than $F0, so white
+//   is still white and not slightly grey.
+//
+//   HAM8. With EIGHT bitplanes and HOMOD, the index's top six bits are
+//   the value and the bottom two are the code -- the other way up from
+//   HAM6, where the code is at the top. A core that kept HAM6's layout
+//   would decode an 8-plane HAM picture as noise.
 //
 // SPDX-License-Identifier: GPL-2.0-only
 // Copyright (C) 2026 amigachips contributors
 
 `default_nettype none
 
-module denise_colortable (
+module denise_colortable #(
+    // 0 = OCS/ECS: 32 registers of 12 bits. 1 = AGA (Lisa): 256
+    // registers of 24 bits, HAM8, and read-back.
+    parameter int AGA = 0
+) (
     input  var logic        clk,
     input  var logic        rst,
 
@@ -46,12 +70,20 @@ module denise_colortable (
     input  var logic [15:0] din,
 
     input  var logic        pix_en,      // one pulse per pixel
-    input  var logic [5:0]  index,       // the pixel's colour index
-    input  var logic        ham,         // BPLCON0 HOMOD, with 6 planes
+    input  var logic [7:0]  index,       // the pixel's colour index
+    input  var logic        ham,         // BPLCON0 HOMOD, with 6 or 8 planes
+    input  var logic        ham8,        // ...and it is the 8-plane kind
     input  var logic        ehb,         // 6 planes, not HAM, not dual pf
     input  var logic        line_start,  // resets the HAM hold register
 
-    output var logic [11:0] rgb          // 4 bits each: {R, G, B}
+    // AGA only, from BPLCON3. Ignored when AGA is 0.
+    input  var logic [2:0]  bank,        // which block of 32 a write hits
+    input  var logic        loct,        // this write is the low nibbles
+
+    output var logic [11:0] rgb,         // 4 bits each: {R, G, B}
+    output var logic [23:0] rgb24,       // 8 bits each, which is what
+                                         // Lisa's pins carry
+    output var logic [15:0] dout         // AGA reads the registers back
 );
 
     localparam logic [8:0] A_COLOR0 = 9'h180;
@@ -61,40 +93,105 @@ module denise_colortable (
     wire        sel   = (addr[8:6] == A_COLOR0[8:6]);
     wire [4:0]  regno = addr[5:1];
 
-    logic [11:0] ctable [32];
+    localparam int ENTRIES = (AGA != 0) ? 256 : 32;
+    localparam int AW      = (AGA != 0) ? 8 : 5;
+
+    // Stored as 24 bits whatever the part: on OCS the 4-bit components
+    // are written into both halves of each 8-bit one, which is exactly
+    // what AGA does for an OCS-style write -- so there is one table and
+    // not two, and `rgb` is its top nibbles.
+    logic [23:0] ctable [ENTRIES];
+
+    // The table's own address width, so there are no bits left over to
+    // truncate: an 8-bit index into a 32-entry table is a lint warning
+    // that would have to be waived, and a waiver for "I know this is
+    // too wide" is how an off-by-a-bank bug gets in.
+    wire [AW-1:0] wr_adr = (AGA != 0) ? AW'({bank, regno}) : AW'(regno);
+
+    // The write. With LOCT clear both nibbles of each component take
+    // the written value; with LOCT set only the low nibble does.
+    wire [23:0] wide = {din[11:8], din[11:8],
+                        din[7:4],  din[7:4],
+                        din[3:0],  din[3:0]};
 
     always_ff @(posedge clk) begin
         if (rst) begin
-            for (int i = 0; i < 32; i++)
-                ctable[i] <= 12'h000;
+            for (int i = 0; i < ENTRIES; i++)
+                ctable[i] <= 24'h000000;
         end else if (we && sel) begin
-            ctable[regno] <= din[11:0];
+            if ((AGA != 0) && loct) begin
+                ctable[wr_adr][19:16] <= din[11:8];
+                ctable[wr_adr][11:8]  <= din[7:4];
+                ctable[wr_adr][3:0]   <= din[3:0];
+            end else begin
+                ctable[wr_adr] <= wide;
+            end
         end
     end
 
+    // AGA can read them back, which is how a screen-grabber or a
+    // palette-saving tool works at all. The value returned is the half
+    // LOCT selects -- the same split the write uses.
+    wire [23:0] rd_entry = ctable[wr_adr];
+
+    always_comb begin
+        if ((AGA != 0) && ~we && sel)
+            dout = loct
+                 ? {4'h0, rd_entry[19:16], rd_entry[11:8], rd_entry[3:0]}
+                 : {4'h0, rd_entry[23:20], rd_entry[15:12], rd_entry[7:4]};
+        else
+            dout = 16'h0000;
+    end
+
     // ---- the HAM hold register --------------------------------------------
-    logic [11:0] hold;
+    logic [23:0] hold;
 
     // One lookup serves both paths. A HAM "set" pixel is code 00, which
     // means index[5:4] == 00 and therefore index[4] == 0, so the 5-bit
     // index and the 4-bit HAM palette index are the SAME VALUE there. A
     // separate 4-bit lookup would be unreachable logic -- and was,
     // until a mutation run showed no test could tell the two apart.
-    wire [11:0] base = ctable[index[4:0]];
+    //
+    // On AGA the index is eight bits and reaches all 256 registers; in
+    // HAM8 the palette part of it is the top six bits, which select
+    // from the FIRST 64 registers.
+    wire [AW-1:0] rd_adr = (AGA != 0)
+                         ? (ham8 ? AW'({2'b00, index[7:2]}) : AW'(index))
+                         : AW'(index[4:0]);
 
-    logic [11:0] next;
+    wire [23:0] base = ctable[rd_adr];
+
+    logic [23:0] next;
 
     always_comb begin
-        if (ham) begin
+        if (ham && ham8 && (AGA != 0)) begin
+            // HAM8: the code is at the BOTTOM and the value is the top
+            // six bits, which replace the top six of one component.
+            unique case (index[1:0])
+                2'b00: next = base;
+                // Six bits replace the TOP six of one component and
+                // the bottom two are held with the rest -- so a HAM8
+                // picture's components creep rather than jumping, which
+                // is why HAM8 looks as good as it does.
+                2'b01: next = {hold[23:8],  index[7:2], hold[1:0]};   // blue
+                2'b10: next = {index[7:2],  hold[17:0]};              // red
+                2'b11: next = {hold[23:16], index[7:2], hold[9:0]};   // green
+            endcase
+        end else if (ham) begin
+            // HAM6, as on every earlier part: the code is at the top
+            // and the four value bits go into both halves of the
+            // component, which is what keeps an OCS HAM picture looking
+            // the same on AGA.
             unique case (index[5:4])
                 2'b00: next = base;    // see the note above
-                2'b01: next = {hold[11:4],  index[3:0]};             // blue
-                2'b10: next = {index[3:0],  hold[7:0]};              // red
-                2'b11: next = {hold[11:8],  index[3:0], hold[3:0]};  // green
+                2'b01: next = {hold[23:8], index[3:0], index[3:0]};
+                2'b10: next = {index[3:0], index[3:0], hold[15:0]};
+                2'b11: next = {hold[23:16], index[3:0], index[3:0],
+                               hold[7:0]};
             endcase
         end else if (ehb && index[5]) begin
-            // Half brightness: shift each 4-bit component down one.
-            next = {1'b0, base[11:9], 1'b0, base[7:5], 1'b0, base[3:1]};
+            // Half brightness: each component shifted down one.
+            next = {1'b0, base[23:17], 1'b0, base[15:9], 1'b0, base[7:1]};
         end else begin
             next = base;
         end
@@ -102,16 +199,20 @@ module denise_colortable (
 
     always_ff @(posedge clk) begin
         if (rst)
-            hold <= 12'h000;
+            hold <= 24'h000000;
         else if (line_start)
             // Reset per LINE. Carrying the hold across a line boundary
             // smears the picture diagonally.
-            hold <= 12'h000;
+            hold <= 24'h000000;
         else if (pix_en)
             hold <= next;
     end
 
-    assign rgb = next;
+    // The twelve-bit output is the top nibble of each component, which
+    // is what an OCS or ECS part has on its pins -- and is exactly the
+    // value an OCS-style write put there.
+    assign rgb   = {next[23:20], next[15:12], next[7:4]};
+    assign rgb24 = next;
 
 endmodule
 

@@ -21,31 +21,50 @@ drive types — and each one gets a testbench that can fail.
 
 ## Current state
 
-**Five chips done: the 8520 CIA, the 5719 Gary, the 8364 Paula, the
-8362 Denise and the 8367 Agnus.** That is the whole OCS core set bar
-the keyboard controller and the Zorro glue.
-Verified in simulation only; nothing here has been on an FPGA or in an
-Amiga yet.
+**Every chip is done** — all twenty-four of them, OCS through AGA, each
+with a core, a self-checking testbench and a mutation suite in which
+every known bug is put back and has to make the testbench fail.
+
+Verified **in simulation only**; nothing here has been on an FPGA or in
+an Amiga yet. And **only two have a pin wrapper** (the CIA and Gary):
+for the rest the pinout is either not on this machine or not needed
+yet, and each chip's doc says which. That is the honest shape of this
+project — the layer that makes a replacement part is the layer that
+needs documents rather than more RTL.
+
+| | |
+|---|---|
+| **OCS** | [CIA 8520](doc/cia8520.md), [Gary 5719](doc/gary5719.md), [Paula 8364](doc/paula8364.md), [Denise 8362](doc/denise8362.md), [Agnus 8367](doc/agnus8367.md), [Fat Agnus 8370](doc/agnus8367.md#fat-agnus--8370--8371), [Buster](doc/buster.md), [Bridgette](doc/bridgette.md), keyboard 6570 |
+| **ECS** | [Fatter Agnus 8372A](doc/agnus_ecs.md), [Super Denise 8373](doc/denise_super.md), Gayle, [Budgie](doc/budgie.md), [Fat Gary](doc/fatgary.md), Ramsey, [Super Buster](doc/superbuster.md), [Amber](doc/amber.md), [DMAC](doc/dmac.md) |
+| **AGA** | [Alice 8374](doc/agnus_alice.md), [Lisa](doc/denise_lisa.md), Akiko |
 
 ```
 $ make check
 lint: clean
 ...
-amigachips: all checks passed     <- 23 testbenches
+amigachips: all checks passed     <- 40 testbenches
 
 $ make mutants
 mutants-cia8520:          all 16 mutations were caught
 mutants-gary5719:         all 22 mutations were caught
 mutants-paula_floppy:     all 24 mutations were caught
-...                               <- 23 suites, 300 mutations
-mutants-agnus_dma:        all 17 mutations were caught
+...                               <- 40 suites, 650 mutations
+mutants-denise_lisa:      all 30 mutations were caught
 ```
 
+**1426 checks across 40 testbenches, and all 650 mutations caught.**
 
-**809 checks across 23 testbenches, 300 of 300 mutations caught.**
-make check      every testbench — this is the one to run
+Each chip's doc ends with its open questions, and
+[doc/roadmap.md](doc/roadmap.md) has the whole list with what is left.
+The two biggest gaps inside the cores are the two halves of AGA's wide
+fetch: a 32-bit memory interface in Alice and 64-bit shifters in Lisa.
+
+## Building and checking
+
+```
+make check      every testbench -- this is the one to run
 make lint       Verilator -Wall over every chip and pin wrapper
-make mutants    put known bugs back and require a failure (~1 min)
+make mutants    put known bugs back and require a failure
 make area       yosys cell counts
 ```
 

@@ -1,0 +1,110 @@
+// denise_lisa.sv - Lisa: the AGA display chip, 391227.
+//
+// Denise again, with eight bitplanes, 256 colours out of a 24-bit
+// palette, and HAM8. In the A1200, the A4000 and the CD32; the half of
+// AGA that displays, where Alice is the half that fetches.
+//
+// WHAT IT ADDS over Super Denise, which it also is -- every ECS feature
+// is still here:
+//
+//   256 COLOUR REGISTERS, reached through the same 32 addresses:
+//   BPLCON3's BANK field picks which block of 32 a write lands in, so
+//   software writes a bank number and then 32 colours, eight times
+//   over.
+//
+//   24-BIT COLOUR, written in two halves. With LOCT clear a write sets
+//   the HIGH nibble of each component and the low one with the same
+//   value; with LOCT set it sets only the low nibble. That is what
+//   makes OCS software work unchanged: a 4-bit $F becomes $FF rather
+//   than $F0, so white stays white instead of going slightly grey.
+//
+//   HAM8, whose instruction is the other way up from HAM6 -- the code
+//   is in the index's bottom two bits and the value in the top six. A
+//   core that kept HAM6's layout decodes an 8-plane HAM picture as
+//   noise.
+//
+//   BPLAM (BPLCON4 bits 15..8), XORed into the bitplane colour index on
+//   its way out. That is how AGA moves a whole screen's colours without
+//   rewriting the palette -- and it is XORed into the PLAYFIELD index
+//   only, because a sprite's colours are not part of that screen.
+//
+//   PF2OF (BPLCON3 bits 12..10), where playfield 2's colours start in
+//   a dual-playfield screen. On OCS that is fixed at 8; here it is 0,
+//   2, 4, 8, 16, 32, 64 or 128, which is what lets each playfield of a
+//   dual-playfield screen have more than eight colours.
+//
+//   THE IDENTIFICATION at $07C reads $00F8, where Super Denise reads
+//   $FFFC. An AGA program that read $FFFC would decide it was on an ECS
+//   machine and offer none of the AGA modes.
+//
+// SPDX-License-Identifier: GPL-2.0-only
+// Copyright (C) 2026 amigachips contributors
+
+`default_nettype none
+
+module denise_lisa (
+
+    input  var logic        clk,
+    input  var logic        rst,
+
+    // ---- chipset register bus (RGA bits 8..1 from Agnus) ----
+    input  var logic [8:1]  addr,
+    input  var logic        we,
+    input  var logic [15:0] din,
+    output var logic [15:0] dout,
+
+    // ---- timing, from Agnus ----
+    input  var logic        pix_en,      // one pulse per pixel
+    input  var logic [8:0]  hpos,        // the beam's horizontal position
+    input  var logic        line_start,  // start of a scanline
+
+    // The display window, from Agnus. Outside it is the border.
+    input  var logic        window,
+
+    // ---- controller ports ----
+    input  var logic [3:0]  quad_a,
+    input  var logic [3:0]  quad_b,
+
+    // ---- video out ----
+    output var logic [11:0] rgb,         // 4 bits each of R, G, B
+
+    // ---- what the rest of the machine needs to know ----
+    output var logic [15:0] bplcon0_out,
+    output var logic        hires,
+
+    // ECS. SHRES asks the pixel clock for four pixels per colour clock
+    // instead of two; blank asks the pad layer for black rather than a
+    // colour. Both read zero on an OCS part.
+    output var logic        shres,
+    output var logic        blank,
+
+    // AGA. The 24-bit colour is what Lisa's pins carry; `rgb` above is
+    // the top nibble of each component, which is what an OCS or ECS
+    // part has and what every earlier testbench checks.
+    output var logic [23:0] rgb24
+);
+
+    denise8362 #(.ECS(1), .AGA(1)) u_denise (
+        .clk(clk),
+        .rst(rst),
+        .addr(addr),
+        .we(we),
+        .din(din),
+        .dout(dout),
+        .pix_en(pix_en),
+        .hpos(hpos),
+        .line_start(line_start),
+        .window(window),
+        .quad_a(quad_a),
+        .quad_b(quad_b),
+        .rgb(rgb),
+        .bplcon0_out(bplcon0_out),
+        .hires(hires),
+        .shres(shres),
+        .blank(blank),
+        .rgb24(rgb24)
+    );
+
+endmodule
+
+`default_nettype wire
