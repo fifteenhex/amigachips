@@ -39,8 +39,8 @@ s = s.replace("    wire       pf2pri = bplcon2[6];", "    wire       pf2pri = ~b
 '
 
 mutate "sprite colour base is 16 + 2g, not 16 + 4g" denise8362/denise_priority.sv '
-s = s.replace("                         : (8\x27d16 + {4\x27b0000, front_pair, 2\x27b00}",
-              "                         : (8\x27d16 + {5\x27b00000, front_pair, 1\x27b0}")
+s = s.replace("                         : {prm, front_pair, spr_v[1:0]};",
+              "                         : {prm, 1\x27b0, front_pair, spr_v[0]};")
 '
 
 mutate "an attached pair uses only its even sprite" denise8362/denise_priority.sv '

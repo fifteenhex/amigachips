@@ -203,4 +203,45 @@ s = s.replace("    wire [2:0] pf2of = (AGA != 0) ? bplcon3[12:10] : 3\x27d0;",
               "    wire [2:0] pf2of = (AGA != 0) ? bplcon3[15:13] : 3\x27d0;")
 '
 
+# ---- the sprites' palette offsets ----------------------------------------
+
+mutate "the sprite palette offsets are ignored" denise8362/denise8362.sv '
+s = s.replace("""    wire [3:0] esprm = (AGA != 0) ? bplcon4[7:4] : 4\x27d1;
+    wire [3:0] osprm = (AGA != 0) ? bplcon4[3:0] : 4\x27d1;""",
+"""    wire [3:0] esprm = 4\x27d1;
+    wire [3:0] osprm = 4\x27d1;""")
+'
+
+mutate "the even and odd offsets swap" denise8362/denise8362.sv '
+s = s.replace("""    wire [3:0] esprm = (AGA != 0) ? bplcon4[7:4] : 4\x27d1;
+    wire [3:0] osprm = (AGA != 0) ? bplcon4[3:0] : 4\x27d1;""",
+"""    wire [3:0] esprm = (AGA != 0) ? bplcon4[3:0] : 4\x27d1;
+    wire [3:0] osprm = (AGA != 0) ? bplcon4[7:4] : 4\x27d1;""")
+'
+
+mutate "every sprite takes OSPRM" denise8362/denise_priority.sv '
+s = s.replace("""    wire [3:0] prm = (attach[front_pair] | ~pair_even[front_pair])
+                   ? osprm : esprm;""",
+"""    wire [3:0] prm = osprm;""")
+'
+
+mutate "the offset is the LOW nibble of the index" denise8362/denise_priority.sv '
+s = s.replace("""    wire [7:0] spr_index = attach[front_pair]
+                         ? {prm, spr_v}
+                         : {prm, front_pair, spr_v[1:0]};""",
+"""    wire [7:0] spr_index = attach[front_pair]
+                         ? {spr_v, prm}
+                         : {front_pair, spr_v[1:0], prm};""")
+'
+
+mutate "SPRES is not reported" denise8362/denise8362.sv '
+s = s.replace("    assign spres = (AGA != 0) ? bplcon3[7:6] : 2\x27d0;",
+              "    assign spres = 2\x27d0;")
+'
+
+mutate "SPRES is the wrong field of BPLCON3" denise8362/denise8362.sv '
+s = s.replace("    assign spres = (AGA != 0) ? bplcon3[7:6] : 2\x27d0;",
+              "    assign spres = (AGA != 0) ? bplcon3[5:4] : 2\x27d0;")
+'
+
 mut_summary

@@ -78,7 +78,8 @@ module denise_super (
     // AGA. The 24-bit colour is what Lisa's pins carry; `rgb` above is
     // the top nibble of each component, which is what an OCS or ECS
     // part has and what every earlier testbench checks.
-    output var logic [23:0] rgb24
+    output var logic [23:0] rgb24,
+    output var logic [1:0]  spres        // AGA: the sprite pixel rate
 );
 
     denise8362 #(.ECS(1)) u_denise (
@@ -99,7 +100,8 @@ module denise_super (
         .hires(hires),
         .shres(shres),
         .blank(blank),
-        .rgb24(rgb24)
+        .rgb24(rgb24),
+        .spres(spres)
     );
 
 endmodule

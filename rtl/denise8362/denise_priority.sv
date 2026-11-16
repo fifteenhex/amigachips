@@ -55,6 +55,14 @@ module denise_priority #(
     // screen's colours without rewriting the palette.
     input  var logic [2:0]  pf2of,
     input  var logic [7:0]  bplam,
+
+    // The sprites' palette offsets, BPLCON4's two nibbles on AGA. They
+    // are the HIGH nibble of a sprite's colour index, so a value of 1
+    // gives colours 16..31 -- which is what every part before AGA does,
+    // and why these default to 1 rather than 0 and need no special
+    // case for the older chips.
+    input  var logic [3:0]  esprm,       // the even sprite of a pair
+    input  var logic [3:0]  osprm,       // the odd one
     input  var logic [15:0] sprdat,     // 2 bits per sprite
     input  var logic [3:0]  attach,     // per pair
 
@@ -104,10 +112,12 @@ module denise_priority #(
     // uses all four bits of both its sprites as one index.
     logic [3:0] pair_val  [4];
     logic [3:0] pair_on;
+    logic [3:0] pair_even;   // the EVEN sprite is the one showing
 
     for (genvar g = 0; g < 4; g++) begin : g_pair
         wire [1:0] even_v = sprdat[4*g+1 : 4*g];
         wire [1:0] odd_v  = sprdat[4*g+3 : 4*g+2];
+        assign pair_even[g] = (even_v != 2'b00);
         assign pair_val[g] = attach[g] ? {odd_v, even_v}
                                        : {2'b00, (even_v != 2'b00) ? even_v
                                                                    : odd_v};
@@ -128,12 +138,21 @@ module denise_priority #(
 
     wire [3:0] spr_v = pair_val[front_pair];
 
-    // An attached pair is one 16-colour sprite in colours 16..31; an
-    // unattached one gets its own four: 16 + 4g + v.
+    // An attached pair is one 16-colour sprite; an unattached one gets
+    // its own four. The palette offset is the index's high nibble, and
+    // WHICH offset depends on which sprite of the pair is showing --
+    // the even sprite takes ESPRM and the odd one OSPRM. An attached
+    // pair takes OSPRM for both, because the pair is one sprite and the
+    // odd one carries the attach bit.
+    //
+    // With both offsets at 1 this is the familiar 16 + 4g + v, which is
+    // why there is no separate OCS case.
+    wire [3:0] prm = (attach[front_pair] | ~pair_even[front_pair])
+                   ? osprm : esprm;
+
     wire [7:0] spr_index = attach[front_pair]
-                         ? (8'd16 + {4'b0000, spr_v})
-                         : (8'd16 + {4'b0000, front_pair, 2'b00}
-                                  + {6'b000000, spr_v[1:0]});
+                         ? {prm, spr_v}
+                         : {prm, front_pair, spr_v[1:0]};
 
     // ---- where playfield 2's colours start --------------------------------
     //

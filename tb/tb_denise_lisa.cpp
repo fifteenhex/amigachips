@@ -51,6 +51,10 @@ static void ck16(const char *w, uint16_t got, uint16_t want) {
     if (got == want) printf("  ok   %s\n", w);
     else { printf("  FAIL %s: got %04x want %04x\n", w, got, want); fails++; }
 }
+static void ckx(const char *w, int got, int want) {
+    if (got == want) printf("  ok   %s\n", w);
+    else { printf("  FAIL %s: got %d want %d\n", w, got, want); fails++; }
+}
 static void ck24(const char *w, uint32_t got, uint32_t want) {
     if (got == want) printf("  ok   %s\n", w);
     else { printf("  FAIL %s: got %06x want %06x\n", w, got, want); fails++; }
@@ -299,13 +303,65 @@ int main(int argc, char **argv) {
     wr_color(17, 0x00F0);                // index 49, if BPLAM applied
     wr(A_BPLCON2, 0x0004);               // PF1P = 4: sprites in front
     wr(A_BPLCON0, (uint16_t)(((8 & 7) << 12) | ((8 >> 3) << 4)));
-    wr(A_BPLCON4, 0x2000);               // BPLAM = $20
+    // BPLAM is BPLCON4's HIGH byte and the sprites' palette offsets are
+    // its low one, so a write has to carry both: $2011 is BPLAM $20
+    // with the sprites left where they were. Writing $2000 moves the
+    // sprites to colours 0..15 as well, which is a real thing software
+    // must not do by accident -- and is checked below.
+    wr(A_BPLCON4, 0x2011);
     top->hpos = 0x040; top->eval();
     wrb(0x140, 0x0020);                  // SPR0POS
     wrb(0x142, 0x0000);                  // SPR0CTL
     wrb(0x144, 0xFFFF);                  // SPR0DATA: arms it
     wrb(0x146, 0x0000);
     ck24("BPLAM does not move a sprite's colours", pixel24(), 0xFF00FF);
+
+    // ---- the sprites' palette offsets ----------------------------------------
+    //
+    // ESPRM and OSPRM are the HIGH NIBBLE of a sprite's colour index,
+    // so AGA's sprites can use any block of sixteen colours instead of
+    // 16..31. A value of 1 IS 16..31, which is why BPLCON4 resets to
+    // $0011 and why every part before AGA behaves as though it were.
+    printf("\nthe sprites' palette offsets\n");
+    set_bank(0);
+    wr_color(1, 0x00F0);                 // colour 1: green
+    wr(A_BPLCON4, 0x2000);               // BPLAM $20, ESPRM/OSPRM = 0
+    ck24("with the offsets at zero the sprite uses colours 0..15",
+         pixel24(), 0x00FF00);
+    set_bank(0);
+    wr_color(17, 0x0F0F);
+    wr(A_BPLCON4, 0x0011);               // back to 16..31
+    ck24("and at one it is back in 16..31", pixel24(), 0xFF00FF);
+    // Any block: offset 5 puts the sprite at colour 81.
+    set_bank(2);
+    wr_color(81 & 31, 0x000F);           // index 81 is bank 2, register 17
+    wr(A_BPLCON4, 0x0055);
+    ck24("an offset of 5 puts it at colour 81", pixel24(), 0x0000FF);
+
+    // The EVEN and ODD sprites of a pair have their own offsets, which
+    // is the point of there being two nibbles. Sprite 0 is the even one
+    // of pair 0, so ESPRM is the one it uses.
+    set_bank(0);
+    wr_color(17, 0x0F00);                // red at 16+1
+    wr_color(1, 0x00F0);                 // green at 0+1
+    wr(A_BPLCON4, 0x0010);               // ESPRM = 1, OSPRM = 0
+    ck24("an even sprite takes ESPRM", pixel24(), 0xFF0000);
+    wr(A_BPLCON4, 0x0001);               // ESPRM = 0, OSPRM = 1
+    ck24("...and not OSPRM", pixel24(), 0x00FF00);
+
+    // ---- SPRES ----------------------------------------------------------------
+    //
+    // The sprite resolution, reported for the clock generator in the
+    // same way as SHRES: what a sprite's pixel rate is cannot be
+    // decided inside a chip that takes its pixel rate from outside.
+    printf("\nSPRES is reported\n");
+    ckx("SPRES is zero to start with", top->spres, 0);
+    wr(A_BPLCON3, 0x00C0);               // SPRES = 3
+    ckx("BPLCON3 bits 7..6 are the sprite resolution", top->spres, 3);
+    wr(A_BPLCON3, 0x0040);
+    ckx("and it follows the register", top->spres, 1);
+    wr(A_BPLCON3, 0x0000);
+    ckx("back to zero", top->spres, 0);
 
     // ---- PF2OF ----------------------------------------------------------------
     //

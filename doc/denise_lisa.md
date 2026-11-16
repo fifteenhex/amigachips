@@ -104,6 +104,28 @@ the alignment is then zero — a shift of 48 into a 16-bit register
 empties it, which is what the OCS suite caught the moment this was
 written the other way round.
 
+## The sprites' palette offsets
+
+**ESPRM and OSPRM** are BPLCON4's two nibbles, and they are the **high
+nibble of a sprite's colour index** — so AGA's sprites can use any block
+of sixteen colours instead of 16..31. A value of 1 *is* 16..31, which is
+why BPLCON4 resets to `$0011` and why every part before AGA behaves as
+though both were one. That is also why there is no separate OCS case in
+the logic: the offsets are simply driven to one.
+
+The **even** sprite of a pair takes ESPRM and the **odd** one OSPRM; an
+attached pair takes OSPRM for both, because the pair is one sprite and
+the odd one carries the attach bit.
+
+**A write to BPLCON4 carries both halves.** Software setting BPLAM has
+to preserve the low byte or its sprites move to colours 0..15 — which is
+a real way to lose a mouse pointer, and is checked here in both
+directions.
+
+**SPRES** (BPLCON3 bits 7..6) is the sprite resolution, reported for the
+clock generator in the same way as SHRES: what a sprite's pixel rate is
+cannot be decided inside a chip that takes its pixel rate from outside.
+
 ## BPLAM and PF2OF
 
 **BPLAM** (BPLCON4 bits 15..8) is **XORed** into the bitplane colour
@@ -135,15 +157,6 @@ other, and the ECS suite checks its own.
 Each is a recorded gap, and the lint waivers in `rtl/amigachips.vlt`
 name them.
 
-**ESPRM and OSPRM** (BPLCON4 bits 7..0): the palette offsets for the
-even and odd sprites, which let AGA's sprites use any four blocks of
-sixteen colours instead of 16..31. The sprites here use 16..31 as every
-earlier part does. The register stores the bits.
-
-**SPRES** (BPLCON3 bits 7..6), the sprite resolution. Like SHRES, it is
-a pixel-rate question and this core takes its pixel rate from outside;
-unlike SHRES it is not even reported yet.
-
 **CLXCON2** (`$10E`), which extends collision detection to planes 7 and
 8. Collision here is over the first six planes on every part.
 
@@ -158,10 +171,12 @@ is part of why AGA needed a new die rather than a bigger pad ring.
 
 ## Open questions
 
-1. **Whether the 24-bit components are really written as two nibbles**
+1. **What SPRES's four values mean exactly** — 00 is usually given as
+   "follow the bitplanes", and the other three as lores, hires and
+   super-hires. Reported, not acted on.
+2. **Whether the 24-bit components are really written as two nibbles**
    of the same twelve-bit register, as modelled here from minimig, or
    whether AGA has a separate path for the low bits.
-2. **SPRES**, ESPRM and OSPRM, as above.
 3. **Whether Lisa reads colour registers back through the same
    addresses** as the writes, which is what this does.
 4. **The CD32's Lisa**, which is the same part as far as anything here

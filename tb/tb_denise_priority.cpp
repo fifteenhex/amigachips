@@ -46,6 +46,11 @@ static void reset_chip() {
     // Inside the display window, which is where all of these checks
     // live; the border has its own section at the end.
     top->pf_ena = 1; top->spr_ena = 1;
+    // The sprites' palette offsets. One is what every part before AGA
+    // does -- colours 16..31 -- and what this block is tested against;
+    // AGA's own values are tested in tb_denise_lisa.
+    top->esprm = 1; top->osprm = 1;
+    top->pf2of = 3; top->bplam = 0;
     clk1(); clk1();
     top->rst = 0; clk1();
 }

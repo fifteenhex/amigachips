@@ -72,4 +72,14 @@ mutate "line_start never reaches the colour table" denise8362/denise8362.sv '
 s = s.replace("        .ehb(ehb_mode), .line_start(line_start),",
               "        .ehb(ehb_mode), .line_start(1\x27b0),")
 '
+# A part without BPLCON4 has no palette offsets to read, and the value
+# it behaves as is ONE -- sprites in colours 16..31. Driving zero there
+# would put every sprite in the bitplane colours.
+mutate "an OCS part puts its sprites at colour 0" denise8362/denise8362.sv '
+s = s.replace("    wire [3:0] esprm = (AGA != 0) ? bplcon4[7:4] : 4\x27d1;",
+              "    wire [3:0] esprm = (AGA != 0) ? bplcon4[7:4] : 4\x27d0;")
+s = s.replace("    wire [3:0] osprm = (AGA != 0) ? bplcon4[3:0] : 4\x27d1;",
+              "    wire [3:0] osprm = (AGA != 0) ? bplcon4[3:0] : 4\x27d0;")
+'
+
 mut_summary

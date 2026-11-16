@@ -82,7 +82,8 @@ module denise8362 #(
     // AGA. The 24-bit colour is what Lisa's pins carry; `rgb` above is
     // the top nibble of each component, which is what an OCS or ECS
     // part has and what every earlier testbench checks.
-    output var logic [23:0] rgb24
+    output var logic [23:0] rgb24,
+    output var logic [1:0]  spres        // AGA: the sprite pixel rate
 );
 
     localparam int PLANES = (AGA != 0) ? 8 : 6;
@@ -121,6 +122,7 @@ module denise8362 #(
         .sprdat(sprdat), .attach(attach),
         .pf_ena(window), .spr_ena(window | brdsprt),
         .pf2of(pf2of), .bplam(bplam),
+        .esprm(esprm), .osprm(osprm),
         .index(index), .killehb(killehb)
     );
 
@@ -215,6 +217,21 @@ module denise8362 #(
     wire [2:0] pf2of = (AGA != 0) ? bplcon3[12:10] : 3'd0;
     wire       loct  = (AGA != 0) ? bplcon3[9]     : 1'b0;
     wire [7:0] bplam = (AGA != 0) ? bplcon4[15:8]  : 8'h00;
+
+    // The sprites' palette offsets. One each for the even and the odd
+    // sprite of a pair, and they are the HIGH NIBBLE of a sprite's
+    // colour index -- so AGA's sprites can use any block of sixteen
+    // colours instead of 16..31. A value of 1 IS 16..31, which is why
+    // BPLCON4 resets to $0011 and why a part without BPLCON4 drives
+    // ones here.
+    wire [3:0] esprm = (AGA != 0) ? bplcon4[7:4] : 4'd1;
+    wire [3:0] osprm = (AGA != 0) ? bplcon4[3:0] : 4'd1;
+
+    // SPRES, the sprite resolution: 00 follows the bitplanes, 01 is
+    // lores, 10 hires and 11 super-hires. Reported rather than acted
+    // on, for the same reason as SHRES -- the pixel rate comes from
+    // outside this chip.
+    assign spres = (AGA != 0) ? bplcon3[7:6] : 2'd0;
 
     // BRDRBLNK blanks the border instead of filling it with COLOR00 --
     // which is what a Workbench screen on an A600 looks like, and what
