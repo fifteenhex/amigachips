@@ -76,7 +76,7 @@ module agnus8367 #(
     input  var logic         dsk_req,
     input  var logic [3:0]   aud_req,
     input  var logic [3:0]   aud_reload,
-    input  var logic [7:0]   spr_req,
+
     output var logic         dsk_ack,
     output var logic [3:0]   aud_ack,
     output var logic [7:0]   spr_ack,
@@ -129,19 +129,29 @@ module agnus8367 #(
     // cannot both complete in the same colour clock, because they are
     // granted different slots, so the priority here never actually
     // arbitrates -- it is here to make the mux total.
-    wire        reg_we   = cpu_we | cop_we | bpl_we;
+    wire        reg_we   = cpu_we | cop_we | bpl_we | spr_rga_we;
     // The address DEFAULTS to the CPU's, because a READ needs it too --
     // and on a read cpu_we is low. Selecting the CPU's address only
     // when it is writing left every read looking at whatever Agnus
     // happened to be writing, so DMACONR, VPOSR and VHPOSR all returned
     // zero. Agnus's own writes take priority when they happen, and they
     // happen in DMA slots rather than in the CPU's.
-    wire [8:1]  reg_addr = cop_we ? cop_addr : (bpl_we ? bpl_addr : cpu_addr);
-    wire [15:0] reg_din  = cop_we ? cop_data : (bpl_we ? bpl_data : cpu_din);
+    wire [8:1]  reg_addr = cop_we     ? cop_addr
+                         : bpl_we     ? bpl_addr
+                         : spr_rga_we ? spr_rga_addr : cpu_addr;
+    wire [15:0] reg_din  = cop_we     ? cop_data
+                         : bpl_we     ? bpl_data
+                         : spr_rga_we ? spr_rga_data : cpu_din;
 
-    assign rga_we   = cop_we | bpl_we;
-    assign rga_addr = cop_we ? cop_addr : bpl_addr;
-    assign rga_data = cop_we ? cop_data : bpl_data;
+    // Three things write to the rest of the chipset: the copper, the
+    // bitplane fetch and the sprite engine. They cannot collide --
+    // each writes on the strength of a DMA slot and the allocator
+    // grants one at a time -- so this is a mux and not an arbiter.
+    assign rga_we   = cop_we | bpl_we | spr_rga_we;
+    assign rga_addr = cop_we ? cop_addr
+                    : bpl_we ? bpl_addr : spr_rga_addr;
+    assign rga_data = cop_we ? cop_data
+                    : bpl_we ? bpl_data : spr_rga_data;
 
     // ---- BPU, which Agnus needs and Denise owns ----------------------------
     //
@@ -174,7 +184,8 @@ module agnus8367 #(
         .we(reg_we), .addr(reg_addr), .din(reg_din), .dout(dout_beam),
         .hpos(hpos), .vpos(vpos), .lof(lof), .lol(lol), .pal_mode(pal_mode),
         .line_start(line_start), .frame_start(frame_start),
-        .hsync(hsync), .vsync(vsync), .hblank(hblank), .vblank(vblank)
+        .hsync(hsync), .vsync(vsync), .hblank(hblank), .vblank(vblank),
+        .vblend(vblend)
     );
 
     // VERTB is raised at the start of each frame, which is what makes
@@ -222,6 +233,11 @@ module agnus8367 #(
     // memory answers, and each client's acknowledgement is its latched
     // grant AND the memory's answer.
     logic [15:0] dout_dma;
+    // Only two bits of DMACON are wanted here -- DMAEN and SPREN, for
+    // the sprite engine. The allocator owns the register and acts on
+    // the rest of it itself; this is a tap, not a second copy.
+    logic [15:0] dmacon;
+    wire spr_dma_ena = dmacon[9] & dmacon[5];
     logic        cop_dma_req;
     wire         cop_dma_ack;
     logic        blt_dma_req, blt_busy, blt_zero;
@@ -293,14 +309,38 @@ module agnus8367 #(
         .clk(clk), .rst(rst), .cck(cck),
         .we(reg_we), .addr(reg_addr), .din(reg_din), .dout(dout_dma),
         .hpos(hpos), .display_window(display_window),
-        .dsk_req(dsk_req), .aud_req(aud_req), .spr_req(spr_req),
+        .dsk_req(dsk_req), .aud_req(aud_req), .spr_req(spr_dma_req),
         .bpl_req(bpl_dma_req), .cop_req(cop_dma_req), .blt_req(blt_dma_req),
         .cpu_req(cpu_req),
         .dsk_ack(g_dsk), .aud_ack(g_aud), .spr_ack(g_spr),
         .bpl_ack(g_bpl), .cop_ack(g_cop), .blt_ack(g_blt),
         .cpu_ack(cpu_ack), .refresh(refresh),
         .blt_busy(blt_busy), .blt_zero(blt_zero),
-        .dmacon_out()
+        .dmacon_out(dmacon)
+    );
+
+    // ---- the sprites ----------------------------------------------------------
+    //
+    // Denise draws them; Agnus runs them. This walks each sprite's list
+    // in memory and writes the words it fetches into Denise's SPRxPOS,
+    // SPRxCTL, SPRxDATA and SPRxDATB -- so the sprite requests are
+    // Agnus's own and not something handed to it from outside.
+    logic [7:0] spr_dma_req;
+
+    logic       spr_rga_we;
+    logic [8:1] spr_rga_addr;
+    logic [15:0] spr_rga_data;
+    logic       vblend;
+
+    agnus_sprdma u_spr (
+        .clk(clk), .rst(rst),
+        .we(reg_we), .addr(reg_addr), .din(reg_din),
+        .vpos(vpos[8:0]), .line_start(line_start),
+        .vblank(vblank), .vblend(vblend),
+        .dma_ena(spr_dma_ena),
+        .dma_req(spr_dma_req), .dma_ack(spr_ack), .dma_din(mem_din),
+        .rga_we(spr_rga_we), .rga_addr(spr_rga_addr),
+        .rga_data(spr_rga_data)
     );
 
     // ---- the pointers ---------------------------------------------------------

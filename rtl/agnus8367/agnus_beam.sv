@@ -93,7 +93,13 @@ module agnus_beam #(
     output var logic        hsync,
     output var logic        vsync,
     output var logic        hblank,
-    output var logic        vblank
+    output var logic        vblank,
+    // The LAST line of vertical blank, which is where a sprite list is
+    // picked up from the start -- the only line on which the sprite
+    // engine fetches SPRxPOS and SPRxCTL without a VSTOP match. It has
+    // to come from here because only the beam counter knows where the
+    // blank ends, programmable or not.
+    output var logic        vblend
 );
 
     localparam logic [8:0] A_VPOSR  = 9'h004;
@@ -303,6 +309,11 @@ module agnus_beam #(
     assign vsync  = (varbeamen && varvsyen)
                   ? ((v >= vsstrt) & (v < vsstop))
                   : ((v >= 11'(VSYNC_START)) & (v < 11'(VSYNC_END)));
+    wire [10:0] vbl_last = (varbeamen && varvben) ? (vbstop - 11'd1)
+                                                 : 11'(VBLANK_END - 1);
+
+    assign vblend = (v == vbl_last);
+
     assign hblank = varbeamen             ? hblank_prog : (h < 9'(HBLANK_END));
     assign vblank = (varbeamen && varvben) ? vblank_prog : (v < 11'(VBLANK_END));
 

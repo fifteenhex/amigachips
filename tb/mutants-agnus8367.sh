@@ -15,21 +15,27 @@ MUT_SRC="agnus8367/agnus8367.sv agnus8367/agnus_beam.sv \
 mut_init
 
 mutate "copper writes do not reach Agnus's own registers" agnus8367/agnus8367.sv '
-s = s.replace("    wire        reg_we   = cpu_we | cop_we | bpl_we;",
-              "    wire        reg_we   = cpu_we | bpl_we;")
+s = s.replace("    wire        reg_we   = cpu_we | cop_we | bpl_we | spr_rga_we;",
+              "    wire        reg_we   = cpu_we | bpl_we | spr_rga_we;")
 '
 
 mutate "the register read address follows whoever is writing" agnus8367/agnus8367.sv '
-s = s.replace("    wire [8:1]  reg_addr = cop_we ? cop_addr : (bpl_we ? bpl_addr : cpu_addr);",
-              "    wire [8:1]  reg_addr = cpu_we ? cpu_addr : (cop_we ? cop_addr : bpl_addr);")
+s = s.replace("""    wire [8:1]  reg_addr = cop_we     ? cop_addr
+                         : bpl_we     ? bpl_addr
+                         : spr_rga_we ? spr_rga_addr : cpu_addr;""",
+"""    wire [8:1]  reg_addr = cpu_we     ? cpu_addr
+                         : bpl_we     ? bpl_addr
+                         : spr_rga_we ? spr_rga_addr : cop_addr;""")
 '
 
 mutate "copper MOVEs are not passed to the chipset" agnus8367/agnus8367.sv '
-s = s.replace("    assign rga_we   = cop_we | bpl_we;", "    assign rga_we   = bpl_we;")
+s = s.replace("    assign rga_we   = cop_we | bpl_we | spr_rga_we;",
+              "    assign rga_we   = bpl_we | spr_rga_we;")
 '
 
 mutate "bitplane data is not written to BPLxDAT" agnus8367/agnus8367.sv '
-s = s.replace("    assign rga_we   = cop_we | bpl_we;", "    assign rga_we   = cop_we;")
+s = s.replace("    assign rga_we   = cop_we | bpl_we | spr_rga_we;",
+              "    assign rga_we   = cop_we | spr_rga_we;")
 '
 
 mutate "bitplane data goes to the wrong BPLxDAT" agnus8367/agnus8367.sv '
@@ -62,4 +68,102 @@ s = s.replace("    assign dout = dout_beam | dout_dma;", "    assign dout = dout
 mutate "the read bus leaves out DMACONR" agnus8367/agnus8367.sv '
 s = s.replace("    assign dout = dout_beam | dout_dma;", "    assign dout = dout_beam;")
 '
+# ---- the sprite engine ---------------------------------------------------
+#
+# Agnus runs the sprites: it walks each one's list in memory and writes
+# the words into Denise's registers. Every mutation here produces a
+# machine whose sprites are somewhere else, or nowhere.
+
+mutate "the position and data registers swap" agnus8367/agnus_sprdma.sv '
+s = s.replace("""    wire [1:0] reg_sel = ctl_line[ack_n]
+                       ? (first_word ? 2\x27d0 : 2\x27d1)    // POS, CTL
+                       : (first_word ? 2\x27d2 : 2\x27d3);   // DATA, DATB""",
+"""    wire [1:0] reg_sel = ctl_line[ack_n]
+                       ? (first_word ? 2\x27d2 : 2\x27d3)
+                       : (first_word ? 2\x27d0 : 2\x27d1);""")
+'
+
+mutate "the two words of a pair swap" agnus8367/agnus_sprdma.sv '
+s = s.replace("""    wire [1:0] reg_sel = ctl_line[ack_n]
+                       ? (first_word ? 2\x27d0 : 2\x27d1)    // POS, CTL
+                       : (first_word ? 2\x27d2 : 2\x27d3);   // DATA, DATB""",
+"""    wire [1:0] reg_sel = ctl_line[ack_n]
+                       ? (first_word ? 2\x27d1 : 2\x27d0)
+                       : (first_word ? 2\x27d3 : 2\x27d2);""")
+'
+
+mutate "nothing is written to Denise at all" agnus8367/agnus_sprdma.sv '
+s = s.replace("            if (ack_any) begin", "            if (1\x27b0) begin")
+'
+
+mutate "the sprite engine asks for no slots" agnus8367/agnus_sprdma.sv '
+s = s.replace("            dma_req[n] = (words[n] != 2\x27d0);",
+              "            dma_req[n] = 1\x27b0;")
+'
+
+# SPREN is checked TWICE -- here and in the slot allocator, which will
+# not grant a sprite slot without it -- so a mutation that removes one
+# of them cannot fail. Both go, which is the statement that matters:
+# with sprite DMA off nothing is fetched and nothing is written,
+# however the lists are set up, and that is what lets software take the
+# slots back for bitplanes.
+mutate "the sprite engine ignores SPREN" agnus8367/agnus_sprdma.sv '
+s = s.replace("                    words[n] <= (dma_ena && (next_ctl[n] || next_active[n]))",
+              "                    words[n] <= ((next_ctl[n] || next_active[n]))")
+' agnus8367/agnus_dma.sv '
+s = s.replace("        end else if (is_sprite && spren && spr_req[spr_n]) begin",
+              "        end else if (is_sprite && spr_req[spr_n]) begin")
+'
+
+mutate "three words a line instead of two" agnus8367/agnus_sprdma.sv '
+s = s.replace("                              ? 2\x27d2 : 2\x27d0;",
+              "                              ? 2\x27d3 : 2\x27d0;")
+'
+
+mutate "VSTART and VSTOP swap" agnus8367/agnus_sprdma.sv '
+s = s.replace("""                            vstop[n][7:0] <= dma_din[15:8];
+                            vstart[n][8]  <= dma_din[2];
+                            vstop[n][8]   <= dma_din[1];""",
+"""                            vstart[n][7:0] <= dma_din[15:8];
+                            vstop[n][8]    <= dma_din[2];
+                            vstart[n][8]   <= dma_din[1];""")
+'
+
+mutate "VSTART takes precedence over VSTOP" agnus8367/agnus_sprdma.sv '
+s = s.replace("""            if (vblank || vpos == vstop[n])
+                next_active[n] = 1\x27b0;
+            else if (vpos == vstart[n])
+                next_active[n] = 1\x27b1;""",
+"""            if (vpos == vstart[n])
+                next_active[n] = 1\x27b1;
+            else if (vblank || vpos == vstop[n])
+                next_active[n] = 1\x27b0;""")
+'
+
+mutate "vertical blank does not stop the sprites" agnus8367/agnus_sprdma.sv '
+s = s.replace("            if (vblank || vpos == vstop[n])", "            if (vpos == vstop[n])")
+'
+
+mutate "the list is never picked up" agnus8367/agnus_sprdma.sv '
+s = s.replace("            next_ctl[n] = vblend | (~vblank & (vpos == vstop[n]));",
+              "            next_ctl[n] = 1\x27b0;")
+'
+
+mutate "the list is picked up on every line" agnus8367/agnus_sprdma.sv '
+s = s.replace("            next_ctl[n] = vblend | (~vblank & (vpos == vstop[n]));",
+              "            next_ctl[n] = 1\x27b1;")
+'
+
+mutate "a sprite stays on after VSTOP" agnus8367/agnus_sprdma.sv '
+s = s.replace("""            else
+                next_active[n] = active[n];""",
+"""            else
+                next_active[n] = 1\x27b1;""")
+'
+
+mutate "the sprites all write sprite 0\x27s registers" agnus8367/agnus_sprdma.sv '
+s = s.replace("                rga_addr <= A_SPR0POS[8:1] + 8\x27({ack_n, reg_sel});",
+              "                rga_addr <= A_SPR0POS[8:1] + 8\x27({3\x27d0, reg_sel});")
+'
+
 mut_summary

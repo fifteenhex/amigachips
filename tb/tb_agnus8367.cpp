@@ -79,11 +79,17 @@ static void clk1(bool cck) {
 }
 static void colour(int n = 1) { for (int i = 0; i < n; i++) clk1(true); }
 
+// A write by BYTE offset, for the sprite registers -- which are a
+// block of eight per sprite and easier to name that way.
+static void wrb(int byte_off, uint16_t v);
+
 static void wr(int a, uint16_t v) {
     top->cpu_addr = a; top->cpu_we = 1; top->cpu_din = v;
     clk1(false);
     top->cpu_we = 0; top->cpu_addr = 0; top->cpu_din = 0; top->eval();
 }
+static void wrb(int byte_off, uint16_t v) { wr(byte_off >> 1, v); }
+
 static uint16_t rd(int a) {
     top->cpu_addr = a; top->cpu_we = 0; top->eval();
     uint16_t v = top->dout;
@@ -95,7 +101,7 @@ static void reset_chip() {
     top->rst = 1; top->cpu_we = 0; top->cpu_addr = 0; top->cpu_din = 0;
     top->cck = 0; top->ntsc = 0; top->lace = 0;
     top->dsk_req = 0; top->aud_req = 0; top->aud_reload = 0;
-    top->spr_req = 0; top->cpu_req = 0;
+    top->cpu_req = 0;
     top->mem_din = 0; top->mem_ack = 0;
     rga.clear(); seen_vertb = false; clear_counts();
     clk1(false); clk1(false);
@@ -191,7 +197,7 @@ int main(int argc, char **argv) {
     wr(A_DIWSTRT, 0x2C81); wr(A_DIWSTOP, 0xF4C1);
     wr(A_DDFSTRT, 0x0038); wr(A_DDFSTOP, 0x00D0);
     wr(A_BPLCON0, 0x1000);               // one bitplane
-    top->dsk_req = 1; top->aud_req = 0xF; top->spr_req = 0xFF;
+    top->dsk_req = 1; top->aud_req = 0xF;
     top->cpu_req = 1;
     bool bus_ok = true;
     for (int i = 0; i < 227 * 3; i++) {
@@ -217,13 +223,142 @@ int main(int argc, char **argv) {
 
     printf("\nPaula's DMA requests are answered\n");
     reset_chip();
+    // THE SPRITE REQUESTS ARE AGNUS'S OWN now: the engine walks each
+    // sprite's list in memory, and it is the LIST that says which
+    // lines a sprite is on -- so writing SPRxPOS and SPRxCTL from the
+    // CPU is not enough. The last line of vertical blank is where the
+    // engine reads them, and whatever is in memory there wins.
+    //
+    // So the list goes in memory: each sprite's pointer is zero, so
+    // they all read words 0 and 1, and the model answers VSTART 40 for
+    // the first and VSTOP 200 for the second.
+    ram[0] = 40 << 8;                    // SPRxPOS: VSTART = 40
+    ram[1] = 200 << 8;                   // SPRxCTL: VSTOP  = 200
+    for (int i = 2; i < 64; i++) ram[i] = 0x0000;   // the sprite data
     wr(A_DMACON, SET | DMAEN | 0x0010 | 0x000F | 0x0020);  // DSK|AUD|SPR
-    top->dsk_req = 1; top->aud_req = 0xF; top->spr_req = 0xFF;
+    top->dsk_req = 1; top->aud_req = 0xF;
+    // Past the last line of vblank, where the list is picked up, and
+    // past VSTART, where the data starts.
+    for (int i = 0; i < 227 * 60; i++) colour();
     clear_counts();
     colour(227);
     ckx("three disk slots per line", n_dsk, 3);
     ckx("four audio slots", n_aud, 4);
-    ckx("sixteen sprite slots", n_spr, 16);
+    ckx("sixteen sprite slots -- two for each of eight sprites",
+        n_spr, 16);
+
+    // AND EACH SPRITE WRITES ITS OWN REGISTERS. A core that wrote
+    // sprite 0's for all of them would show one sprite eight times
+    // over, which is a bug that looks like a very fast sprite.
+    bool spr7_dat = false, spr3_dat = false;
+    for (int i = 0; i < 227 * 2; i++) {
+        colour();
+        if (top->rga_we && top->rga_addr == ((0x144 + 8 * 7) >> 1))
+            spr7_dat = true;
+        if (top->rga_we && top->rga_addr == ((0x144 + 8 * 3) >> 1))
+            spr3_dat = true;
+    }
+    ck("sprite 7's data goes to SPR7DATA", spr7_dat);
+    ck("and sprite 3's to SPR3DATA", spr3_dat);
+
+    // AND A SPRITE THAT IS NOT ON THIS LINE ASKS FOR NOTHING, which is
+    // what makes sprites cheap: their slots are only used on the lines
+    // they cover. Past VSTOP, all eight stop -- and then they fetch
+    // two words each ONCE, which is the next list entry's position and
+    // control words, and stop again because those say nothing.
+    for (int i = 0; i < 227 * 150; i++) colour();   // past line 200
+    clear_counts();
+    colour(227 * 2);
+    printf("       %d sprite slots used in two lines past VSTOP\n", n_spr);
+    ck("past VSTOP the sprites stop using their slots", n_spr <= 16);
+
+    // ---- and the sprite words reach Denise ----------------------------------
+    //
+    // Agnus does not just fetch a sprite's data, it WRITES it into
+    // Denise's registers -- SPRxPOS and SPRxCTL on the line the list is
+    // picked up, SPRxDATA and SPRxDATB on every line the sprite is on.
+    // Getting that pair the wrong way round puts a sprite's position in
+    // its data and its data in its position, which draws nothing and
+    // moves nothing.
+    printf("\nthe sprite words reach Denise\n");
+    reset_chip();
+    // Sprite 0's list: VSTART 40, VSTOP 44, then data words.
+    ram[0] = 40 << 8;
+    ram[1] = 44 << 8;
+    ram[2] = 0xAAAA;                     // the first line's two words
+    ram[3] = 0x5555;
+    for (int i = 4; i < 64; i++) ram[i] = 0x1234;
+    wr(A_DMACON, SET | DMAEN | 0x0020);  // SPREN only
+    // Watch the RGA bus for writes to sprite 0's four registers.
+    int saw_pos = -1, saw_ctl = -1, saw_dat = -1, saw_datb = -1;
+    int pos_line = -1, dat_line = -1;
+    for (int i = 0; i < 227 * 60; i++) {
+        colour();
+        if (top->rga_we) {
+            int a = top->rga_addr;
+            // The FIRST of each: a sprite's list is picked up again at
+            // VSTOP, where the next entry's position and control words
+            // are fetched -- so keeping the last write would be looking
+            // at the end of the list rather than the start of it.
+            if (a == (0x140 >> 1) && saw_pos < 0) {
+                saw_pos  = top->rga_data;
+                pos_line = (int)top->vpos;
+            }
+            if (a == (0x142 >> 1) && saw_ctl < 0) saw_ctl = top->rga_data;
+            if (a == (0x144 >> 1) && saw_dat < 0) {
+                saw_dat  = top->rga_data;
+                dat_line = (int)top->vpos;
+            }
+            if (a == (0x146 >> 1) && saw_datb < 0) saw_datb = top->rga_data;
+        }
+    }
+    printf("       SPR0POS got %04x on line %d, SPR0DATA got %04x on line %d\n",
+           saw_pos, pos_line, saw_dat, dat_line);
+    ckx("SPR0POS was written with the list's first word", saw_pos, 40 << 8);
+    ckx("SPR0CTL with the second", saw_ctl, 44 << 8);
+    ck("and on the last line of vertical blank", pos_line >= 20 && pos_line <= 26);
+    ckx("SPR0DATA was written with the data that follows", saw_dat, 0xAAAA);
+    ckx("and SPR0DATB with the word after it", saw_datb, 0x5555);
+    ck("on the line the sprite starts, not before",
+       dat_line >= 40 && dat_line <= 41);
+
+    // SPREN gates all of it: with sprite DMA off, nothing is fetched
+    // and nothing is written, however the lists are set up. That is
+    // what lets software take the slots back for bitplanes.
+    reset_chip();
+    ram[0] = 40 << 8;
+    ram[1] = 200 << 8;
+    wr(A_DMACON, SET | DMAEN);           // DMAEN but NOT SPREN
+    bool any_spr_write = false;
+    for (int i = 0; i < 227 * 60; i++) {
+        colour();
+        if (top->rga_we && top->rga_addr >= (0x140 >> 1)
+                        && top->rga_addr <= (0x17E >> 1))
+            any_spr_write = true;
+    }
+    ck("with SPREN clear the sprite engine does nothing", !any_spr_write);
+
+    // AND VERTICAL BLANK STOPS IT. A sprite whose VSTART is inside the
+    // blank never starts: the comparison is suppressed there, which is
+    // why the first line a sprite can appear on is line $1A on a PAL
+    // machine and not line 0.
+    reset_chip();
+    ram[0] = 10 << 8;                    // VSTART 10 -- inside vblank
+    ram[1] = 20 << 8;                    // VSTOP 20 -- also inside it
+    for (int i = 2; i < 64; i++) ram[i] = 0x9999;
+    wr(A_DMACON, SET | DMAEN | 0x0020);
+    // TWO FRAMES, and that is not padding: the list is picked up at the
+    // last line of vertical blank, so the VSTART of 10 is only reached
+    // again on the NEXT frame -- a one-frame run would prove nothing
+    // and would quietly pass whatever the chip did.
+    bool any_data = false;
+    for (int i = 0; i < 227 * 330; i++) {
+        colour();
+        if (top->rga_we && top->rga_addr == (0x144 >> 1)
+                        && top->rga_data == 0x9999)
+            any_data = true;
+    }
+    ck("a sprite inside vertical blank never starts", !any_data);
 
     printf("\nreset\n");
     reset_chip();

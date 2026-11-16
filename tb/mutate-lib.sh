@@ -39,17 +39,29 @@ mut_init() {
 
 mut_cleanup() { [ -n "$MUT_WORK" ] && rm -rf "$MUT_WORK"; }
 
-# mutate <name> <file-under-rtl> <python snippet over the string `s`>
+# mutate <name> <file-under-rtl> <python snippet over the string `s`> \
+#        [<file> <snippet> ...]
+#
+# More than one file/snippet pair is allowed, and it is not a
+# convenience: some statements are made TWICE in different modules --
+# belt and braces, deliberately -- and a mutation that removes one of
+# them cannot fail. Such a mutation would be reported as uncovered
+# whatever the testbench did, so it has to remove both at once, and
+# then the pair of files is the honest shape of it.
 mutate() {
-    local name="$1" file="$2" snippet="$3"
+    local name="$1"
+    shift
     MUT_N=$((MUT_N + 1))
 
     rm -rf "$MUT_WORK/rtl"
     cp -r "$MUT_WORK/rtl-good" "$MUT_WORK/rtl"
 
-    # -I so a planted module in the work directory cannot be imported by
-    # the interpreter.
-    if ! python3 -I -c "
+    while [ $# -ge 2 ]; do
+        local file="$1" snippet="$2"
+        shift 2
+        # -I so a planted module in the work directory cannot be
+        # imported by the interpreter.
+        if ! python3 -I -c "
 import sys
 p = sys.argv[1]
 s = open(p).read()
@@ -58,10 +70,11 @@ $snippet
 assert s != before, 'MUTATION MATCHED NOTHING'
 open(p, 'w').write(s)
 " "$MUT_WORK/rtl/$file"; then
-        printf '  BROKEN  %-46s mutation did not apply\n' "$name"
-        MUT_RC=1
-        return
-    fi
+            printf '  BROKEN  %-46s mutation did not apply\n' "$name"
+            MUT_RC=1
+            return
+        fi
+    done
 
     local srcs=""
     for f in $MUT_SRC; do srcs="$srcs $MUT_WORK/rtl/$f"; done

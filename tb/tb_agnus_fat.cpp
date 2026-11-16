@@ -142,7 +142,7 @@ static void reset_chip() {
     top->rst = 1; top->cpu_we = 0; top->cpu_addr = 0; top->cpu_din = 0;
     top->cck = 0; top->ntsc = 0; top->lace = 0;
     top->dsk_req = 0; top->aud_req = 0; top->aud_reload = 0;
-    top->spr_req = 0; top->cpu_req = 0; top->mem_din = 0;
+    top->cpu_req = 0; top->mem_din = 0;
     last_row = last_col = -1; dram_cycles = 0; vertb_count = 0;
     precharges = 0; line_starts = 0; bpl_writes = 0;
     dstate_prev_ras = 1;

@@ -191,6 +191,17 @@ lint_off -rule UNUSEDSIGNAL -file "*/denise_bitplanes.sv" -match "*'fmode'[15:2]
 // implemented" in doc/agnus_alice.md.
 lint_off -rule UNUSEDSIGNAL -file "*/agnus_bpldma.sv" -match "*'fmode'[15:2]*"
 
+// The sprite engine wants DMAEN and SPREN out of DMACON and nothing
+// else: the allocator owns the register and acts on the rest of it
+// itself, so this is a tap rather than a second copy.
+lint_off -rule UNUSEDSIGNAL -file "*/agnus8367.sv" -match "*'dmacon'*"
+
+// The sprite engine watches writes to SPRxPOS and SPRxCTL for the
+// vertical comparison, which is bits 15..8 of each and bits 2 and 1 of
+// the control word. The rest of a sprite register -- the horizontal
+// start, ATTACH, and all of SPRxDATA and SPRxDATB -- is Denise's.
+lint_off -rule UNUSEDSIGNAL -file "*/agnus_sprdma.sv" -match "*'din'[7:3,0]*"
+
 // A flop with BOTH a declaration initialiser and a process assignment.
 // That is how you get a power-on value on an FPGA: Xilinx and Intel
 // both honour the initial value in the bitstream, so the chip comes up

@@ -16,6 +16,7 @@ slows down when the display gets wide.
 | **DMA allocator** | DMACON and the time-slot arbitration | **done** — the manual's counts and priority order |
 | **Bitplane DMA** | pointers, modulos, the display and fetch windows | **done** |
 | **Pointer DMA** | sprite, audio and disk pointers | **done** |
+| **Sprite DMA** | the sprite lists: the vertical comparison and the writes to Denise | **done** — 1083 cells / 199 flops |
 | **Copper** | MOVE, WAIT, SKIP; CDANG and BFD | **done** — 509 cells / 143 flops |
 | **Blitter** | 3 sources, any boolean function, shifts, masks, modulos, fill, line | **done** — 3850 cells / 417 flops |
 | **the chip** | `agnus8367.sv` | **done** |
@@ -126,6 +127,61 @@ is half of them.
 **BPL1DAT is fetched and written last** in each pass, because Denise
 loads every bitplane shifter when BPL1DAT is written. `agnus_bpldma`
 counts the planes down for exactly that reason.
+
+## The sprites
+
+Denise draws them; **Agnus runs them**. Each sprite is a list in memory
+— a position word, a control word, then two words of data per line, then
+the next entry — and `agnus_sprdma.sv` walks it: two DMA slots per
+sprite per line, with the fetched words written over the RGA bus into
+Denise's SPRxPOS, SPRxCTL, SPRxDATA and SPRxDATB.
+
+Which pair of registers a line's two words go into is the whole
+mechanism, and it is a vertical comparison:
+
+```
+if vertical blank, or this line is VSTOP:   stop the data
+else if this line is VSTART:                start the data
+
+if the last line of vblank, or this line is VSTOP and not in vblank:
+                                 the words are SPRxPOS and SPRxCTL
+else if the data is running:     the words are SPRxDATA and SPRxDATB
+```
+
+So **a sprite's list is self-describing**: the control words say where
+it starts and stops, and when it stops the next two words fetched are
+the *next entry's* control words. One sprite channel can therefore show
+several sprites down the screen, which is how an Amiga game gets more
+than eight objects out of eight sprites.
+
+**VSTOP takes precedence over VSTART**, and that is load-bearing: a
+sprite whose VSTART is at or behind the beam never starts, and the
+engine waits for VSTOP instead. It is how software disables a sprite
+without turning DMA off — point it at a list whose positions are already
+past. The testbench checks it on the line *after* a list whose VSTART
+and VSTOP are equal, because on that line itself both readings fetch the
+same pair of registers.
+
+**The list is picked up on the last line of vertical blank.** That is
+the only line on which POS and CTL are fetched without a VSTOP match,
+and it is why a program that enables sprite DMA mid-frame gets nothing
+until the next one.
+
+**A sprite's vertical position is nine bits** and SPRxPOS holds eight:
+bit 2 of SPRxCTL is VSTART's ninth bit and bit 1 is VSTOP's. Without
+them a sprite could not be placed below line 255.
+
+**The engine watches register writes too**, because software and the
+copper write SPRxPOS and SPRxCTL as well — a write to SPRxCTL while a
+sprite is running changes its VSTOP. A write to SPRxDATA is *not* a
+position, which a decode one address bit short would get wrong, and
+then a program writing sprite data would move its own sprite up the
+screen.
+
+Source: the algorithm is from the notes at the top of minimig's
+`agnus_spritedma.v`, which were worked out from hardware. The Hardware
+Reference Manual describes the sprite list from software's side and
+leaves the engine's rules to be inferred.
 
 ## The copper
 

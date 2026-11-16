@@ -1,0 +1,145 @@
+#!/usr/bin/env bash
+# mutants-agnus_sprdma.sh - the sprite DMA engine.
+#
+# The vertical comparison is the whole chip, and every mutation here is
+# a machine whose sprites are on the wrong lines, in the wrong place, or
+# nowhere. The one that matters most is VSTOP's precedence over VSTART:
+# without it a sprite whose list has been left behind the beam never
+# stops, and software's way of turning a sprite off stops working.
+#
+# See tb/mutate-lib.sh for why this exists.
+# SPDX-License-Identifier: GPL-2.0-only
+set -uo pipefail
+cd "$(dirname "${BASH_SOURCE[0]}")/.."
+. tb/mutate-lib.sh
+MUT_TOP=agnus_sprdma
+MUT_TB=tb/tb_agnus_sprdma.cpp
+MUT_SRC="agnus8367/agnus_sprdma.sv"
+MUT_INC="agnus8367"
+trap mut_cleanup EXIT
+mut_init
+
+mutate "VSTART takes precedence over VSTOP" agnus8367/agnus_sprdma.sv '
+s = s.replace("""            if (vblank || vpos == vstop[n])
+                next_active[n] = 1\x27b0;
+            else if (vpos == vstart[n])
+                next_active[n] = 1\x27b1;""",
+"""            if (vpos == vstart[n])
+                next_active[n] = 1\x27b1;
+            else if (vblank || vpos == vstop[n])
+                next_active[n] = 1\x27b0;""")
+'
+
+mutate "vertical blank does not stop a running sprite" agnus8367/agnus_sprdma.sv '
+s = s.replace("            if (vblank || vpos == vstop[n])", "            if (vpos == vstop[n])")
+'
+
+mutate "the list is never picked up" agnus8367/agnus_sprdma.sv '
+s = s.replace("            next_ctl[n] = vblend | (~vblank & (vpos == vstop[n]));",
+              "            next_ctl[n] = 1\x27b0;")
+'
+
+mutate "the list is picked up on every line" agnus8367/agnus_sprdma.sv '
+s = s.replace("            next_ctl[n] = vblend | (~vblank & (vpos == vstop[n]));",
+              "            next_ctl[n] = 1\x27b1;")
+'
+
+mutate "the list is picked up during the whole blank, not its last line" agnus8367/agnus_sprdma.sv '
+s = s.replace("            next_ctl[n] = vblend | (~vblank & (vpos == vstop[n]));",
+              "            next_ctl[n] = vblank | (~vblank & (vpos == vstop[n]));")
+'
+
+mutate "the VSTOP line fetches data, not the next entry" agnus8367/agnus_sprdma.sv '
+s = s.replace("            next_ctl[n] = vblend | (~vblank & (vpos == vstop[n]));",
+              "            next_ctl[n] = vblend;")
+'
+
+# NOT MUTATED: adding "| (vpos == vstart[n])" to the last branch cannot
+# change anything, because that branch is only reached when vpos is NOT
+# vstart -- the branch above has already taken that case. An equivalent
+# mutation is reported as uncovered however good the testbench is, so
+# the real statement is made instead: a sprite stays on between VSTART
+# and VSTOP rather than fetching only on the line it starts.
+mutate "a sprite is on for one line only" agnus8367/agnus_sprdma.sv '
+s = s.replace("""            else
+                next_active[n] = active[n];""",
+"""            else
+                next_active[n] = 1\x27b0;""")
+'
+
+mutate "the position and data registers swap" agnus8367/agnus_sprdma.sv '
+s = s.replace("""    wire [1:0] reg_sel = ctl_line[ack_n]
+                       ? (first_word ? 2\x27d0 : 2\x27d1)    // POS, CTL
+                       : (first_word ? 2\x27d2 : 2\x27d3);   // DATA, DATB""",
+"""    wire [1:0] reg_sel = ctl_line[ack_n]
+                       ? (first_word ? 2\x27d2 : 2\x27d3)
+                       : (first_word ? 2\x27d0 : 2\x27d1);""")
+'
+
+mutate "the two words of a pair swap" agnus8367/agnus_sprdma.sv '
+s = s.replace("""    wire [1:0] reg_sel = ctl_line[ack_n]
+                       ? (first_word ? 2\x27d0 : 2\x27d1)    // POS, CTL
+                       : (first_word ? 2\x27d2 : 2\x27d3);   // DATA, DATB""",
+"""    wire [1:0] reg_sel = ctl_line[ack_n]
+                       ? (first_word ? 2\x27d1 : 2\x27d0)
+                       : (first_word ? 2\x27d3 : 2\x27d2);""")
+'
+
+mutate "three words a line instead of two" agnus8367/agnus_sprdma.sv '
+s = s.replace("                              ? 2\x27d2 : 2\x27d0;",
+              "                              ? 2\x27d3 : 2\x27d0;")
+'
+
+mutate "one word a line" agnus8367/agnus_sprdma.sv '
+s = s.replace("                              ? 2\x27d2 : 2\x27d0;",
+              "                              ? 2\x27d1 : 2\x27d0;")
+'
+
+mutate "SPREN does not gate the fetch" agnus8367/agnus_sprdma.sv '
+s = s.replace("                    words[n] <= (dma_ena && (next_ctl[n] || next_active[n]))",
+              "                    words[n] <= ((next_ctl[n] || next_active[n]))")
+'
+
+mutate "VSTART and VSTOP swap in the control word" agnus8367/agnus_sprdma.sv '
+s = s.replace("""                            vstop[n][7:0] <= dma_din[15:8];
+                            vstart[n][8]  <= dma_din[2];
+                            vstop[n][8]   <= dma_din[1];""",
+"""                            vstart[n][7:0] <= dma_din[15:8];
+                            vstop[n][8]    <= dma_din[2];
+                            vstart[n][8]   <= dma_din[1];""")
+'
+
+mutate "VSTART comes from the control word, not the position word" agnus8367/agnus_sprdma.sv '
+s = s.replace("                            vstart[n][7:0] <= dma_din[15:8];",
+              "                            vstart[n][7:0] <= dma_din[7:0];")
+'
+
+mutate "the ninth bits of VSTART and VSTOP swap" agnus8367/agnus_sprdma.sv '
+s = s.replace("""                            vstart[n][8]  <= dma_din[2];
+                            vstop[n][8]   <= dma_din[1];""",
+"""                            vstart[n][8]  <= dma_din[1];
+                            vstop[n][8]   <= dma_din[2];""")
+'
+
+mutate "a register write does not reach the comparison" agnus8367/agnus_sprdma.sv '
+s = s.replace("            if (we && in_spr) begin", "            if (1\x27b0) begin")
+'
+
+mutate "a write to SPRxDATA is taken as a position" agnus8367/agnus_sprdma.sv '
+s = s.replace("                if (spr_r == 2\x27d0)", "                if (spr_r[0] == 1\x27b0)")
+'
+
+mutate "nothing is written to Denise" agnus8367/agnus_sprdma.sv '
+s = s.replace("            if (ack_any) begin", "            if (1\x27b0) begin")
+'
+
+mutate "the writes go to sprite 0 whichever sprite was fetched" agnus8367/agnus_sprdma.sv '
+s = s.replace("                rga_addr <= A_SPR0POS[8:1] + 8\x27({ack_n, reg_sel});",
+              "                rga_addr <= A_SPR0POS[8:1] + 8\x27({3\x27d0, reg_sel});")
+'
+
+mutate "the word counter never counts down" agnus8367/agnus_sprdma.sv '
+s = s.replace("                    words[n] <= words[n] - 2\x27d1;", "")
+'
+
+mut_summary

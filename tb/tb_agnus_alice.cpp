@@ -143,7 +143,7 @@ static void reset_chip() {
     top->rst = 1; top->cpu_we = 0; top->cpu_addr = 0; top->cpu_din = 0;
     top->cck = 0; top->ntsc = 0; top->lace = 0;
     top->dsk_req = 0; top->aud_req = 0; top->aud_reload = 0;
-    top->spr_req = 0; top->cpu_req = 0; top->mem_din = 0;
+    top->cpu_req = 0; top->mem_din = 0;
     planes_written.clear(); write_order.clear(); rows_seen.clear();
     row_of_plane.clear(); line_of_fetch.clear(); row_queue.clear(); line_no = 0;
     last_write_addr = -1; writes = 0; overruns = 0; line_starts = 0;

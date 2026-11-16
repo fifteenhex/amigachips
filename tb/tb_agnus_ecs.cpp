@@ -127,7 +127,7 @@ static void reset_chip() {
     top->rst = 1; top->cpu_we = 0; top->cpu_addr = 0; top->cpu_din = 0;
     top->cck = 0; top->lace = 0;
     top->dsk_req = 0; top->aud_req = 0; top->aud_reload = 0;
-    top->spr_req = 0; top->cpu_req = 0; top->mem_din = 0;
+    top->cpu_req = 0; top->mem_din = 0;
     line_starts = hsync_cycles = hblank_cycles = 0;
     vblank_lines = diw_lines = vertb_count = 0;
     clk1(false); clk1(false);
