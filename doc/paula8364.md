@@ -4,7 +4,7 @@ Status: **work in progress.** One of five blocks is done.
 
 | Block | What it is | Status |
 |---|---|---|
-| **Interrupt controller** | the whole machine's interrupt system: 14 sources, INTENA/INTREQ, the priority encoder, /IPL0–2 | **done** — 47 checks, 19 mutations, 215 cells / 33 flops |
+| **Interrupt controller** | the whole machine's interrupt system: 14 sources, INTENA/INTREQ, the priority encoder, /IPL0–2 | **done** — 46 checks, 19 mutations, 215 cells / 33 flops |
 | Audio | four DMA channels: period, volume, length, the 8-bit DACs | — |
 | Floppy | MFM encode and decode, word sync against DSKSYNC, disk DMA | — |
 | UART | SERDAT/SERDATR/SERPER, the serial port proper | — |

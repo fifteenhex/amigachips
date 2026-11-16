@@ -32,7 +32,7 @@ lint: clean
 passed: 0 failure(s)     <- tb_cia8520,     106 checks
 passed: 0 failure(s)     <- tb_cia8520_bus,  19 checks
 passed: 0 failure(s)     <- tb_gary5719,     64 checks
-passed: 0 failure(s)     <- tb_paula_int,    47 checks
+passed: 0 failure(s)     <- tb_paula_int,    46 checks
 amigachips: all checks passed
 
 $ make mutants
