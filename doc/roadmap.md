@@ -44,7 +44,7 @@ below has failure modes that boot an Amiga.
 | **Budgie** | 390537 (?) | — | A1200 bus controller | — |
 | **Fat Gary** | 390540 | PLCC-? | A3000/A4000 bus controller: the 32-bit decode, port sizes, the bus timeout | **done** — [doc](fatgary.md) |
 | **Ramsey** | 390541 | PLCC-? | A3000/A4000 DRAM controller (rev 4 and rev 7 differ) | **done** — `rtl/ramsey/` |
-| **Super Buster** | 390539 | PGA/PLCC | A3000/A4000 Zorro III bus controller | — |
+| **Super Buster** | 390539 | PGA/PLCC | A3000/A4000 Zorro III bus controller | **core done** — [doc](superbuster.md); cycle timing is a model |
 | **Amber** | 390538 | PLCC-? | A3000 flicker fixer / line doubler | **done** — [doc](amber.md) |
 | **DMAC** | 390563 / 8727 (?) | — | SCSI DMA controller: A3000 internal, A2091, A590 | **done** — [doc](dmac.md) |
 
