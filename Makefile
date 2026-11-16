@@ -22,7 +22,7 @@ YOSYS     ?= yosys
 
 VFLAGS := --cc --exe --build -j 0 -O2 --x-assign fast --x-initial fast
 VINC   := -Irtl/common -Irtl/cia8520 -Irtl/gary5719 -Irtl/paula8364 \
-          -Irtl/denise8362 -Irtl/agnus8367 -Irtl/kbd6570 -Irtl/gayle
+          -Irtl/denise8362 -Irtl/agnus8367 -Irtl/kbd6570 -Irtl/gayle -Irtl/akiko -Irtl/ramsey
 VLT    := rtl/amigachips.vlt
 
 COMMON := rtl/common/ac_edge.sv
@@ -40,7 +40,7 @@ BLOCKS := cia8520 cia8520_bus gary5719 \
           denise_collision denise_colortable denise_mouse denise8362 \
           agnus_beam agnus_copper agnus_blitter agnus_dma \
           agnus_bpldma agnus_ptrdma agnus8367 \
-          kbd6570 gayle
+          kbd6570 gayle akiko ramsey
 
 CIA_CORE := rtl/cia8520/cia8520.sv \
             rtl/cia8520/cia8520_timer.sv \
@@ -60,6 +60,8 @@ SRC_paula_floppy := rtl/paula8364/paula_floppy.sv
 
 SRC_kbd6570       := rtl/kbd6570/kbd6570.sv
 SRC_gayle         := rtl/gayle/gayle.sv
+SRC_akiko         := rtl/akiko/akiko.sv
+SRC_ramsey        := rtl/ramsey/ramsey.sv
 
 SRC_agnus_beam    := rtl/agnus8367/agnus_beam.sv
 SRC_agnus_copper  := rtl/agnus8367/agnus_copper.sv
@@ -110,10 +112,10 @@ LINT_TOPS := cia8520 cia8520_bus cia8520_pins gary5719 gary5719_pins \
              denise_collision denise_colortable denise_mouse denise8362 \
              agnus_beam agnus_copper agnus_blitter agnus_dma \
              agnus_bpldma agnus_ptrdma agnus8367 \
-             kbd6570 gayle gayle \
-          kbd6570 gayle agnus_dma \
+             kbd6570 gayle akiko ramsey ramsey akiko gayle \
+          kbd6570 gayle akiko ramsey agnus_dma \
           agnus_bpldma agnus_ptrdma agnus8367 \
-          kbd6570 gayle
+          kbd6570 gayle akiko ramsey
 
 SRC_cia8520_pins  := $(SRC_cia8520_bus) rtl/cia8520/cia8520_pins.sv
 SRC_gary5719_pins := $(SRC_gary5719) rtl/gary5719/gary5719_pins.sv

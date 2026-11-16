@@ -43,7 +43,7 @@ below has failure modes that boot an Amiga.
 | **Gayle** | 5721 / 391010 (?) | PLCC-? | A600/A1200 Gary replacement, plus the IDE interface, PCMCIA and ROM mapping | **done** — `rtl/gayle/` |
 | **Budgie** | 390537 (?) | — | A1200 bus controller | — |
 | **Fat Gary** | 390540 | PLCC-? | A3000/A4000 bus controller and DMA arbitration | — |
-| **Ramsey** | 390541 | PLCC-? | A3000/A4000 DRAM controller (rev 4 and rev 7 differ) | — |
+| **Ramsey** | 390541 | PLCC-? | A3000/A4000 DRAM controller (rev 4 and rev 7 differ) | **done** — `rtl/ramsey/` |
 | **Super Buster** | 390539 | PGA/PLCC | A3000/A4000 Zorro III bus controller | — |
 | **Amber** | 390538 | PLCC-? | A3000 flicker fixer / line doubler | — |
 | **DMAC** | 390563 / 8727 (?) | — | SCSI DMA controller: A3000 internal, A2091, A590 | — |
@@ -54,7 +54,7 @@ below has failure modes that boot an Amiga.
 |---|---|---|---|---|
 | **Alice** | 8374 / 391010 (?) | PLCC-120 | the AGA Agnus: DMA, copper, blitter, 32-bit fetches | — |
 | **Lisa** | 391227 (?) | PLCC-120 | the AGA Denise: 8 bitplanes, 256 colours from 24-bit, HAM8, sprite scaling | — |
-| **Akiko** | 391563 | PLCC-? | CD32 only: chunky-to-planar conversion, the CD-ROM controller, I²C to the NVRAM | — |
+| **Akiko** | 391563 | PLCC-? | CD32 only: chunky-to-planar conversion, the CD-ROM controller, I²C to the NVRAM | **done** (C2P + ID; CD and I²C are recorded gaps) — `rtl/akiko/` |
 
 Paula is unchanged from OCS through AGA, so the 8364 entry covers every
 machine.

@@ -1,0 +1,299 @@
+// ramsey.sv - Ramsey: the A3000/A4000 DRAM controller.
+//
+// Ramsey drives up to 16 MB of 32-bit Fast RAM on the motherboard. It
+// multiplexes addresses into row and column halves, generates /RAS and
+// /CAS, refreshes the DRAM on a timer, and optionally runs page-mode and
+// burst cycles for a 68030's cache line fills.
+//
+//   $DE0003  control register
+//   $DE0043  version register -- $0D on a RAMSEY-04, $0F on a -07
+//
+// CONTROL REGISTER
+//   0  PAGE     page mode
+//   1  BURST    respond to /CBREQ and run 68030 burst cycles
+//   2  WRAP     during a burst, allow all four longwords to occur; with
+//               it clear the burst continues only while A3,A2 increase
+//   3  RAMWIDTH 4-megabit (1M x 4) parts
+//   7..6 refresh rate
+//
+// THE VERSION REGISTER IS LOAD-BEARING, not decoration. Page mode is
+// broken on the original A3000's RAMSEY-04 ($0D) and crashes an A4000,
+// so software is expected to read the version and refuse to enable it.
+// A recreation that reported the wrong version would have configuration
+// tools turn on a mode the silicon cannot do -- which is why the
+// version is a parameter here rather than a constant, and why the
+// control register stores PAGE even on a revision that cannot honour
+// it: refusing the write would hide the problem from the tool whose job
+// is to notice it.
+//
+// REFRESH IS NOT OPTIONAL and the rate is not a performance knob in the
+// usual sense: DRAM forgets. The rate field trades memory bandwidth
+// against margin, and the reported default on real machines is 238
+// clocks between refreshes.
+//
+// UNVERIFIED: the control register's bit 3 and the refresh-rate field's
+// position. The A3000+ specification documents PAGE, BURST and WRAP as
+// bits 0, 1 and 2 and names a RAM-width bit and refresh-rate bits
+// without this project having a copy that pins their positions down.
+// They are parameters of the decode below, and the refresh divisor
+// values (154, 238, 380, disabled) are the figures configuration tools
+// report.
+//
+// SPDX-License-Identifier: GPL-2.0-only
+// Copyright (C) 2026 amigachips contributors
+
+`default_nettype none
+
+module ramsey #(
+    // $0D is a RAMSEY-04, $0F a -07. See the note above: software reads
+    // this to decide whether page mode is safe.
+    parameter logic [7:0] VERSION = 8'h0F,
+
+    // Clocks between refreshes, selected by the rate field.
+    parameter int REFRESH_0 = 154,
+    parameter int REFRESH_1 = 238,
+    parameter int REFRESH_2 = 380
+) (
+    input  var logic         clk,
+    input  var logic         rst,
+
+    // ---- register access ----
+    input  var logic [23:1]  addr,
+    input  var logic         as_n,
+    input  var logic         rw,
+    input  var logic [7:0]   din,
+    output var logic [7:0]   dout,
+    output var logic         dout_oe,
+
+    // ---- the memory request ----
+    input  var logic         mem_req,
+    input  var logic         mem_wr,
+    input  var logic [23:2]  mem_addr,
+    output var logic         mem_ack,
+
+    // ---- the DRAM ----
+    output var logic         ras_n,
+    output var logic         cas_n,
+    output var logic         we_n,
+    output var logic [10:0]  dram_addr,   // the multiplexed half
+    output var logic         refresh_cyc  // this is a refresh, not an access
+);
+
+    localparam logic [23:1] A_CTRL = 23'(24'hDE0003 >> 1);
+    localparam logic [23:1] A_VERS = 23'(24'hDE0043 >> 1);
+
+    wire acc      = ~as_n;
+    wire sel_ctrl = acc & (addr == A_CTRL);
+    wire sel_vers = acc & (addr == A_VERS);
+
+    logic [7:0] ctrl;
+
+    always_ff @(posedge clk) begin
+        if (rst)
+            ctrl <= 8'h00;
+        else if (sel_ctrl && !rw)
+            ctrl <= din;
+    end
+
+    wire       page_mode = ctrl[0];
+    wire       burst     = ctrl[1];
+    // BURST and WRAP are stored and read back and NOTHING ACTS ON
+    // THEM: burst mode needs the /CBREQ and /CBACK handshake with a
+    // 68030, which this module has no pins for. A recorded gap with a
+    // named lint waiver -- see doc/ramsey.md -- rather than a dead
+    // alias wire to quiet the linter.
+    wire       wrap      = ctrl[2];
+    wire       ramwidth  = ctrl[3];
+    wire [1:0] refrate   = ctrl[7:6];
+
+    always_comb begin
+        dout    = 8'h00;
+        dout_oe = 1'b0;
+        if (rw && sel_ctrl) begin
+            dout    = ctrl;
+            dout_oe = 1'b1;
+        end else if (rw && sel_vers) begin
+            dout    = VERSION;
+            dout_oe = 1'b1;
+        end
+    end
+
+    // ---- the refresh timer -------------------------------------------------
+    //
+    // A rate field of 3 disables refresh entirely, which is a thing the
+    // register can express and a thing that destroys the contents of
+    // memory. It is honoured rather than clamped: a recreation that
+    // quietly kept refreshing would hide a configuration mistake that
+    // on real hardware corrupts RAM.
+    localparam int RW_ = 10;
+
+    logic [RW_-1:0] ref_cnt;
+    logic           ref_pending;
+
+    wire [RW_-1:0] ref_top =
+        (refrate == 2'd0) ? RW_'(REFRESH_0) :
+        (refrate == 2'd1) ? RW_'(REFRESH_1) :
+        (refrate == 2'd2) ? RW_'(REFRESH_2) : RW_'(0);
+
+    wire refresh_off = (refrate == 2'd3);
+
+    always_ff @(posedge clk) begin
+        if (rst) begin
+            ref_cnt     <= '0;
+            ref_pending <= 1'b0;
+        end else if (refresh_off) begin
+            ref_cnt <= '0;
+        end else if (ref_cnt >= ref_top) begin
+            ref_cnt     <= '0;
+            ref_pending <= 1'b1;
+        end else begin
+            ref_cnt <= ref_cnt + 1'b1;
+            if (refresh_cyc)
+                ref_pending <= 1'b0;
+        end
+    end
+
+    // ---- the cycle ------------------------------------------------------------
+    //
+    // A DRAM access is: row address out, /RAS low, switch to the column
+    // address, /CAS low, data, both high. A refresh is a /RAS-only cycle
+    // -- the DRAM's internal counter supplies the row -- and it takes
+    // priority over an access, because the alternative is losing memory.
+    typedef enum logic [2:0] {
+        ST_IDLE,
+        ST_ROW,       // row address presented, /RAS going low
+        ST_COL,       // column address presented, /CAS going low
+        ST_DATA,      // the access completes
+        ST_PAGE_OPEN, // page mode: row still open, waiting for the next
+        ST_PRECHARGE, // both high again; DRAM needs this before the next
+        ST_REFRESH
+    } state_t;
+
+    state_t state;
+
+    // Which half of the address is on the pins. THE ROW IS THE HIGH
+    // BITS and the column the low ones, and that way round is the whole
+    // reason page mode exists: consecutive addresses then share a row,
+    // so a run of them costs one row time and a /CAS strobe each. With
+    // the halves swapped -- which is how this was first written -- every
+    // sequential access lands in a different row and page mode cannot
+    // help at all, which is a performance bug that nothing else notices.
+    //
+    // With 4-megabit parts both halves are one bit wider, so a narrower
+    // part leaves the top pin at zero.
+    wire [10:0] col_addr = ramwidth ? mem_addr[12:2]
+                                    : {1'b0, mem_addr[11:2]};
+    wire [10:0] row_addr = ramwidth ? mem_addr[23:13]
+                                    : {1'b0, mem_addr[21:12]};
+
+    // The row currently open, for page mode's same-row test, and how
+    // long it has been open -- DRAM limits /RAS low time.
+    logic [10:0] open_row;
+    logic [7:0]  page_cnt;
+    localparam logic [7:0] PAGE_MAX = 8'd64;
+
+    always_ff @(posedge clk) begin
+        if (rst) begin
+            state       <= ST_IDLE;
+            ras_n       <= 1'b1;
+            cas_n       <= 1'b1;
+            we_n        <= 1'b1;
+            dram_addr   <= '0;
+            open_row    <= '0;
+            page_cnt    <= '0;
+            mem_ack     <= 1'b0;
+            refresh_cyc <= 1'b0;
+        end else begin
+            mem_ack <= 1'b0;
+
+            unique case (state)
+
+            ST_IDLE: begin
+                ras_n       <= 1'b1;
+                cas_n       <= 1'b1;
+                we_n        <= 1'b1;
+                refresh_cyc <= 1'b0;
+                if (ref_pending && !refresh_off) begin
+                    // Refresh first. Memory contents beat latency.
+                    state       <= ST_REFRESH;
+                    refresh_cyc <= 1'b1;
+                    ras_n       <= 1'b0;
+                end else if (mem_req) begin
+                    dram_addr <= row_addr;
+                    open_row  <= row_addr;
+                    page_cnt  <= '0;
+                    state     <= ST_ROW;
+                end
+            end
+
+            ST_ROW: begin
+                ras_n     <= 1'b0;
+                dram_addr <= col_addr;
+                we_n      <= ~mem_wr;
+                state     <= ST_COL;
+            end
+
+            ST_COL: begin
+                cas_n <= 1'b0;
+                state <= ST_DATA;
+            end
+
+            ST_DATA: begin
+                mem_ack <= 1'b1;
+                cas_n   <= 1'b1;
+                // PAGE MODE leaves the row open and waits for the NEXT
+                // request. It must be a new one: testing mem_req here
+                // sees the access being acknowledged still asserted,
+                // and would re-run the same access forever.
+                if (page_mode)
+                    state <= ST_PAGE_OPEN;
+                else
+                    state <= ST_PRECHARGE;
+            end
+
+            ST_PAGE_OPEN: begin
+                page_cnt <= page_cnt + 8'd1;
+                // /RAS still low, /CAS high: the row is open and a
+                // further access in it costs only a /CAS strobe, which
+                // is where page mode's speed comes from.
+                ras_n <= 1'b0;
+                cas_n <= 1'b1;
+                if (ref_pending && !refresh_off) begin
+                    // Refresh ends the page. Memory contents first.
+                    state <= ST_PRECHARGE;
+                end else if (page_cnt >= PAGE_MAX) begin
+                    // DRAM has a maximum /RAS low time, so a page
+                    // cannot be held open indefinitely waiting for work.
+                    state <= ST_PRECHARGE;
+                end else if (mem_req && !mem_ack) begin
+                    if (row_addr == open_row) begin
+                        dram_addr <= col_addr;
+                        we_n      <= ~mem_wr;
+                        state     <= ST_COL;
+                    end else begin
+                        // A different row: the page has to close first.
+                        state <= ST_PRECHARGE;
+                    end
+                end
+            end
+
+            ST_PRECHARGE: begin
+                ras_n <= 1'b1;
+                cas_n <= 1'b1;
+                state <= ST_IDLE;
+            end
+
+            ST_REFRESH: begin
+                // /RAS-only refresh: the DRAM counts the rows itself.
+                ras_n       <= 1'b1;
+                refresh_cyc <= 1'b0;
+                state       <= ST_PRECHARGE;
+            end
+
+            endcase
+        end
+    end
+
+endmodule
+
+`default_nettype wire

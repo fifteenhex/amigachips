@@ -1,0 +1,96 @@
+#!/usr/bin/env bash
+# mutants-akiko.sh - Akiko's chunky-to-planar converter.
+#
+# The transpose is the whole chip. Every way of getting it wrong gives a
+# recognisable picture in the wrong colours, or mirrored in blocks of 32
+# pixels, so the mutations are all orderings and index slips.
+#
+# See tb/mutate-lib.sh for why this exists.
+# SPDX-License-Identifier: GPL-2.0-only
+set -uo pipefail
+cd "$(dirname "${BASH_SOURCE[0]}")/.."
+. tb/mutate-lib.sh
+MUT_TOP=akiko
+MUT_TB=tb/tb_akiko.cpp
+MUT_SRC="akiko/akiko.sv"
+MUT_INC="common akiko"
+trap mut_cleanup EXIT
+mut_init
+
+mutate "the transpose is mirrored: pixel 0 in the LSB" akiko/akiko.sv '
+s = s.replace("                r[31 - n] = pixel[n][p];", "                r[n] = pixel[n][p];")
+'
+
+mutate "the bit taken from each pixel is inverted in order" akiko/akiko.sv '
+s = s.replace("                r[31 - n] = pixel[n][p];", "                r[31 - n] = pixel[n][3\x27d7 - p];")
+'
+
+mutate "the plane order is reversed" akiko/akiko.sv '
+s = s.replace("    wire [31:0] c2p_long  = plane(rd_idx);",
+              "    wire [31:0] c2p_long  = plane(3\x27d7 - rd_idx);")
+'
+
+mutate "every read returns plane 0" akiko/akiko.sv '
+s = s.replace("    wire [31:0] c2p_long  = plane(rd_idx);",
+              "    wire [31:0] c2p_long  = plane(3\x27d0);")
+'
+
+mutate "the plane advances on both halves of a longword" akiko/akiko.sv '
+s = s.replace("            end else if (rd_c2p && addr[1]) begin", "            end else if (rd_c2p) begin")
+'
+
+mutate "the plane advances on the FIRST half" akiko/akiko.sv '
+s = s.replace("            end else if (rd_c2p && addr[1]) begin",
+              "            end else if (rd_c2p && !addr[1]) begin")
+'
+
+mutate "the two bytes of a written word are swapped" akiko/akiko.sv '
+s = s.replace("""                pixel[{wr_idx[3:0], 1\x27b0}] <= din[15:8];
+                pixel[{wr_idx[3:0], 1\x27b1}] <= din[7:0];""",
+"""                pixel[{wr_idx[3:0], 1\x27b0}] <= din[7:0];
+                pixel[{wr_idx[3:0], 1\x27b1}] <= din[15:8];""")
+'
+
+mutate "a write does not advance the pixel index" akiko/akiko.sv '
+s = s.replace("                wr_idx <= wr_idx + 5\x27d1;", "                wr_idx <= wr_idx;")
+'
+
+mutate "a write does not restart the read order" akiko/akiko.sv '
+s = s.replace("                rd_idx <= 3\x27d0;        // a write restarts the read order",
+              "                rd_idx <= rd_idx;")
+'
+
+mutate "the longword halves are read low first" akiko/akiko.sv '
+s = s.replace("    wire [15:0] c2p_word  = c2p_half ? c2p_long[15:0] : c2p_long[31:16];",
+              "    wire [15:0] c2p_word  = c2p_half ? c2p_long[31:16] : c2p_long[15:0];")
+'
+
+mutate "the identification value is wrong" akiko/akiko.sv '
+s = s.replace("    localparam logic [31:0] AKIKO_ID = 32\x27hC0FFEE00;",
+              "    localparam logic [31:0] AKIKO_ID = 32\x27hC0FFEE01;")
+'
+
+mutate "the identification register halves are swapped" akiko/akiko.sv '
+s = s.replace("    wire [15:0] id_word = addr[1] ? AKIKO_ID[15:0] : AKIKO_ID[31:16];",
+              "    wire [15:0] id_word = addr[1] ? AKIKO_ID[31:16] : AKIKO_ID[15:0];")
+'
+
+mutate "the C2P port is decoded at the wrong address" akiko/akiko.sv '
+s = s.replace("    wire sel_c2p = in_akiko & (addr[15:2] == 14\x27(9\x27h038 >> 2));",
+              "    wire sel_c2p = in_akiko & (addr[15:2] == 14\x27(9\x27h030 >> 2));")
+'
+
+mutate "the identification register overlaps the C2P port" akiko/akiko.sv '
+s = s.replace("    wire sel_id  = in_akiko & (addr[15:2] == 14\x27d0);",
+              "    wire sel_id  = in_akiko;")
+'
+
+mutate "nothing in Akiko is acknowledged" akiko/akiko.sv '
+s = s.replace("    assign dtack_pull = acc & in_akiko;", "    assign dtack_pull = 1\x27b0;")
+'
+
+mutate "everything is acknowledged, Akiko or not" akiko/akiko.sv '
+s = s.replace("    assign dtack_pull = acc & in_akiko;", "    assign dtack_pull = acc;")
+'
+
+mut_summary
