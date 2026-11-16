@@ -7,70 +7,102 @@ This file is the list and the running status. **Part numbers marked (?)
 need checking against a board or a datasheet** — they are from memory
 and memory is not a source.
 
-Order is by what is *verifiable*, not by what is exciting. A chip gets
-done when it has a core, a pin wrapper, a self-checking testbench and a
-mutation run; "it boots an Amiga" is not the bar, because every chip
-below has failure modes that boot an Amiga.
+Order is by what is *verifiable*, not by what is exciting. "It boots an
+Amiga" is not the bar, because every chip below has failure modes that
+boot an Amiga.
 
-## Where this has got to
+## The two deliverables, and what each chip has
 
-**Every chip in the list below now exists**, with a core, a
-self-checking testbench and a mutation suite, and every known bug in
-each one is reinjected by that suite and has to make the testbench fail.
+This project has **two** deliverables per chip, and conflating them is
+how a recreation ends up claiming more than it has:
 
-**Only two have a pin wrapper**: the CIA and Gary. For the rest the
-pinout is either not on this machine or not needed yet, and each chip's
-doc says which. That is the next piece of work and most of it needs
-documents rather than more RTL — which is why the one deliverable this
-project cannot fake is the one it has deferred.
+| | What it is | What it needs |
+|---|---|---|
+| **core** | a synchronous block with `out`/`oe` pin pairs instead of tristates, the registers, the behaviour | the chip's behaviour, which can be had from documents and cross-checked against open cores |
+| **pads** | the real pinout, the real bidirectional pads, the real drive type per pad, the real bus protocol | the chip's PINOUT, which is per-part information no amount of reasoning produces |
 
-The two biggest recorded gaps in the cores are both halves of AGA's wide
-fetch -- a 32-bit memory interface in [Alice](agnus_alice.md) and
-64-bit shifters in [Lisa](denise_lisa.md) -- and they go together.
-
-## Status
+So the status columns below are per deliverable, and a chip is only
+called **done** when it has both:
 
 | | Meaning |
 |---|---|
-| **done** | core + pin wrapper + testbench + mutations, all green |
-| **wip** | started, not finished -- the chip's doc says which blocks exist |
+| **done** | core + pads + testbench + mutations, all green |
+| **core** | core + testbench + mutations, all green; no pad layer yet |
+| **wip** | started, not finished — the chip's doc says which blocks exist |
 | — | not started |
+
+The **gaps** column names what a core does not do. A gap is a behaviour
+the real chip has that this one does not; it is recorded in the chip's
+doc, usually carries a named lint waiver, and where a register is
+involved the register is stored and read back so software's
+mode-setting still works. An empty cell means no known gap.
+
+## Where this has got to
+
+**Every chip in the list has a core**, a self-checking testbench and a
+mutation suite in which every known bug is reinjected and has to make
+the testbench fail. That is the goal — a recreation of every Amiga
+custom chip — met at the core level.
+
+**Two have pads**: the CIA and Gary. Those are the two whose pinouts are
+in documents that can be read on this machine (the A500/A2000 Gary
+Specification, and the 6526/8520 datasheets). For the rest the pinout is
+not here, and a pad layer written without one would be a fabrication
+dressed as a deliverable — so there is not one. **That makes 2 chips
+"done" and 22 "core" by this file's own definition**, and the README
+says the same.
+
+What would change that is documents, not RTL: the Amiga Hardware
+Reference Manual's pinout appendix, the Zorro II and III specifications,
+and the A3000/A4000 schematics. Fetching anything needs the user's
+permission, every time, so it is an offer rather than a plan.
 
 ## OCS — A1000, A500, A2000
 
-| Chip | Part | Package | Function | Status |
-|---|---|---|---|---|
-| **CIA** | 8520 ×2 | DIP-40, PLCC-44 | keyboard, mouse buttons, parallel + serial handshake, floppy control latch, timers, /INT2 and /INT6 | **done** — [doc](cia8520.md) |
-| **Gary** | 5719 | DIP-48 | bus glue: chip-select decode, /DTACK and /VPA generation, ROM overlay, floppy signal steering, reset | **done** — [doc](gary5719.md) |
-| **Paula** | 8364 | DIP-48, PLCC-52 | 4-channel audio DMA, the disk bit shifter, serial UART, the interrupt controller, paddle/POT inputs | **done** — [doc](paula8364.md) |
-| **Denise** | 8362 | DIP-48 | display: bitplane shifters, 8 sprites, playfield priority, collision detection, HAM, the 32-entry colour table | **done** — [doc](denise8362.md) |
-| **Agnus** | 8361 (NTSC) / 8367 (PAL) | DIP-84 | the big one: DMA time-slot allocation, beam counters, copper, blitter, bitplane/sprite/audio/disk DMA, DRAM refresh | **done** — [doc](agnus8367.md) |
-| **Fat Agnus** | 8370 / 8371 | DIP-84 | Agnus plus an on-chip DRAM controller and clock generation, 512K chip RAM | **done** — [doc](agnus8367.md#fat-agnus--8370--8371) |
-| **Buster** | 5721 (?) | DIP-48 (?) | A2000 Zorro II bus buffer and arbitration | **core done** — [doc](buster.md); no pin wrapper (pinout unknown) |
-| **Keyboard MCU** | 6500/1, 6570-036 | DIP-40 | the keyboard's own microcontroller: the KDAT/KCLK protocol into CIA-A, the handshake and resend, the reset warning | **done** — `rtl/kbd6570/` |
-| **Bridgette** | 8242 (?) | — | A3000 bus transceiver/buffer: /UDS and /LDS from SIZ and A0 | **core done** — [doc](bridgette.md); no pin wrapper |
+| Chip | Part | Function | core | pads | gaps |
+|---|---|---|---|---|---|
+| **CIA** | 8520 ×2 | keyboard, mouse buttons, parallel + serial handshake, floppy control latch, timers, /INT2 and /INT6 | ✓ | ✓ | — |
+| **Gary** | 5719 | bus glue: chip-select decode, /DTACK and /VPA generation, ROM overlay, floppy signal steering, reset | ✓ | ✓ | — |
+| **Paula** | 8364 | 4-channel audio DMA, the disk bit shifter, serial UART, the interrupt controller, paddle inputs | ✓ | — | audio modulation (ADKCON) |
+| **Denise** | 8362 | bitplane shifters, 8 sprites, playfield priority, collision detection, HAM, the colour table | ✓ | — | — |
+| **Agnus** | 8361/8367 | DMA slots, beam counters, copper, blitter, bitplane/sprite/audio/disk DMA, refresh | ✓ | — | blitter LINE and FILL |
+| **Fat Agnus** | 8370 / 8371 | Agnus plus a DRAM controller and clock generation, 512K chip RAM | ✓ | — | as Agnus |
+| **Buster** | 5721 (?) | Zorro II arbitration and bus buffers | ✓ | — | the cycle-level Zorro signals ([why](buster.md#what-needs-a-document)) |
+| **Keyboard MCU** | 6500/1, 6570-036 | the KDAT/KCLK protocol into CIA-A, the handshake and resend, the reset warning | ✓ | — | — |
+| **Bridgette** | 8242 (?) | A3000 bus buffer: /UDS and /LDS from SIZ and A0, byte lanes | ✓ | — | the 8-bit ports' byte lanes |
+
+Docs: [cia8520](cia8520.md), [gary5719](gary5719.md),
+[paula8364](paula8364.md), [denise8362](denise8362.md),
+[agnus8367](agnus8367.md), [buster](buster.md),
+[bridgette](bridgette.md).
 
 ## ECS — A500+, A600, A1200, A3000, A4000
 
-| Chip | Part | Package | Function | Status |
-|---|---|---|---|---|
-| **Fat(ter) Agnus** | 8372A / 8375 | DIP-84, PLCC-120 | ECS Agnus: 1 MB or 2 MB chip RAM, the programmable beam, DIWHIGH | **done** — [doc](agnus_ecs.md) |
-| **Super Denise** | 8373 | DIP-48, PLCC-52 | ECS display: border blank, sprites in the border, KILLEHB, super-hires | **done** — [doc](denise_super.md) |
-| **Gayle** | 5721 / 391010 (?) | PLCC-? | A600/A1200 Gary replacement, plus the IDE interface, PCMCIA and ROM mapping | **done** — `rtl/gayle/` |
-| **Budgie** | 390537 (?) | — | A1200 bus controller: the decode, port sizes, and waiting for Alice | **core done** — [doc](budgie.md); no pin wrapper |
-| **Fat Gary** | 390540 | PLCC-? | A3000/A4000 bus controller: the 32-bit decode, port sizes, the bus timeout | **done** — [doc](fatgary.md) |
-| **Ramsey** | 390541 | PLCC-? | A3000/A4000 DRAM controller (rev 4 and rev 7 differ) | **done** — `rtl/ramsey/` |
-| **Super Buster** | 390539 | PGA/PLCC | A3000/A4000 Zorro III bus controller | **core done** — [doc](superbuster.md); cycle timing is a model |
-| **Amber** | 390538 | PLCC-? | A3000 flicker fixer / line doubler | **done** — [doc](amber.md) |
-| **DMAC** | 390563 / 8727 (?) | — | SCSI DMA controller: A3000 internal, A2091, A590 | **done** — [doc](dmac.md) |
+| Chip | Part | Function | core | pads | gaps |
+|---|---|---|---|---|---|
+| **Fat(ter) Agnus** | 8372A / 8375 | 1 MB or 2 MB chip RAM, the programmable beam, DIWHIGH | ✓ | — | BEAMCON0's sync polarities, HCENTER |
+| **Super Denise** | 8373 | border blank, sprites in the border, KILLEHB, super-hires | ✓ | — | the genlock bits (BRDNTRAN, ZDCLKEN, EXTBLKEN) |
+| **Gayle** | 5721 / 391010 (?) | Gary's job on an A600/A1200, plus IDE, PCMCIA and ROM mapping | ✓ | — | — |
+| **Budgie** | 390537 (?) | A1200 decode, port sizes, holding the CPU off the chip bus | ✓ | — | a bus timeout, if it has one |
+| **Fat Gary** | 390540 | A3000/A4000 32-bit decode, port sizes, the bus timeout | ✓ | — | it cannot see anyone else's /DSACK |
+| **Ramsey** | 390541 | A3000/A4000 DRAM controller, page mode, refresh | ✓ | — | burst mode (BURST, WRAP) |
+| **Super Buster** | 390539 | Zorro III: the multiplexed cycle, multiple transfers, Zorro II compatibility | ✓ | — | the specified cycle timing, and the rarer cycle types |
+| **Amber** | 390538 | the A3000's line doubler | ✓ | — | field weaving, if the real chip does it |
+| **DMAC** | 390563 / 8727 (?) | SCSI DMA for the A590, A2091 and A3000 | ✓ | — | DAWR's pulse width, IO_DX |
+
+Docs: [agnus_ecs](agnus_ecs.md), [denise_super](denise_super.md),
+[budgie](budgie.md), [fatgary](fatgary.md),
+[superbuster](superbuster.md), [amber](amber.md), [dmac](dmac.md).
 
 ## AGA — A1200, A4000, CD32
 
-| Chip | Part | Package | Function | Status |
-|---|---|---|---|---|
-| **Alice** | 8374 / 391010 (?) | PLCC-120 | the AGA Agnus: eight bitplanes, 2 MB chip RAM | **done** — [doc](agnus_alice.md); FMODE's wide fetch is a recorded gap |
-| **Lisa** | 391227 (?) | PLCC-120 | the AGA Denise: 8 bitplanes, 256 colours from 24-bit, HAM8, BPLAM, PF2OF | **done** — [doc](denise_lisa.md) |
-| **Akiko** | 391563 | PLCC-? | CD32 only: chunky-to-planar conversion, the CD-ROM controller, I²C to the NVRAM | **done** (C2P + ID; CD and I²C are recorded gaps) — `rtl/akiko/` |
+| Chip | Part | Function | core | pads | gaps |
+|---|---|---|---|---|---|
+| **Alice** | 8374 | the AGA Agnus: eight bitplanes, 2 MB chip RAM | ✓ | — | FMODE's wide fetch |
+| **Lisa** | 391227 (?) | the AGA Denise: eight bitplanes, 256 colours of 24 bits, HAM8, BPLAM, PF2OF | ✓ | — | sprite palette offsets, SPRES, CLXCON2, 16-bit shifters |
+| **Akiko** | 391563 | CD32 only: chunky-to-planar, the chip identification | ✓ | — | the CD interface, I²C to the NVRAM |
+
+Docs: [agnus_alice](agnus_alice.md), [denise_lisa](denise_lisa.md).
 
 Paula is unchanged from OCS through AGA, so the 8364 entry covers every
 machine.

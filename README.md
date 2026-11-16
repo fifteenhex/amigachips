@@ -21,16 +21,27 @@ drive types — and each one gets a testbench that can fail.
 
 ## Current state
 
-**Every chip is done** — all twenty-four of them, OCS through AGA, each
-with a core, a self-checking testbench and a mutation suite in which
-every known bug is put back and has to make the testbench fail.
+**Every chip has a core** — all twenty-four of them, OCS through AGA,
+each with a self-checking testbench and a mutation suite in which every
+known bug is put back and has to make the testbench fail.
+
+**Two have a pad layer**: the CIA and Gary. Those are the two whose
+pinouts are in documents that can be read on this machine. A chip is
+only *done* in this project's own terms when it has both — see [the two
+deliverables](doc/roadmap.md#the-two-deliverables-and-what-each-chip-has)
+— so by that definition **2 are done and 22 are cores**, and the pad
+layer for the rest is blocked on pinouts rather than on RTL. A pad layer
+written without one would be a fabrication dressed as a deliverable.
 
 Verified **in simulation only**; nothing here has been on an FPGA or in
-an Amiga yet. And **only two have a pin wrapper** (the CIA and Gary):
-for the rest the pinout is either not on this machine or not needed
-yet, and each chip's doc says which. That is the honest shape of this
-project — the layer that makes a replacement part is the layer that
-needs documents rather than more RTL.
+an Amiga yet.
+
+Each chip's doc has a "what is not implemented" section, and
+[doc/roadmap.md](doc/roadmap.md) has them all in one column next to the
+chip they belong to. They are gaps in behaviour, named rather than
+discovered: where a register is involved it is stored and read back, so
+software's mode-setting still works, and most carry a lint waiver that
+has to be removed when the gap is closed.
 
 | | |
 |---|---|
@@ -54,10 +65,8 @@ mutants-denise_lisa:      all 30 mutations were caught
 
 **1426 checks across 40 testbenches, and all 650 mutations caught.**
 
-Each chip's doc ends with its open questions, and
-[doc/roadmap.md](doc/roadmap.md) has the whole list with what is left.
-The two biggest gaps inside the cores are the two halves of AGA's wide
-fetch: a 32-bit memory interface in Alice and 64-bit shifters in Lisa.
+Each chip's doc ends with its open questions — the things that need a
+board, a scope or a document rather than more thought.
 
 ## Building and checking
 
