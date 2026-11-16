@@ -38,8 +38,8 @@ s = s.replace("    wire six_planes   = (bpu == 4\x27d6);",
 '
 
 mutate "sprites never reach the collision detector" denise8362/denise8362.sv '
-s = s.replace("        .pix_en(pix_en), .planes(planes[5:0]), .spr_active(spr_active),",
-              "        .pix_en(pix_en), .planes(planes[5:0]), .spr_active(8\x27b0),")
+s = s.replace("        .pix_en(pix_en), .planes(planes), .spr_active(spr_active),",
+              "        .pix_en(pix_en), .planes(planes), .spr_active(8\x27b0),")
 '
 
 mutate "the colour table gets the raw planes, not the priority index" denise8362/denise8362.sv '

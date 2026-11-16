@@ -126,13 +126,13 @@ module denise8362 #(
         .index(index), .killehb(killehb)
     );
 
-    // Collision detection is over the first SIX planes on every part.
-    // AGA adds CLXCON2 for planes 7 and 8, which is not here -- see
-    // doc/denise_lisa.md.
-    denise_collision u_clx (
+    // Collision detection is over six planes up to ECS and eight on
+    // AGA, where CLXCON2 carries the two extra planes' enable and match
+    // bits.
+    denise_collision #(.PLANES(PLANES)) u_clx (
         .clk(clk), .rst(rst),
         .addr(addr), .we(we), .din(din), .dout(dout_collision),
-        .pix_en(pix_en), .planes(planes[5:0]), .spr_active(spr_active),
+        .pix_en(pix_en), .planes(planes), .spr_active(spr_active),
         .dblpf(dblpf)
     );
 

@@ -244,4 +244,39 @@ s = s.replace("    assign spres = (AGA != 0) ? bplcon3[7:6] : 2\x27d0;",
               "    assign spres = (AGA != 0) ? bplcon3[5:4] : 2\x27d0;")
 '
 
+# ---- CLXCON2 -------------------------------------------------------------
+
+mutate "CLXCON2 does nothing" denise8362/denise_collision.sv '
+s = s.replace("        end else if (we && addr == A_CLXCON2[8:1] && PLANES >= 8) begin",
+              "        end else if (1\x27b0) begin")
+'
+
+mutate "CLXCON2\x27s enable and match fields swap" denise8362/denise_collision.sv '
+s = s.replace("""            enbp2 <= din[7:6];
+            mvbp2 <= din[1:0];""",
+"""            enbp2 <= din[1:0];
+            mvbp2 <= din[7:6];""")
+'
+
+mutate "writing CLXCON leaves CLXCON2 alone" denise8362/denise_collision.sv '
+s = s.replace("""        end else if (we && addr == A_CLXCON[8:1]) begin
+            enbp2 <= 2\x27b00;
+            mvbp2 <= 2\x27b00;""",
+"""        end else if (1\x27b0) begin
+            enbp2 <= 2\x27b00;
+            mvbp2 <= 2\x27b00;""")
+'
+
+mutate "the extra planes are left out of the match" denise8362/denise_collision.sv '
+s = s.replace("    wire [7:0] bm8 = (PLANES >= 8) ? 8\x27(bm) : {2\x27b11, 6\x27(bm)};",
+              "    wire [7:0] bm8 = {2\x27b11, 6\x27(bm)};")
+'
+
+mutate "the two extra planes join the wrong playfields" denise8362/denise_collision.sv '
+s = s.replace("""    wire evenmatch    = bm8[1] & bm8[3] & bm8[5] & bm8[7];
+    wire oddmatch_raw = bm8[0] & bm8[2] & bm8[4] & bm8[6];""",
+"""    wire evenmatch    = bm8[1] & bm8[3] & bm8[5] & bm8[6];
+    wire oddmatch_raw = bm8[0] & bm8[2] & bm8[4] & bm8[7];""")
+'
+
 mut_summary

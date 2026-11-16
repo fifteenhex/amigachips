@@ -17,15 +17,15 @@ s = s.replace("    wire oddmatch = oddmatch_raw & (dblpf | evenmatch);",
 '
 
 mutate "odd and even plane groups swapped" denise8362/denise_collision.sv '
-s = s.replace("""    wire evenmatch = bm[1] & bm[3] & bm[5];
-    wire oddmatch_raw = bm[0] & bm[2] & bm[4];""",
-"""    wire evenmatch = bm[0] & bm[2] & bm[4];
-    wire oddmatch_raw = bm[1] & bm[3] & bm[5];""")
+s = s.replace("""    wire evenmatch    = bm8[1] & bm8[3] & bm8[5] & bm8[7];
+    wire oddmatch_raw = bm8[0] & bm8[2] & bm8[4] & bm8[6];""",
+"""    wire evenmatch    = bm8[0] & bm8[2] & bm8[4] & bm8[6];
+    wire oddmatch_raw = bm8[1] & bm8[3] & bm8[5] & bm8[7];""")
 '
 
 mutate "a disabled plane is required to be zero" denise8362/denise_collision.sv '
-s = s.replace("    wire [5:0] bm = (planes ~^ mvbp) | ~enbp;",
-              "    wire [5:0] bm = (planes ~^ mvbp) & enbp;")
+s = s.replace("    wire [PLANES-1:0] bm = (planes ~^ mvbp) | ~enbp;",
+              "    wire [PLANES-1:0] bm = (planes ~^ mvbp) & enbp;")
 '
 
 mutate "ENSP ignored: odd sprites always collide" denise8362/denise_collision.sv '

@@ -43,7 +43,11 @@
 
 `default_nettype none
 
-module denise_collision (
+module denise_collision #(
+    // 6 up to ECS, 8 on AGA: CLXCON2 adds the enable and match bits for
+    // planes 7 and 8, which CLXCON has no room for.
+    parameter int PLANES = 6
+) (
     input  var logic        clk,
     input  var logic        rst,
 
@@ -53,7 +57,7 @@ module denise_collision (
     output var logic [15:0] dout,
 
     input  var logic        pix_en,
-    input  var logic [5:0]  planes,      // this pixel's six bitplane bits
+    input  var logic [PLANES-1:0] planes, // this pixel's bitplane bits
     input  var logic [7:0]  spr_active,  // which sprites cover this pixel
     input  var logic        dblpf        // BPLCON0 DBLPF
 );
@@ -81,15 +85,49 @@ module denise_collision (
             clxcon <= din;
     end
 
-    wire [5:0] enbp = clxcon[11:6];
-    wire [5:0] mvbp = clxcon[5:0];
+    // CLXCON2 at $10E, AGA only: bits 7..6 are ENBP8 and ENBP7 and bits
+    // 1..0 are MVBP8 and MVBP7. CLXCON had no room for them, so the two
+    // extra planes got a register of their own.
+    //
+    // AND A WRITE TO CLXCON CLEARS IT, which is the same compatibility
+    // trick DIWHIGH uses: software written before AGA sets CLXCON and
+    // gets the behaviour it expects, whatever was left in CLXCON2 by
+    // whatever ran before it.
+    localparam logic [8:0] A_CLXCON2 = 9'h10E;
+
+    logic [1:0] enbp2, mvbp2;
+
+    always_ff @(posedge clk) begin
+        if (rst) begin
+            enbp2 <= 2'b00;
+            mvbp2 <= 2'b00;
+        end else if (we && addr == A_CLXCON[8:1]) begin
+            enbp2 <= 2'b00;
+            mvbp2 <= 2'b00;
+        end else if (we && addr == A_CLXCON2[8:1] && PLANES >= 8) begin
+            enbp2 <= din[7:6];
+            mvbp2 <= din[1:0];
+        end
+    end
+
+    wire [PLANES-1:0] enbp = (PLANES >= 8)
+                           ? PLANES'({enbp2, clxcon[11:6]})
+                           : PLANES'(clxcon[11:6]);
+    wire [PLANES-1:0] mvbp = (PLANES >= 8)
+                           ? PLANES'({mvbp2, clxcon[5:0]})
+                           : PLANES'(clxcon[5:0]);
 
     // A plane matches if it equals its match value, or is not enabled.
-    wire [5:0] bm = (planes ~^ mvbp) | ~enbp;
+    wire [PLANES-1:0] bm = (planes ~^ mvbp) | ~enbp;
 
     // Planes 1, 3, 5 are the odd playfield; 2, 4, 6 the even one.
-    wire evenmatch = bm[1] & bm[3] & bm[5];
-    wire oddmatch_raw = bm[0] & bm[2] & bm[4];
+    // With eight planes there are four of each, and the two extra ones
+    // join the playfields they belong to: plane 7 is odd and plane 8 is
+    // even.
+    wire [7:0] bm8 = (PLANES >= 8) ? 8'(bm) : {2'b11, 6'(bm)};
+
+    wire evenmatch    = bm8[1] & bm8[3] & bm8[5] & bm8[7];
+    wire oddmatch_raw = bm8[0] & bm8[2] & bm8[4] & bm8[6];
 
     // The undocumented part: in single-playfield mode the odd match also
     // needs the even match. See the note above.

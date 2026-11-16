@@ -494,6 +494,99 @@ int main(int argc, char **argv) {
          pixel12(), 0x0101);
     ck16("and nothing at the second", pixel12(), 0x0100);
 
+    // ---- CLXCON2: collisions over eight planes --------------------------------
+    //
+    // CLXCON has six enable bits and six match bits and no room for
+    // more, so AGA's two extra planes got a register of their own at
+    // $10E: bits 7..6 are ENBP8 and ENBP7 and bits 1..0 are MVBP8 and
+    // MVBP7.
+    //
+    // AND A WRITE TO CLXCON CLEARS IT, the same compatibility trick
+    // DIWHIGH uses -- software written before AGA sets CLXCON and gets
+    // what it expects, whatever the program before it left in CLXCON2.
+    printf("\nCLXCON2: collisions over eight planes\n");
+    reset_chip();
+    wr(A_BPLCON0, (uint16_t)(((8 & 7) << 12) | ((8 >> 3) << 4)));
+    // Plane 7 (bit 6) set, everything else clear. Enable planes 7 and 8
+    // with match values 1 and 0 -- which is what is on the screen -- and
+    // enable nothing else.
+    wr(0x098 >> 1, 0x0000);              // CLXCON: no planes enabled
+    wr(0x10E >> 1, 0x00C1);              // CLXCON2: ENBP7|ENBP8, MVBP7=1
+    for (int p = 7; p >= 1; p--) wr_plane(p, (p == 6) ? 0xFFFF : 0x0000);
+    wr_plane(0, 0x0000);
+    (void)rd(0x00E >> 1);                // clear CLXDAT
+    (void)pixel24();
+    uint16_t clx = rd(0x00E >> 1);
+    ck("planes 7 and 8 take part in collisions", (clx & 1) != 0);
+
+    // The match value matters: asking for plane 7 to be 0 when it is 1
+    // is not a match.
+    reset_chip();
+    wr(A_BPLCON0, (uint16_t)(((8 & 7) << 12) | ((8 >> 3) << 4)));
+    wr(0x098 >> 1, 0x0000);
+    wr(0x10E >> 1, 0x00C0);              // MVBP7 = 0, and the plane is 1
+    for (int p = 7; p >= 1; p--) wr_plane(p, (p == 6) ? 0xFFFF : 0x0000);
+    wr_plane(0, 0x0000);
+    (void)rd(0x00E >> 1);
+    (void)pixel24();
+    clx = rd(0x00E >> 1);
+    ck("and a mismatched plane 7 blocks the collision", (clx & 1) == 0);
+
+    // Writing CLXCON afterwards clears CLXCON2, so the two extra planes
+    // stop taking part -- which is how a program that knows nothing
+    // about CLXCON2 is unaffected by one that does.
+    wr(0x098 >> 1, 0x0000);              // the old way: no planes enabled
+    (void)rd(0x00E >> 1);
+    (void)pixel24();
+    clx = rd(0x00E >> 1);
+    ck("writing CLXCON clears CLXCON2, so nothing is required of them",
+       (clx & 1) != 0);
+
+    // WHICH PLAYFIELD each extra plane belongs to: plane 7 is odd and
+    // plane 8 is even, like every plane before them. Checked with one
+    // of them MATCHING and the other NOT, and against a sprite -- so
+    // the odd-plane and even-plane collision bits say which is which.
+    // With both planes matching, swapping them changes nothing, which
+    // is why the check above cannot see it.
+    //
+    // IN DUAL PLAYFIELD MODE, and that is not a detail: in SINGLE
+    // playfield mode the odd-plane match additionally requires the
+    // even-plane match -- the undocumented behaviour the game Rotor
+    // needs, see denise8362.md -- so a deliberately mismatched even
+    // plane would suppress the odd match too and there would be no
+    // collision to look at.
+    reset_chip();
+    wr(A_BPLCON0, (uint16_t)(((8 & 7) << 12) | ((8 >> 3) << 4) | 0x0400));
+    set_bank(0);
+    wr_color(17, 0x0F0F);                // so a visible sprite is obvious
+    wr(A_BPLCON2, 0x0004);               // PF1P = 4: the sprite in front
+    wr(0x098 >> 1, 0x0000);              // CLXCON: no planes required
+    // Both extra planes enabled and both asked to be 1; plane 7 IS and
+    // plane 8 is not, so the odd playfield matches and the even one
+    // does not.
+    wr(0x10E >> 1, 0x00C3);              // ENBP7|ENBP8, MVBP7=1, MVBP8=1
+    for (int p = 7; p >= 1; p--) wr_plane(p, (p == 6) ? 0xFFFF : 0x0000);
+    wr_plane(0, 0x0000);
+    // The sprite LAST: it is armed for sixteen pixels from the moment
+    // the beam reaches it, and every register write in between is a
+    // clock. Arming it first and then setting up eight bitplanes is
+    // fine for the pixels but makes the test harder to read than it
+    // needs to be.
+    top->hpos = 0x040; top->eval();
+    wrb(0x140, 0x0020);                  // SPR0POS
+    wrb(0x142, 0x0000);                  // SPR0CTL
+    wrb(0x144, 0xFFFF);                  // SPR0DATA: arms sprite 0
+    wrb(0x146, 0x0000);
+    (void)rd(0x00E >> 1);
+    uint32_t spr_px = pixel24();
+    clx = rd(0x00E >> 1);
+    printf("       the sprite pixel was %06x, CLXDAT = %04x\n",
+           spr_px, clx);
+    ck("plane 7 is an ODD plane: it collides with the sprite",
+       (clx & 0x0002) != 0);
+    ck("and plane 8 is an EVEN one, which does not match here",
+       (clx & 0x0020) == 0);
+
     // ---- the ECS features are still here --------------------------------------
     printf("\nLisa is a Super Denise too\n");
     reset_chip();

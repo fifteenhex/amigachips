@@ -145,6 +145,25 @@ in a dual-playfield screen: 0, 2, 4, 8, 16, 32, 64 or 128. On OCS it is
 fixed at 8, which is what limits a dual-playfield screen to eight
 colours a side. The values are from minimig's table.
 
+## CLXCON2: collisions over eight planes
+
+CLXCON has six enable bits and six match bits and no room for more, so
+AGA's two extra planes got a register of their own at `$10E`: bits 7..6
+are ENBP8 and ENBP7, bits 1..0 are MVBP8 and MVBP7.
+
+**And a write to CLXCON clears it** — the same compatibility trick
+DIWHIGH uses. Software written before AGA sets CLXCON and gets what it
+expects, whatever the program before it left in CLXCON2.
+
+The two extra planes join the playfields they belong to: **plane 7 is
+odd and plane 8 is even**, like every plane before them. Pinning that
+needs one of them matching and the other not, which in turn needs
+**dual playfield mode** — in single playfield mode the odd-plane match
+additionally requires the even-plane match (the undocumented Rotor
+behaviour, see [denise8362.md](denise8362.md#collision)), so a
+deliberately mismatched even plane suppresses the odd match too and
+there is no collision left to look at.
+
 ## The identification
 
 `$07C` reads **`$00F8`**, where Super Denise reads `$FFFC`. An AGA
@@ -156,9 +175,6 @@ other, and the ECS suite checks its own.
 
 Each is a recorded gap, and the lint waivers in `rtl/amigachips.vlt`
 name them.
-
-**CLXCON2** (`$10E`), which extends collision detection to planes 7 and
-8. Collision here is over the first six planes on every part.
 
 ## Area, and what the figure means
 
