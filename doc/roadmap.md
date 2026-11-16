@@ -98,8 +98,8 @@ Docs: [agnus_ecs](agnus_ecs.md), [denise_super](denise_super.md),
 
 | Chip | Part | Function | core | pads | gaps |
 |---|---|---|---|---|---|
-| **Alice** | 8374 | the AGA Agnus: eight bitplanes, 2 MB chip RAM | ✓ | — | FMODE's wide fetch |
-| **Lisa** | 391227 (?) | the AGA Denise: eight bitplanes, 256 colours of 24 bits, HAM8, BPLAM, PF2OF | ✓ | — | sprite palette offsets, SPRES, CLXCON2, 16-bit shifters |
+| **Alice** | 8374 | the AGA Agnus: eight bitplanes, FMODE's wide fetch, 2 MB chip RAM | ✓ | — | the sprite fetch width, BPAGEM, BSCAN2 |
+| **Lisa** | 391227 (?) | the AGA Denise: eight bitplanes, 64-bit shifters, 256 colours of 24 bits, HAM8, BPLAM, PF2OF | ✓ | — | sprite palette offsets, SPRES, CLXCON2 |
 | **Akiko** | 391563 | CD32 only: chunky-to-planar, the chip identification | ✓ | — | the CD interface, I²C to the NVRAM |
 
 Docs: [agnus_alice](agnus_alice.md), [denise_lisa](denise_lisa.md).

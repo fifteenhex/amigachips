@@ -79,6 +79,31 @@ HAM6 still works, and on AGA its four value bits go into *both* halves
 of the component — so an OCS HAM picture looks the same on an AGA
 machine.
 
+## FMODE: the wide fetch
+
+Lisa's shifters are **64 bits** wide, and that is what FMODE is for.
+Alice fetches 16, 32 or 64 bits of each plane per slot and writes them
+to BPLxDAT as consecutive words; Lisa assembles them into one shifter
+load, so a load is 16, 32 or 64 pixels deep. See
+[agnus_alice.md](agnus_alice.md#fmode-the-wide-fetch) for the fetching
+half.
+
+Two things have to be right and each is a check of its own:
+
+* **the first word written is the leftmost pixels**, so a single-word
+  fetch belongs at the *top* of a 64-bit shifter and not the bottom.
+  The assembly shifts each new word in at the bottom and the load
+  left-aligns by the fetch width.
+* **the load happens on the last word of plane 1**, not the first. On
+  the first, three quarters of the previous fetch would still be in the
+  shifters.
+
+The alignment is written against the shifter width and not against a
+hard 64, because on a six-plane part the shifter is one word wide and
+the alignment is then zero — a shift of 48 into a 16-bit register
+empties it, which is what the OCS suite caught the moment this was
+written the other way round.
+
 ## BPLAM and PF2OF
 
 **BPLAM** (BPLCON4 bits 15..8) is **XORed** into the bitplane colour
@@ -122,17 +147,10 @@ unlike SHRES it is not even reported yet.
 **CLXCON2** (`$10E`), which extends collision detection to planes 7 and
 8. Collision here is over the first six planes on every part.
 
-**The wide fetch.** Lisa's shifters are 16 bits, so a 64-bit FMODE fetch
-has nowhere to arrive — see [agnus_alice.md](agnus_alice.md), where the
-other half of that gap is. The two go together and they are the next
-piece of work on AGA: 64-bit shifters here, a 32-bit memory interface
-there.
-
 ## Area, and what the figure means
 
-`make area` reports Lisa as about 38 000 cells and 7 040 flops against
-Denise's 3 923 and 1 168. Nearly all of the difference is the colour
-table: 256 entries of 24 bits is 6 144 bits, which the generic
+`make area` reports Lisa as tens of thousands of cells against Denise's
+3 923, and most of the difference is the colour table: 256 entries of 24 bits is 6 144 bits, which the generic
 synthesis builds out of flip-flops because it has no RAM to map them
 to. On an FPGA it is one block RAM, and on the real chip it is a RAM
 too — the 8362's 32 registers are flops and Lisa's 256 are not, which

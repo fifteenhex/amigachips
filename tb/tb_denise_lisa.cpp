@@ -352,6 +352,92 @@ int main(int argc, char **argv) {
     ck16("plane 8 is playfield 2's top bit -- colour 16 + 8",
          pixel12(), 0x0118);
 
+    // ---- the wide fetch ------------------------------------------------------
+    //
+    // FMODE is where AGA's bandwidth comes from: Alice fetches 16, 32
+    // or 64 bits of each plane per slot and writes them to BPLxDAT as
+    // consecutive words, and Lisa assembles them into one shifter load.
+    // So a load is 16, 32 or 64 pixels deep, and the FIRST word written
+    // is the leftmost pixels -- which means a single-word fetch belongs
+    // at the TOP of a 64-bit shifter and not the bottom.
+    printf("\nFMODE: 16, 32 or 64 bits of each plane per fetch\n");
+    reset_chip();
+    set_bank(0);
+    wr_color(0, 0x0000);
+    wr_color(1, 0x0F00);                 // index 1: red
+    wr(A_BPLCON2, 0x0004);
+    wr(A_BPLCON0, 0x1000);               // ONE plane, so index = plane 1
+    wrb(0x1FC, 0x0000);                  // FMODE 0: one word
+    wr_plane(0, 0x8000);                 // one pixel set, at the left
+    ck24("with FMODE 0 the first pixel is set", pixel24(), 0xFF0000);
+    ck24("and the second is not", pixel24(), 0x000000);
+    for (int i = 0; i < 14; i++) (void)pixel24();
+    // ...and after sixteen pixels the shifter is empty: a single word
+    // is sixteen pixels however wide the shifter is.
+    wr_plane(0, 0x8000);
+    ck24("a new word starts again at the left", pixel24(), 0xFF0000);
+
+    // FMODE 3: four words, 64 pixels. The first word's top bit is the
+    // first pixel and the fourth word's bottom bit is the 64th.
+    reset_chip();
+    set_bank(0);
+    wr_color(0, 0x0000);
+    wr_color(1, 0x0F00);
+    wr(A_BPLCON2, 0x0004);
+    wr(A_BPLCON0, 0x1000);
+    wrb(0x1FC, 0x0003);                  // FMODE 3: four words
+    // Four words for plane 1, in the order Alice writes them. Only the
+    // LAST one loads the shifters, which is what has to be true: a load
+    // on the first word would show three words of the previous fetch.
+    wr_plane(0, 0x8000);                 // word 0: pixel 0 set
+    wr_plane(0, 0x0000);                 // word 1
+    wr_plane(0, 0x0001);                 // word 2: pixel 47 set
+    wr_plane(0, 0x0000);                 // word 3
+    ck24("pixel 0 of a 64-bit fetch is the first word's MSB",
+         pixel24(), 0xFF0000);
+    for (int i = 1; i < 47; i++) {
+        uint32_t v = pixel24();
+        if (v != 0x000000) {
+            printf("       pixel %d was not blank: %06x\n", i, v);
+            break;
+        }
+    }
+    ck24("pixel 47 is the third word's LSB", pixel24(), 0xFF0000);
+    for (int i = 48; i < 64; i++) (void)pixel24();
+    // The fetch is 64 pixels long: a fifth word would be the next
+    // fetch, and until it arrives there is nothing left to show.
+    ck24("and the fetch is 64 pixels, not 16", pixel24(), 0x000000);
+
+    // FMODE 1 and 2 are both 32-bit as far as the bitplanes go.
+    reset_chip();
+    set_bank(0);
+    wr_color(0, 0x0000);
+    wr_color(1, 0x0F00);
+    wr(A_BPLCON2, 0x0004);
+    wr(A_BPLCON0, 0x1000);
+    wrb(0x1FC, 0x0001);
+    wr_plane(0, 0x0000);                 // word 0: blank
+    wr_plane(0, 0x0001);                 // word 1: pixel 31 set
+    for (int i = 0; i < 31; i++) (void)pixel24();
+    ck24("FMODE 1 is a 32-bit fetch, so pixel 31 is the second word",
+         pixel24(), 0xFF0000);
+
+    // All eight planes, four words each, in Alice's order: plane 8
+    // first and plane 1 last, four words apiece. Only the last word of
+    // PLANE 1 may load the shifters.
+    reset_chip();
+    set_bank(0);
+    for (int n = 0; n < 32; n++) wr_color(n, (uint16_t)(0x0100 + n));
+    wr(A_BPLCON2, 0x0004);
+    wr(A_BPLCON0, (uint16_t)(((8 & 7) << 12) | ((8 >> 3) << 4)));
+    wrb(0x1FC, 0x0003);
+    for (int pl = 7; pl >= 0; pl--)
+        for (int w = 0; w < 4; w++)
+            wr_plane(pl, (w == 0 && pl == 0) ? 0x8000 : 0x0000);
+    ck16("eight planes of four words give index 1 at the first pixel",
+         pixel12(), 0x0101);
+    ck16("and nothing at the second", pixel12(), 0x0100);
+
     // ---- the ECS features are still here --------------------------------------
     printf("\nLisa is a Super Denise too\n");
     reset_chip();

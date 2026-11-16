@@ -185,6 +185,7 @@ module agnus8367 #(
     logic        bpl_dma_req;
     logic [20:1] bpl_dma_addr;
     wire         bpl_dma_ack;
+    logic        bpl_dma_more;
     logic [2:0]  fetch_plane;
     logic        display_window;
 
@@ -192,7 +193,8 @@ module agnus8367 #(
         .clk(clk), .rst(rst),
         .we(reg_we), .addr(reg_addr), .din(reg_din),
         .hpos(hpos), .vpos(vpos), .line_end(line_start), .bpu(bpu),
-        .dma_req(bpl_dma_req), .dma_addr(bpl_dma_addr),
+        .dma_req(bpl_dma_req), .dma_more(bpl_dma_more),
+        .dma_addr(bpl_dma_addr),
         .dma_ack(bpl_dma_ack),
         .fetch_plane(fetch_plane),
         .display_window(display_window),
@@ -255,12 +257,18 @@ module agnus8367 #(
         end else if (grant_any) begin
             // A new slot. If the memory answers in the same cycle there
             // is nothing to carry.
-            c_bpl <= g_bpl & ~mem_ack; c_cop <= g_cop & ~mem_ack;
+            c_bpl <= g_bpl & (~mem_ack | bpl_dma_more);
+            c_cop <= g_cop & ~mem_ack;
             c_blt <= g_blt & ~mem_ack; c_dsk <= g_dsk & ~mem_ack;
             c_aud <= mem_ack ? 4'd0 : g_aud;
             c_spr <= mem_ack ? 8'd0 : g_spr;
         end else if (mem_ack) begin
-            c_bpl <= 1'b0; c_cop <= 1'b0; c_blt <= 1'b0; c_dsk <= 1'b0;
+            // A bitplane fetch can be more than one word on AGA, and
+            // all of its words belong to the slot that was granted --
+            // so the memory stays selected until the last of them. The
+            // other clients fetch one word and are done.
+            c_bpl <= c_bpl & bpl_dma_more;
+            c_cop <= 1'b0; c_blt <= 1'b0; c_dsk <= 1'b0;
             c_aud <= 4'd0; c_spr <= 8'd0;
         end
     end

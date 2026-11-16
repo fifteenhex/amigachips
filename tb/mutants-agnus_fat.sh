@@ -111,6 +111,25 @@ mutate "BEAMCON0 is writable on an OCS part too" agnus8367/agnus_beam.sv '
 s = s.replace("        end else if (we && ECS != 0) begin", "        end else if (we) begin")
 '
 
+# FMODE is AGA's. On a six-plane part a write to $1FC must leave the
+# fetch alone -- a core that widened it anyway would write BPLxDAT four
+# times per plane, and Denise's 16-bit shifter would show the last of
+# the four and throw away three quarters of the picture.
+#
+# TWO guards stop that, and either on its own is enough: the register is
+# only written when PLANES >= 8, and the word count is forced to one
+# when PLANES < 8. So a mutation that removes one of them cannot fail,
+# and this one removes BOTH. The belt and the braces both stay --
+# "AGA's register is not there" and "a six-plane fetch is one word" are
+# different statements and each is worth making -- but the suite says
+# plainly that they overlap.
+mutate "a six-plane part widens its fetch too" agnus8367/agnus_bpldma.sv '
+s = s.replace("        if (PLANES < 8)\n            words = 3\x27d1;\n        else begin",
+              "        if (1\x27b0)\n            words = 3\x27d1;\n        else begin")
+s = s.replace("                if (PLANES >= 8 && addr == A_FMODE[8:1]) fmode <= din;",
+              "                if (addr == A_FMODE[8:1]) fmode <= din;")
+'
+
 mutate "the two generated clocks are the same" agnus8367/agnus_fat.sv '
 s = s.replace("    assign clk_cck = clkdiv[1];", "    assign clk_cck = clkdiv[0];")
 '

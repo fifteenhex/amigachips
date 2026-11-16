@@ -112,7 +112,14 @@ static void clk1(bool cck) {
 // A COLOUR CLOCK IS EIGHT MASTER CLOCKS: Alice has a DRAM controller
 // under it and a memory cycle takes several clocks, so a slot has to be
 // long enough to contain one. See tb_agnus_fat.cpp.
-static const int CLKS_PER_CCK = 8;
+// Not a constant: a 64-bit fetch is FOUR accesses on this core's
+// 16-bit memory interface, and four DRAM cycles do not fit in the eight
+// master clocks a colour clock normally gets here. The real Alice has a
+// 32-bit bus and does it in two, and runs its memory faster; the bus
+// width is a property of the PINS, which is the layer this project has
+// deferred. So the FMODE tests give the slot more clocks and check that
+// nothing overran -- see doc/agnus_alice.md.
+static int CLKS_PER_CCK = 8;
 static void colour(int n = 1) {
     for (int i = 0; i < n; i++) {
         clk1(true);
@@ -250,51 +257,62 @@ int main(int argc, char **argv) {
     wr(A_BPLCON0, (8 & 7) << 12 | (8 >> 3) << 4);
     wr(0x108 >> 1, 0x0800);              // BPL1MOD: the odd planes
     wr(0x10A >> 1, 0x0800);              // BPL2MOD: the even ones
+    // THE POINTERS GO IN THE HIGH REGISTER, not the low one. A base of
+    // $4000 * p in the low word overflows sixteen bits at plane 5 and
+    // wraps, so the planes are no longer in address order and "the
+    // highest row" stops being plane 8's -- which is exactly what the
+    // mutation that drops the top two planes from the modulo needs it
+    // to be. BPL1PTH's bits 4..0 are pointer bits 20..16, and pointer
+    // bit 16 is word $8000, so plane p starts at word $8000 * p.
     for (int p = 0; p < 8; p++) {
-        wr(A_BPL1PTH + 2 * p, 0x0000);
-        wr(A_BPL1PTH + 2 * p + 1, (uint16_t)(0x4000 * p + 0x1000));
+        wr(A_BPL1PTH + 2 * p, (uint16_t)p);
+        wr(A_BPL1PTH + 2 * p + 1, 0x0200);
     }
     wr(A_DMACON, SET | DMAEN | BPLEN);
     for (int i = 0; i < 227 * 60; i++) colour();
     {
-        std::vector<int> r0, r7;
-        for (auto &pr : row_of_plane) {
-            if (pr.second == 0) r0.push_back(pr.first);
-            if (pr.second == 7) r7.push_back(pr.first);
-        }
-        ck("both planes were fetched many times",
-           r0.size() > 4 && r7.size() > 4);
-
-        // The modulo here is $800 bytes, which is $400 words, which is
-        // exactly one DRAM row -- so a plane whose modulo is applied
-        // starts each line one row further on, and a plane whose modulo
-        // is skipped starts every line in the same row (its pointer
-        // only moves by the handful of words it fetched).
-        for (int pl : {0, 7}) {
-            std::vector<int> firsts;
-            int prev_line = -1;
-            for (size_t i = 0; i < row_of_plane.size(); i++) {
-                if (row_of_plane[i].second != pl) continue;
-                if (line_of_fetch[i] == prev_line) continue;
+        // LABEL-FREE, and it has to be: pairing a DRAM row with the
+        // plane whose BPLxDAT write followed it drifts by a plane or
+        // two at the start of a frame, so a check that says "plane 8's
+        // rows" is really saying "some plane's rows". What the modulo
+        // claims is that EVERY active pointer gains a row per line, and
+        // that is visible without labels: the lowest and the highest
+        // row used in a line both move up by exactly one.
+        //
+        // A core whose modulo loop stops at six leaves two pointers
+        // behind, and since those two are the highest addresses here,
+        // the highest row stops moving while the lowest carries on.
+        int min_row[64], max_row[64], lines = 0, prev_line = -1;
+        for (size_t i = 0; i < row_of_plane.size(); i++) {
+            int r = row_of_plane[i].first;
+            if (r < 0) continue;
+            if (line_of_fetch[i] != prev_line) {
                 prev_line = line_of_fetch[i];
-                firsts.push_back(row_of_plane[i].first);
+                if (lines >= 64) break;
+                lines++;
+                min_row[lines - 1] = r;
+                max_row[lines - 1] = r;
+            } else {
+                if (r < min_row[lines - 1]) min_row[lines - 1] = r;
+                if (r > max_row[lines - 1]) max_row[lines - 1] = r;
             }
-            printf("       plane %d starts lines in rows", pl + 1);
-            for (size_t i = 0; i < firsts.size() && i < 6; i++)
-                printf(" %d", firsts[i]);
-            printf("\n");
-            // The first line is skipped: the pointer was written by
-            // hand and the first fetch of the frame is the only one
-            // whose row was not produced by the modulo.
-            bool steps = firsts.size() >= 5;
-            for (size_t i = 2; i < firsts.size() && steps; i++)
-                steps = (firsts[i] == firsts[i - 1] + 1);
-            char msg[80];
-            snprintf(msg, sizeof msg,
-                     "plane %d's pointer gains a row -- its modulo -- every line",
-                     pl + 1);
-            ck(msg, steps);
         }
+        printf("       %d lines; the lowest row per line:", lines);
+        for (int i = 0; i < lines; i++) printf(" %d", min_row[i]);
+        printf("\n       and the highest:");
+        for (int i = 0; i < lines; i++) printf(" %d", max_row[i]);
+        printf("\n");
+        ck("several lines were measured", lines >= 6);
+        // The LAST line of the capture is dropped: it is whatever the
+        // loop stopped in the middle of, with one fetch in it and
+        // therefore a minimum and a maximum that are the same row.
+        bool lo = lines >= 6, hi = lines >= 6;
+        for (int i = lines - 5; i < lines - 1 && i > 0; i++) {
+            if (min_row[i] != min_row[i - 1] + 1) lo = false;
+            if (max_row[i] != max_row[i - 1] + 1) hi = false;
+        }
+        ck("the lowest pointer gains a row -- its modulo -- every line", lo);
+        ck("and so does the highest, which is plane 8's", hi);
     }
 
     // ---- the two extra pointers ----------------------------------------------
@@ -359,16 +377,108 @@ int main(int argc, char **argv) {
 
     // With FMODE set, the fetch is unchanged -- which is the gap, said
     // out loud. One word per plane per pass, as in FMODE 0.
+    CLKS_PER_CCK = 32;
     reset_chip();
     set_up_display(2);
     for (int i = 0; i < 227 * 60; i++) colour();
     int writes_fmode0 = writes;
+    ckx("with FMODE 0 nothing overran the memory", overruns, 0);
+
     reset_chip();
-    wr(A_FMODE, 0x0003);                 // ask for 64-bit fetches
+    wr(A_FMODE, 0x0003);                 // 64-bit fetches
     set_up_display(2);
     for (int i = 0; i < 227 * 60; i++) colour();
-    ckx("a 64-bit FMODE fetches the same as FMODE 0 here -- the gap",
-        writes, writes_fmode0);
+    printf("       FMODE 0 fetched %d words, FMODE 3 fetched %d\n",
+           writes_fmode0, writes);
+    ck("a 64-bit FMODE fetches four times as much",
+       writes >= writes_fmode0 * 7 / 2 && writes <= writes_fmode0 * 9 / 2);
+    ckx("and nothing overran the memory", overruns, 0);
+
+    // The shape of it: FOUR consecutive words of one plane, then four
+    // of the next. One word of each plane four times over would fetch
+    // the same amount and show a quarter of each plane four times --
+    // and Lisa, which assembles consecutive words into one shifter
+    // load, would get four planes' first words in one plane's shifter.
+    {
+        // This display has TWO planes, so a pass is 1111 0000 and the
+        // wrap goes back to plane 2 (index 1) rather than to index 7.
+        const int top = 1;
+        bool shape = write_order.size() >= 32 && write_order[0] == top;
+        for (size_t i = 1; i < write_order.size() && shape; i++) {
+            int prev = write_order[i - 1], now = write_order[i];
+            shape = (now == prev) || (now == prev - 1) || (now == top);
+        }
+        printf("       the first twelve writes went to planes");
+        for (size_t i = 0; i < 12 && i < write_order.size(); i++)
+            printf(" %d", write_order[i] + 1);
+        printf("\n");
+        ck("a plane's four words arrive together", shape);
+        // ...and exactly four of them, which the run-length says.
+        int runs = 0, bad = 0, len = 1;
+        for (size_t i = 1; i < write_order.size(); i++) {
+            if (write_order[i] == write_order[i - 1]) { len++; continue; }
+            if (len != 4) bad++;
+            runs++;
+            len = 1;
+        }
+        printf("       %d complete runs, %d of them not four long\n",
+               runs, bad);
+        ck("and each run is four words", runs > 4 && bad <= 1);
+    }
+
+    // FMODE 1 and 2 are 32-bit: two words a plane.
+    reset_chip();
+    wr(A_FMODE, 0x0001);
+    set_up_display(2);
+    for (int i = 0; i < 227 * 60; i++) colour();
+    {
+        int runs = 0, bad = 0, len = 1;
+        for (size_t i = 1; i < write_order.size(); i++) {
+            if (write_order[i] == write_order[i - 1]) { len++; continue; }
+            if (len != 2) bad++;
+            runs++;
+            len = 1;
+        }
+        ck("FMODE 1 gives two words a plane", runs > 4 && bad <= 1);
+    }
+    reset_chip();
+    wr(A_FMODE, 0x0002);
+    set_up_display(2);
+    for (int i = 0; i < 227 * 60; i++) colour();
+    {
+        int runs = 0, bad = 0, len = 1;
+        for (size_t i = 1; i < write_order.size(); i++) {
+            if (write_order[i] == write_order[i - 1]) { len++; continue; }
+            if (len != 2) bad++;
+            runs++;
+            len = 1;
+        }
+        ck("and so does FMODE 2 -- both codes are a 32-bit fetch",
+           runs > 4 && bad <= 1);
+    }
+
+    // The POINTER advances by a word per word fetched, so a 64-bit
+    // fetch leaves it four words on. Checked through the DRAM row of
+    // the first fetch of successive lines, with a modulo of zero: four
+    // words a plane times the fetches in a line.
+    reset_chip();
+    wr(A_FMODE, 0x0003);
+    wr(A_DIWSTRT, 0x2C81); wr(A_DIWSTOP, 0xF4C1);
+    wr(A_DDFSTRT, 0x0038); wr(A_DDFSTOP, 0x00D0);
+    wr(A_BPLCON0, 0x1000);               // one plane
+    wr(A_BPL1PTH, 0x0000);
+    wr(A_BPL1PTH + 1, 0x0000);           // word 0
+    wr(A_DMACON, SET | DMAEN | BPLEN);
+    for (int i = 0; i < 227 * 60; i++) colour();
+    {
+        // Every word fetched is one word further on, so the addresses
+        // are consecutive -- and with the row being bits 20..11, the
+        // row changes every 1024 words.
+        ck("the pointer advanced over more than one DRAM row",
+           rows_seen.size() > 1);
+        ckx("and the first fetch of the frame was at word 0", first_row, 0);
+    }
+    CLKS_PER_CCK = 8;
 
     // ---- the ECS features are still there ------------------------------------
     //

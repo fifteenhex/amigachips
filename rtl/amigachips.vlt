@@ -158,6 +158,19 @@ lint_off -rule UNUSEDSIGNAL -file "*/budgie.sv" -match "*'a'[11:0]*"
 // when the offsets are built.
 lint_off -rule UNUSEDSIGNAL -file "*/denise8362.sv" -match "*'bplcon4'[7:0]*"
 
+// FMODE's other bits are Alice's business, not the shifters'. Lisa
+// needs bits 1..0 -- how many words a bitplane fetch is -- and the
+// sprite fetch width (3..2), BPAGEM (15) and BSCAN2 (14) belong to the
+// fetching half of the chipset. See doc/agnus_alice.md.
+lint_off -rule UNUSEDSIGNAL -file "*/denise_bitplanes.sv" -match "*'fmode'[15:2]*"
+
+// FMODE bits 3..2 are the SPRITE fetch width, 15 is BPAGEM (chip RAM
+// page mode) and 14 is BSCAN2 (the scan-doubled modulo arrangement).
+// NOT IMPLEMENTED: the bitplane fetch width in bits 1..0 is, and is
+// what the bandwidth is for. RECORDED GAPS, see "what is not
+// implemented" in doc/agnus_alice.md.
+lint_off -rule UNUSEDSIGNAL -file "*/agnus_bpldma.sv" -match "*'fmode'[15:2]*"
+
 // A flop with BOTH a declaration initialiser and a process assignment.
 // That is how you get a power-on value on an FPGA: Xilinx and Intel
 // both honour the initial value in the bitstream, so the chip comes up

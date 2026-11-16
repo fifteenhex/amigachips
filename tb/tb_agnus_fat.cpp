@@ -57,6 +57,8 @@ static int overruns;
 // Lines, counted from inside the clock: line_start is a pulse on a
 // colour clock and is gone by the time colour() returns.
 static int line_starts;
+// BPLxDAT writes, so the fetch can be counted from outside.
+static int bpl_writes;
 static int dstate_prev_ras;
 static int row_at_ras, col_at_cas;
 // What was on the address pins on the clock BEFORE /RAS fell. A DRAM
@@ -103,6 +105,8 @@ static void clk1(bool cck) {
     if (top->int_vertb) vertb_count++;
     if (top->mem_overrun) overruns++;
     if (top->line_start) line_starts++;
+    if (top->rga_we && top->rga_addr >= (0x110 >> 1)
+                    && top->rga_addr <= (0x11E >> 1)) bpl_writes++;
     prev_ras = top->ras_n;
     prev_cas = top->cas_n;
     top->cck = 0; top->eval();
@@ -140,7 +144,7 @@ static void reset_chip() {
     top->dsk_req = 0; top->aud_req = 0; top->aud_reload = 0;
     top->spr_req = 0; top->cpu_req = 0; top->mem_din = 0;
     last_row = last_col = -1; dram_cycles = 0; vertb_count = 0;
-    precharges = 0; line_starts = 0;
+    precharges = 0; line_starts = 0; bpl_writes = 0;
     dstate_prev_ras = 1;
     row_at_ras = col_at_cas = row_before_ras = -1;
     prev_addr = 0; prev_ras = 1; prev_cas = 1;
@@ -295,6 +299,40 @@ int main(int argc, char **argv) {
        cck_edges < cpu_edges);
     printf("       %d CPU edges and %d colour-clock edges in 64 clocks\n",
            cpu_edges, cck_edges);
+
+    // ---- FMODE is not there either -------------------------------------------
+    //
+    // FMODE at $1FC is AGA's wide fetch. On a six-plane part the
+    // register is not there, and a write to it must leave the fetch
+    // alone: one word per plane per slot. A core that widened the fetch
+    // anyway would write BPLxDAT four times per plane and Denise --
+    // which has a 16-bit shifter -- would show the LAST of the four and
+    // throw away three quarters of the picture.
+    printf("\nan OCS part has no wide fetch\n");
+    reset_chip();
+    wr(A_DMACON, SET | DMAEN | BPLEN);
+    wr(A_DIWSTRT, 0x2C81); wr(A_DIWSTOP, 0xF4C1);
+    wr(A_DDFSTRT, 0x0038); wr(A_DDFSTOP, 0x00D0);
+    wr(A_BPLCON0, 0x2000);               // two bitplanes
+    wr(A_BPL1PTH, 0x0000); wr(A_BPL1PTH + 1, 0x1000);
+    bpl_writes = 0;
+    for (int i = 0; i < 227 * 60; i++) colour();
+    int fetch_plain = bpl_writes;
+    ck("bitplane data was fetched", fetch_plain > 0);
+
+    reset_chip();
+    wr(0x1FC >> 1, 0x0003);              // FMODE, if it existed
+    wr(A_DMACON, SET | DMAEN | BPLEN);
+    wr(A_DIWSTRT, 0x2C81); wr(A_DIWSTOP, 0xF4C1);
+    wr(A_DDFSTRT, 0x0038); wr(A_DDFSTOP, 0x00D0);
+    wr(A_BPLCON0, 0x2000);
+    wr(A_BPL1PTH, 0x0000); wr(A_BPL1PTH + 1, 0x1000);
+    bpl_writes = 0;
+    for (int i = 0; i < 227 * 60; i++) colour();
+    printf("       %d words fetched without FMODE, %d with it\n",
+           fetch_plain, bpl_writes);
+    ckx("and asking for a 64-bit fetch changes nothing",
+        bpl_writes, fetch_plain);
 
     // ---- there is no programmable beam on an OCS part ---------------------------
     //

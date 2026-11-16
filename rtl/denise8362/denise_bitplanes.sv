@@ -65,11 +65,27 @@ module denise_bitplanes #(
     localparam logic [8:0] A_BPLCON0 = 9'h100;
     localparam logic [8:0] A_BPLCON1 = 9'h102;
     localparam logic [8:0] A_BPL1DAT = 9'h110;
+    localparam logic [8:0] A_FMODE   = 9'h1FC;   // AGA only
+
+    // THE SHIFTERS ARE 64 BITS WIDE ON AGA, and that is what FMODE is
+    // about. Alice fetches 16, 32 or 64 bits of each plane per slot,
+    // writes them to BPLxDAT as consecutive words, and Lisa assembles
+    // them into one shifter load -- which is where AGA's bandwidth
+    // comes from: eight planes at 640 pixels do not fit in a 16-bit
+    // fetch per slot, and the slot table has no room for more slots.
+    //
+    // So a load is 16, 32 or 64 pixels of each plane, and the assembly
+    // has to left-align what arrives: the FIRST word written is the
+    // leftmost pixels, so with FMODE 0 the single word belongs at the
+    // TOP of the shifter and not the bottom.
+    localparam int SW = (PLANES >= 8) ? 64 : 16;
 
     wire wr_bplcon0 = we & (addr == A_BPLCON0[8:1]);
     wire wr_bplcon1 = we & (addr == A_BPLCON1[8:1]);
+    wire wr_fmode   = we & (addr == A_FMODE[8:1]) & (PLANES >= 8);
 
     logic [15:0] bplcon0;
+    logic [15:0] fmode;
     // OCS BPLCON1 has only the two 4-bit scroll fields in bits 7..0.
     // Bits 15..8 are AGA's extra scroll resolution and belong to Alice
     // and Lisa, not here.
@@ -79,9 +95,13 @@ module denise_bitplanes #(
         if (rst) begin
             bplcon0 <= 16'd0;
             bplcon1 <= 8'd0;
+            fmode   <= 16'd0;
         end else begin
             if (wr_bplcon0) bplcon0 <= din;
             if (wr_bplcon1) bplcon1 <= din[7:0];
+            // Both halves of the chipset see FMODE: Alice to decide how
+            // much to fetch, Lisa to know how much is coming.
+            if (wr_fmode)   fmode   <= din;
         end
     end
 
@@ -99,33 +119,89 @@ module denise_bitplanes #(
     wire [3:0] pf1_scroll = bplcon1[3:0];
     wire [3:0] pf2_scroll = bplcon1[7:4];
 
+    // ---- how many words a fetch is ------------------------------------------
+    //
+    // FMODE bits 1..0: 00 one word, 01 and 10 two, 11 four. Two codes
+    // mean the same thing because the bits are really "32-bit bitplane
+    // fetch" and "32-bit sprite fetch" taken together, and the bitplane
+    // path treats either as 32-bit.
+    logic [2:0] words;     // 1, 2 or 4
+
+    always_comb begin
+        if (PLANES < 8)
+            words = 3'd1;
+        else begin
+            unique case (fmode[1:0])
+                2'b00: words = 3'd1;
+                2'b01: words = 3'd2;
+                2'b10: words = 3'd2;
+                2'b11: words = 3'd4;
+            endcase
+        end
+    end
+
     // ---- the latches and shifters -------------------------------------------
     //
-    // Each plane has a latch, written by Agnus, and a shifter. A write to
-    // BPL1DAT transfers every latch into every shifter at once, so the
-    // planes stay aligned however Agnus ordered the writes.
-    logic [15:0] latch   [PLANES];
-    logic [15:0] shifter [PLANES];
+    // Each plane has an assembly latch, written by Agnus, and a shifter.
+    // A write to BPL1DAT transfers every latch into every shifter at
+    // once, so the planes stay aligned however Agnus ordered the writes
+    // -- and with a multi-word fetch it is the LAST word of BPL1DAT
+    // that does it, because the load has to wait for the whole of
+    // plane 1 to arrive.
+    logic [SW-1:0] latch   [PLANES];
+    logic [SW-1:0] shifter [PLANES];
 
     wire wr_bpldat = we & (addr[8:4] == A_BPL1DAT[8:4]);
-    wire [2:0] bpldat_n = addr[3:1] - A_BPL1DAT[3:1];   // 0..5
-    wire load = we & (addr == A_BPL1DAT[8:1]);
+    wire [2:0] bpldat_n = addr[3:1] - A_BPL1DAT[3:1];   // 0..7
+
+    // How many words of the current fetch have arrived for each plane.
+    // Per plane and not one shared counter, because Agnus writes the
+    // planes one after another and a shared counter would be reset by
+    // whichever plane was written last.
+    logic [2:0] wcount [PLANES];
+
+    // The load happens on the last word of plane 1's fetch.
+    wire load = wr_bpldat & (bpldat_n == 3'd0)
+              & (wcount[0] == words - 3'd1);
+
+    // Left-aligning shift: with one word the word goes to the top of
+    // the shifter, with four it fills it. Written against SW and not
+    // against a hard 64, because on a six-plane part the shifter is one
+    // word wide and the alignment is then zero -- a shift of 48 into a
+    // 16-bit register empties it, which is what the OCS suite caught
+    // the moment this was written the other way.
+    wire [6:0] align = 7'(SW) - 7'd16 * 7'({1'b0, words});
 
     for (genvar p = 0; p < PLANES; p++) begin : g_plane
+        wire wr_this = wr_bpldat && bpldat_n == p[2:0];
+
         always_ff @(posedge clk) begin
-            if (rst)
-                latch[p] <= 16'd0;
-            else if (wr_bpldat && bpldat_n == p[2:0])
-                latch[p] <= din;
+            if (rst) begin
+                latch[p]  <= '0;
+                wcount[p] <= 3'd0;
+            end else if (wr_this) begin
+                // The newest word goes in at the bottom and the earlier
+                // ones move up, so the FIRST word written ends up
+                // furthest left -- which is where the leftmost pixels
+                // belong.
+                latch[p]  <= SW'({latch[p], din});
+                wcount[p] <= (wcount[p] == words - 3'd1) ? 3'd0
+                                                        : wcount[p] + 3'd1;
+            end
         end
+
+        // What plane 1 has, including the word arriving on this clock:
+        // the load is triggered by that write, so the latch itself has
+        // not caught up yet.
+        wire [SW-1:0] fresh = SW'({latch[p], din});
 
         always_ff @(posedge clk) begin
             if (rst)
-                shifter[p] <= 16'd0;
+                shifter[p] <= '0;
             else if (load)
-                shifter[p] <= (p == 0) ? din : latch[p];
+                shifter[p] <= (wr_this ? fresh : latch[p]) << align;
             else if (pix_en)
-                shifter[p] <= {shifter[p][14:0], 1'b0};
+                shifter[p] <= {shifter[p][SW-2:0], 1'b0};
         end
     end
 
@@ -149,12 +225,12 @@ module denise_bitplanes #(
             if (rst)
                 scroller[p] <= 16'd0;
             else if (pix_en)
-                scroller[p] <= {scroller[p][14:0], shifter[p][15]};
+                scroller[p] <= {scroller[p][14:0], shifter[p][SW-1]};
         end
 
         // tap[0] is the main shifter's own output -- no delay at all --
         // and tap[n] is the bit from n pixels ago.
-        wire [15:0] tap = {scroller[p][14:0], shifter[p][15]};
+        wire [15:0] tap = {scroller[p][14:0], shifter[p][SW-1]};
         wire [3:0]  dly = (p % 2 == 0) ? pf1_scroll : pf2_scroll;
         assign plane_bit[p] = tap[dly];
     end

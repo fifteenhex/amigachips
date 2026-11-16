@@ -33,30 +33,51 @@ bits (9). ECS software sees the ECS bit and is happy; AGA software looks
 for bit 9. Kickstart's graphics library asks before it offers the AGA
 modes.
 
-## What is not here: FMODE
+## FMODE: the wide fetch
 
-`$1FC`, the wide fetch, and it is the big one.
+`$1FC`, and it is where AGA's bandwidth comes from. Eight planes at 640
+pixels do not fit in a 16-bit fetch per slot, and the slot table has no
+room for more slots, so the fetch got wider instead:
 
-A real Alice reads **32 or 64 bits** of bitplane data in one memory
-cycle on a 32-bit chip RAM bus, which is where AGA's bandwidth comes
-from — eight planes at 640 pixels do not fit in 16-bit fetches. This
-core keeps the 16-bit bus of every earlier part, so **FMODE is stored
-and read back and nothing acts on it**: the machine behaves as though
-FMODE were zero.
+| FMODE bits 1..0 | bitplane fetch |
+|---|---|
+| `00` | 16 bits — one word, as every earlier part |
+| `01` | 32 bits |
+| `10` | 32 bits (the two codes are one 32-bit fetch) |
+| `11` | 64 bits |
 
-That is a recorded gap and not a disguised one — the testbench checks
-that FMODE reads back *and* that the fetch is unchanged by it, so the
-gap is pinned rather than left to be discovered. Doing it properly means
-two things, and they are the next piece of work on this chip:
+**One slot, one plane, two or four words.** The pointer advances by a
+word per word fetched, and the words go to BPLxDAT one after another for
+Lisa to assemble into a single shifter load — Lisa's shifters are 64
+bits wide for exactly this, see
+[denise_lisa.md](denise_lisa.md#fmode-the-wide-fetch). Fetching one word
+of each plane four times over would move the same amount of data and
+show a quarter of each plane four times, so the testbench checks the
+*shape*: four consecutive words of one plane, then four of the next.
 
-* a **32-bit memory interface** here, with the DRAM controller fetching
-  a longword per cycle;
-* **64-bit shifters in Lisa**, because the data has to arrive
-  somewhere.
+**A fetch interrupted by the fetch window closing still finishes.** That
+is not a nicety: handling the acknowledgement only while the window is
+open leaves such a fetch with its word counter frozen, so it never
+reaches its last word, the memory stays selected for ever, and the same
+BPLxDAT is written thousands of times. That is what happened here, and
+the testbench found it by looking at how long each plane's run of writes
+was.
 
-What this core does get right is every address Alice generates in FMODE
-0 — which is also the mode an AGA machine uses for a plain 320-pixel
-screen.
+**What is still 16 bits is the BUS.** A real Alice has a 32-bit chip RAM
+bus and does a 64-bit fetch in two accesses; this core's memory
+interface is 16 bits, so it takes four. The addresses, the pointer
+arithmetic, the words and what Lisa does with them are all the same —
+what differs is the cycle count, and the bus width is a property of the
+*pins*, which is the layer this project has deferred. A slot therefore
+has to be longer here than on the real chip, and `mem_overrun` says so
+when it is not: the testbench gives the FMODE checks a longer colour
+clock and then requires no overrun at all.
+
+**On a six-plane part none of this exists.** The register is not written
+and the word count is forced to one, which the Fat Agnus suite checks
+from the other side — a core that widened the fetch anyway would write
+BPLxDAT four times per plane and Denise's 16-bit shifter would show the
+last of the four, throwing away three quarters of the picture.
 
 ## The defect this chip's testbench found
 
@@ -93,11 +114,14 @@ and one of them provokes it deliberately to prove the report works.
 
 ## Open questions
 
-1. **FMODE**, as above.
-2. **Whether Alice's sprite fetches widen with FMODE too.** FMODE bits
-   3..2 are the sprite fetch mode, and the same gap covers them.
-3. **BPAGEM and BSCAN2** (FMODE bits 15 and 14): chip RAM page mode and
+1. **Whether Alice's sprite fetches widen with FMODE too.** FMODE bits
+   3..2 are the sprite fetch mode; the bitplane fetch is implemented
+   and the sprite one is not.
+2. **BPAGEM and BSCAN2** (FMODE bits 15 and 14): chip RAM page mode and
    the scan-doubled modulo arrangement. Stored, not acted on.
+3. **The 32-bit bus**, as above — and with it, whether the real chip
+   uses page mode within a fetch, which is how two accesses fit in one
+   slot.
 4. **Whether the AGA identification differs between Alice revisions.**
    `$22` is what minimig uses and what WinUAE ORs in.
 5. **The CD32's Alice**, which is the same part as far as anything here

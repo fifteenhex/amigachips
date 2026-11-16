@@ -66,8 +66,11 @@ module agnus_bpldma #(
     input  var logic         line_end,     // last colour clock of a line
     input  var logic [3:0]   bpu,          // BPLCON0 bits 14..12
 
-    // One fetch per grant.
+    // One fetch per grant on OCS and ECS; on AGA a fetch can be two or
+    // four words, and `dma_more` says the slot is not finished with the
+    // memory yet.
     output var logic         dma_req,
+    output var logic         dma_more,
     output var logic [20:1]  dma_addr,
     input  var logic         dma_ack,
 
@@ -84,6 +87,7 @@ module agnus_bpldma #(
     localparam logic [8:0] A_DIWSTRT = 9'h08E;
     localparam logic [8:0] A_DIWSTOP = 9'h090;
     localparam logic [8:0] A_DIWHIGH = 9'h1E4;   // ECS only
+    localparam logic [8:0] A_FMODE   = 9'h1FC;   // AGA only
     localparam logic [8:0] A_DDFSTRT = 9'h092;
     localparam logic [8:0] A_DDFSTOP = 9'h094;
     localparam logic [8:0] A_BPL1MOD = 9'h108;
@@ -93,6 +97,28 @@ module agnus_bpldma #(
     logic [15:0] mod1, mod2;
     logic [15:0] diwstrt, diwstop;
     logic [7:0]  ddfstrt, ddfstop;
+
+    // FMODE, and how many words a bitplane fetch is: 16, 32 or 64 bits.
+    // THIS IS WHERE AGA'S BANDWIDTH COMES FROM. Eight planes at 640
+    // pixels do not fit in a 16-bit fetch per slot and the slot table
+    // has no room for more slots, so the fetch got wider instead. Lisa
+    // assembles the words into one shifter load -- see
+    // rtl/denise8362/denise_bitplanes.sv, which has the other half.
+    logic [15:0] fmode;
+    logic [2:0]  words;
+
+    always_comb begin
+        if (PLANES < 8)
+            words = 3'd1;
+        else begin
+            unique case (fmode[1:0])
+                2'b00: words = 3'd1;
+                2'b01: words = 3'd2;   // both codes are a 32-bit
+                2'b10: words = 3'd2;   // bitplane fetch
+                2'b11: words = 3'd4;
+            endcase
+        end
+    end
 
     // THE DISPLAY WINDOW'S HIGH BITS, which on OCS are not stored
     // anywhere: the hardware makes them up (see the +256 rule above).
@@ -117,6 +143,7 @@ module agnus_bpldma #(
             mod2    <= 16'd0;
             diwstrt  <= 16'd0;
             diwstop  <= 16'd0;
+            fmode    <= 16'd0;
             vstrt_hi <= 3'd0;
             vstop_hi <= 3'd1;    // = {2'b00, ~diwstop[15]} for $0000
             hstrt_hi <= 1'b0;
@@ -152,6 +179,7 @@ module agnus_bpldma #(
                     vstop_hi <= din[10:8];
                     hstop_hi <= din[13];
                 end
+                if (PLANES >= 8 && addr == A_FMODE[8:1]) fmode <= din;
                 if (addr == A_DDFSTRT[8:1]) ddfstrt <= din[7:0];
                 if (addr == A_DDFSTOP[8:1]) ddfstop <= din[7:0];
             end
@@ -216,21 +244,48 @@ module agnus_bpldma #(
     // because Denise loads every shifter when BPL1DAT is written. So the
     // sequence counts DOWN from the highest active plane.
     logic [2:0] next_plane;
+    logic [2:0] wcnt;        // words of this plane's fetch so far
+
+    // The last word of a plane's fetch. With FMODE 0 that is every
+    // word, which is what every part before AGA does.
+    wire last_word = (wcnt == words - 3'd1);
+
+    assign dma_more = ~last_word;
 
     always_ff @(posedge clk) begin
         if (rst) begin
             next_plane <= 3'd0;
+            wcnt       <= 3'd0;
             dma_req    <= 1'b0;
         end else if (line_end) begin
             next_plane <= (bpu == 4'd0) ? 3'd0 : 3'(bpu - 4'd1);
+            wcnt       <= 3'd0;
             dma_req    <= 1'b0;
-        end else if (display_window) begin
-            dma_req  <= 1'b1;
-            if (dma_ack)
-                next_plane <= (next_plane == 3'd0) ? 3'(bpu - 4'd1)
-                                                   : next_plane - 3'd1;
         end else begin
-            dma_req <= 1'b0;
+            // The REQUEST follows the window; the ACKNOWLEDGEMENT is
+            // handled whatever the window is doing, because it belongs
+            // to a fetch that was already granted. Handling the ack
+            // only inside the window leaves a multi-word fetch that
+            // was interrupted by the window closing with its word
+            // counter frozen -- so it never reaches its last word, the
+            // memory stays selected for ever, and the same BPLxDAT is
+            // written thousands of times. That is what happened here,
+            // and the testbench found it by looking at how long each
+            // plane's run of writes was.
+            dma_req <= display_window;
+
+            if (dma_ack) begin
+                // A plane is finished only when all its words have
+                // arrived. Moving on after the first would fetch one
+                // word of each plane and three of nothing.
+                if (last_word) begin
+                    wcnt       <= 3'd0;
+                    next_plane <= (next_plane == 3'd0) ? 3'(bpu - 4'd1)
+                                                       : next_plane - 3'd1;
+                end else begin
+                    wcnt <= wcnt + 3'd1;
+                end
+            end
         end
     end
 

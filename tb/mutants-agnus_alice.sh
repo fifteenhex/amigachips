@@ -79,10 +79,69 @@ mutate "the modulo misses the top two planes" agnus8367/agnus_bpldma.sv '
 s = s.replace("                    if (4\x27(i) < bpu)", "                    if (4\x27(i) < 4\x27d6)")
 '
 
+# ---- FMODE's wide fetch --------------------------------------------------
+
+mutate "FMODE does not widen the fetch" agnus8367/agnus_bpldma.sv '
+s = s.replace("""            unique case (fmode[1:0])
+                2\x27b00: words = 3\x27d1;""",
+"""            unique case (fmode[1:0])
+                2\x27b00: words = 3\x27d1;
+                default: words = 3\x27d1;""").replace("""                2\x27b01: words = 3\x27d2;   // both codes are a 32-bit
+                2\x27b10: words = 3\x27d2;   // bitplane fetch
+                2\x27b11: words = 3\x27d4;
+""", "")
+'
+
+mutate "a 64-bit fetch is read as 32-bit" agnus8367/agnus_bpldma.sv '
+s = s.replace("                2\x27b11: words = 3\x27d4;", "                2\x27b11: words = 3\x27d2;")
+'
+
+mutate "the words of a fetch go to different planes" agnus8367/agnus_bpldma.sv '
+s = s.replace("""                if (last_word) begin
+                    wcnt       <= 3\x27d0;
+                    next_plane <= (next_plane == 3\x27d0) ? 3\x27(bpu - 4\x27d1)
+                                                       : next_plane - 3\x27d1;
+                end else begin
+                    wcnt <= wcnt + 3\x27d1;
+                end""",
+"""                wcnt       <= last_word ? 3\x27d0 : wcnt + 3\x27d1;
+                next_plane <= (next_plane == 3\x27d0) ? 3\x27(bpu - 4\x27d1)
+                                                   : next_plane - 3\x27d1;""")
+'
+
+mutate "the memory is released part way through a fetch" agnus8367/agnus_bpldma.sv '
+s = s.replace("    assign dma_more = ~last_word;", "    assign dma_more = 1\x27b0;")
+'
+
+mutate "the memory is never released" agnus8367/agnus_bpldma.sv '
+s = s.replace("    assign dma_more = ~last_word;", "    assign dma_more = 1\x27b1;")
+'
+
+mutate "a fetch interrupted by the window closing never finishes" agnus8367/agnus_bpldma.sv '
+s = s.replace("""            dma_req <= display_window;
+
+            if (dma_ack) begin""",
+"""            dma_req <= display_window;
+
+            if (dma_ack && display_window) begin""")
+'
+
+mutate "the chip level ignores dma_more" agnus8367/agnus8367.sv '
+s = s.replace("            c_bpl <= c_bpl & bpl_dma_more;", "            c_bpl <= 1\x27b0;")
+'
+
+mutate "the chip level holds the bitplane client for ever" agnus8367/agnus8367.sv '
+s = s.replace("            c_bpl <= c_bpl & bpl_dma_more;", "            c_bpl <= c_bpl;")
+'
+
 # ---- FMODE ---------------------------------------------------------------
 
 mutate "FMODE is not writable" agnus8367/agnus_alice.sv '
 s = s.replace("        else if (cpu_we && cpu_addr == A_FMODE[8:1])", "        else if (1\x27b0)")
+'
+
+mutate "the fetch does not see FMODE at all" agnus8367/agnus_bpldma.sv '
+s = s.replace("                if (PLANES >= 8 && addr == A_FMODE[8:1]) fmode <= din;", "")
 '
 
 mutate "FMODE answers at the wrong address" agnus8367/agnus_alice.sv '
