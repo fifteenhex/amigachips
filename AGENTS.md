@@ -1,0 +1,91 @@
+# Working on amigachips
+
+Read `README.md` first for what the project is, and
+`doc/roadmap.md` for what is done and what is next. This file is the
+procedure.
+
+## Rules
+
+* **Commit as `Daniel's intern <intern@thingy.jp>`.** Configure it once
+  per clone or pass `-c user.name=... -c user.email=...`.
+* **No `Co-Authored-By` and no tool-attribution trailer of any kind.**
+* **Commit messages state facts.** What changed, what is non-obvious,
+  what was measured. Do not cite a file, symbol or commit that is not in
+  this repository.
+* **Push finished work to `origin/main`.** `origin` is
+  `/workspace/git/amigachips.git`, a local bare repo — not the internet.
+  It is the only way work leaves the sandbox, so "committed" is not
+  "delivered". Publishing anywhere else is Daniel's job.
+* **Every number in a doc or commit message is measured, not estimated.**
+  `make area` for cell counts, the testbench output for check counts.
+
+## The loop
+
+```
+make lint           Verilator -Wall; must be clean
+make check          every testbench
+make mutants        after changing a chip OR its testbench
+```
+
+`make check` passing is not sufficient on its own. If you changed RTL,
+run `make mutants` — it is what says the testbench can still fail. If
+you added behaviour, add a mutation for it; a chip whose mutation list
+does not cover its new feature is a chip with an untested feature.
+
+If a mutation reports `NOT COVERED`, the testbench has a hole. Fix the
+testbench, do not delete the mutation.
+
+## Adding a chip
+
+Four files, in this order, and do not skip to the third:
+
+1. `doc/<chip>.md` — the register map and pinout **first**, with the
+   source for each fact named. If you cannot cite where a pin number or
+   a register bit came from, mark it unverified in the doc rather than
+   quietly encoding a guess in RTL.
+2. `rtl/<chip>/<chip>.sv` — the functional core. Synchronous, one clock,
+   pins as `out`/`oe` pairs, never a tristate. State advances on an
+   enable (`phi2_en` and the like) so the core runs at any FPGA clock.
+3. `tb/tb_<chip>.cpp` and `tb/mutants-<chip>.sh`.
+4. `rtl/<chip>/<chip>_bus.sv` and `<chip>_pins.sv` — the real bus
+   protocol, then the pad layer. Keep the pad layer free of logic:
+   Verilator cannot simulate a pullup fighting an open-collector driver,
+   so anything testable must live below it.
+
+Then wire it into the `Makefile` and the status table in
+`doc/roadmap.md`.
+
+## Conventions that have a reason
+
+* **`ac_edge` for every asynchronous input.** It synchronises *and*
+  samples at the rate the real chip sampled, so a bouncing line cannot
+  be counted more than once per bus period. Do not hand-roll a two-flop
+  synchroniser and an edge detect; the first version of `ac_edge` left
+  reset holding 0 while the pins it watches idle high, which fabricated
+  an edge on release and put every keyboard byte one bit out of step.
+* **Interrupt sources are combinational pulses that land ON the
+  enable tick.** The interrupt register only samples on that tick, so a
+  registered pulse is one clock late and arrives never. This has already
+  cost one debugging session.
+* **Pulse outputs are held for a whole bus period**, not one FPGA clock.
+  A 100 MHz core emitting a 10 ns pulse where the chip emitted 1.4 us is
+  a pin nothing downstream will see.
+* **Lint waivers go in `rtl/amigachips.vlt` with the reason.** A waiver
+  for an actual bug does not belong there; fix the RTL.
+
+## References
+
+Not in this repo; fetched into `/workspace/files/amigachips-refs/` on
+this VM (ask Daniel before fetching anything else):
+
+* `minimig-mist/rtl/minimig/` — the chipset in Verilog, modularised per
+  chip. The behavioural reference, and the thing to cross-check against.
+  It has no testbenches, and `doc/cia8520.md` lists where it diverges
+  from the die.
+* `minimig-de1/rtl/minimig/` — an older, less split-up version of the
+  same.
+
+Primary sources that settled specific questions are cited in the RTL and
+in each chip's doc. The two that come up most are Ronald van Dijk's
+pinout tables (via `amiga-stuff.com`) and the 6502.org forum's 8520 die
+dissection.

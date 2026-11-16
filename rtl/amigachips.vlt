@@ -1,0 +1,32 @@
+// amigachips.vlt - Verilator lint waivers for the whole tree.
+//
+// Everything here is a style the project uses deliberately. A waiver
+// for an actual bug does not belong in this file; fix the RTL instead.
+//
+//   make lint
+//
+// SPDX-License-Identifier: GPL-2.0-only
+
+`verilator_config
+
+// Unused outputs on a shared sub-block are left unconnected by name
+// rather than wired to dummy signals. ac_edge exports level, rise and
+// fall and almost every instance wants one of the three -- the port
+// synchronisers alone would otherwise need 32 throwaway nets.
+lint_off -rule PINCONNECTEMPTY
+
+// The CIA's ICR write uses bit 7 (set/clear) and bits 4..0 (which
+// sources). Bits 6..5 are genuinely not part of the register; the real
+// chip ignores them too.
+lint_off -rule UNUSEDSIGNAL -file "*/cia8520_int.sv" -match "*'din'[6:5]*"
+
+// A flop with BOTH a declaration initialiser and a process assignment.
+// That is how you get a power-on value on an FPGA: Xilinx and Intel
+// both honour the initial value in the bitstream, so the chip comes up
+// held in reset without needing its /RES pin to have been low first.
+// There is no reset to use instead -- this flop IS the reset.
+//
+// Worth knowing if these cores are ever taken to an ASIC: an initial
+// value is not synthesisable there, and this one flop would need a real
+// power-on-reset cell.
+lint_off -rule PROCASSINIT -file "*/cia8520_bus.sv" -match "*res_stable*"
