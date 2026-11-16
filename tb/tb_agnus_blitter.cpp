@@ -27,6 +27,9 @@
 #include "verilated.h"
 #include <cstdio>
 #include <cstdint>
+#include <vector>
+#include <utility>
+#include <algorithm>
 
 static Vagnus_blitter *top;
 static int fails;
@@ -336,24 +339,448 @@ int main(int argc, char **argv) {
     finish();
     ck("one bit of overlap clears it", !top->zero);
 
-    // ---- line mode is refused, not run as a block blit ----------------------
-    printf("\nline mode\n");
+    // ---- a LINE blit is a LINE blit -----------------------------------------
+    //
+    // It used to be refused here, because line mode was not built: a
+    // LINE blit run as a block blit scribbles over memory. Now it draws
+    // a line, and what must still be true is that it does NOT behave
+    // like a block blit -- the width field is ignored and the height is
+    // a pixel count.
+    printf("\na LINE blit is not a block blit\n");
     reset_chip();
-    ram[0xD00] = 0x4321;
-    wr(A_BLTCON1, 0x0001);               // LINE
-    wr(A_BLTCON0, 0x01F0);
-    wr(A_BLTADAT, 0xFFFF);
+    for (int i = 0; i < 8; i++) ram[0xD00 + i] = 0x0000;
+    wr(A_BLTAPTL, 0x0000);
+    wr(A_BLTAMOD, 0x0000);
+    wr(A_BLTBMOD, 0x0000);
+    wr(A_BLTCMOD, 0x0000);
+    wr(A_BLTDMOD, 0x0000);
+    wr(A_BLTADAT, 0x8000);
+    wr(A_BLTBDAT, 0xFFFF);
+    set_ptr(A_BLTCPTH, A_BLTCPTL, 0xD00);
     set_ptr(A_BLTDPTH, A_BLTDPTL, 0xD00);
-    wr(A_BLTSIZE, (1 << 6) | 1);
-    run(200);
-    ck("a LINE blit is refused rather than run as a block blit",
-       ram[0xD00] == 0x4321);
-    ck("and the blitter does not claim to be busy", !top->busy);
+    wr(A_BLTCON0, 0x0F00 | 0xCA);        // ASH 0, all channels, cookie cut
+    wr(A_BLTCON1, 0x0001 | 0x0010);      // LINE | SUD: X-major, rightwards
+    wr(A_BLTSIZE, (4 << 6) | 2);         // FOUR pixels, width "2"
+    ck("the line blit finished", finish());
+    ck("it drew four pixels in the first word",
+       (ram[0xD00] & 0xF000) == 0xF000);
+    ckx("and nothing beyond them", ram[0xD00] & 0x0FFF, 0x0000);
+    ckx("and nothing in the next word at all -- the width is ignored",
+        ram[0xD01], 0x0000);
 
     printf("\nreset\n");
     reset_chip();
     ck("not busy after reset", !top->busy);
     ck("and no DMA request", !top->dma_req);
+
+    // ---- BZERO is about what was written -------------------------------------
+    //
+    // Software uses BZERO as a collision test: AND two shapes together
+    // and see whether anything was left. A fill can turn an all-zero
+    // minterm result into a solid word, so BZERO has to be taken AFTER
+    // the fill -- a core that took it before would report "nothing
+    // there" about a word it had just filled.
+    printf("\nBZERO counts the filled word, not the minterm\n");
+    reset_chip();
+    ram[0x100] = 0x0000;                 // nothing in the source
+    ram[0x200] = 0x0000;
+    set_ptr(A_BLTCPTH, A_BLTCPTL, 0x100);
+    set_ptr(A_BLTDPTH, A_BLTDPTL, 0x200);
+    wr(A_BLTCON0, 0x0300 | 0xAA);
+    wr(A_BLTCON1, 0x0008 | 0x0004);      // IFE | FCI
+    wr(A_BLTSIZE, (1 << 6) | 1);
+    ck("the blit finished", finish());
+    ckx("an empty source filled from FCI is a solid word",
+        ram[0x200], 0xFFFF);
+    ck("so BZERO is clear", top->zero == 0);
+
+    // ...and with nothing to fill it is set, which is the other half of
+    // the same statement.
+    reset_chip();
+    ram[0x100] = 0x0000;
+    ram[0x200] = 0xFFFF;
+    set_ptr(A_BLTCPTH, A_BLTCPTL, 0x100);
+    set_ptr(A_BLTDPTH, A_BLTDPTL, 0x200);
+    wr(A_BLTCON0, 0x0300 | 0xAA);
+    wr(A_BLTCON1, 0x0008);               // IFE, no FCI
+    wr(A_BLTSIZE, (1 << 6) | 1);
+    ck("the empty blit finished", finish());
+    ckx("nothing was written", ram[0x200], 0x0000);
+    ck("and BZERO is set", top->zero == 1);
+
+    // ---- fill mode -----------------------------------------------------------
+    //
+    // FILL turns outlines into solid shapes, and it is the feature every
+    // Amiga drawing program used. One XOR chain: each bit of the result
+    // is XORed with everything to its right, so a set bit toggles the
+    // fill state and the state is what comes out.
+    //
+    // The chain runs bit 0 upwards and word to word, which is why a
+    // fill blit has to be DESCENDING -- descending walks the words
+    // right to left, the same way the bits go. These checks are single
+    // words first, where ascending and descending agree, and then a
+    // two-word line where they do not.
+    printf("\nfill mode\n");
+
+    // INCLUSIVE fill: the outline stays set and everything between the
+    // first set bit and the next is filled.
+    //
+    //   in  0010 0000 0001 0000
+    //           ^            ^
+    // The span between the two set bits fills, and both ends stay.
+    reset_chip();
+    ram[0x100] = 0x2010;
+    ram[0x200] = 0x0000;
+    set_ptr(A_BLTCPTH, A_BLTCPTL, 0x100);
+    set_ptr(A_BLTDPTH, A_BLTDPTL, 0x200);
+    // USEC and USED are BITS 9 AND 8 -- $0300, not $0A00, which is
+    // USEA and USEC. LF $AA is "C": pass the source through the minterm
+    // and let the fill do the work.
+    wr(A_BLTCON0, 0x0300 | 0xAA);
+    wr(A_BLTCON1, 0x0008);               // IFE
+    wr(A_BLTSIZE, (1 << 6) | 1);         // one line, one word
+    ck("the fill blit finished", finish());
+    ckx("an inclusive fill fills from one set bit to the next",
+        ram[0x200], 0x3FF0);
+
+    // EXCLUSIVE fill: the same, but the right-hand end of each span is
+    // left clear -- the carry is what comes out, without the original
+    // bits ORed back in.
+    reset_chip();
+    ram[0x100] = 0x2010;
+    ram[0x200] = 0x0000;
+    set_ptr(A_BLTCPTH, A_BLTCPTL, 0x100);
+    set_ptr(A_BLTDPTH, A_BLTDPTL, 0x200);
+    wr(A_BLTCON0, 0x0300 | 0xAA);
+    wr(A_BLTCON1, 0x0010);               // EFE
+    wr(A_BLTSIZE, (1 << 6) | 1);
+    ck("the exclusive fill blit finished", finish());
+    // The span runs from the right-hand bit (4) up to just below the
+    // left-hand one (13): exclusive fill is the carry chain itself, so
+    // the bit that CLOSES the span is not set. Inclusive fill ORs both
+    // ends back in, which is the $3FF0 above.
+    ckx("an exclusive fill leaves the closing edge clear",
+        ram[0x200], 0x1FF0);
+
+    // With NEITHER bit set the data goes through untouched, which is
+    // every other blit in this file and is checked here so that "fill
+    // did something" has a baseline.
+    reset_chip();
+    ram[0x100] = 0x2010;
+    ram[0x200] = 0xFFFF;
+    set_ptr(A_BLTCPTH, A_BLTCPTL, 0x100);
+    set_ptr(A_BLTDPTH, A_BLTDPTL, 0x200);
+    wr(A_BLTCON0, 0x0300 | 0xAA);
+    wr(A_BLTCON1, 0x0000);
+    wr(A_BLTSIZE, (1 << 6) | 1);
+    ck("the plain blit finished", finish());
+    ckx("with no fill bits the data passes through", ram[0x200], 0x2010);
+
+    // FCI, the carry into the first word of a line: a shape that starts
+    // already inside itself.
+    reset_chip();
+    ram[0x100] = 0x0010;
+    ram[0x200] = 0x0000;
+    set_ptr(A_BLTCPTH, A_BLTCPTL, 0x100);
+    set_ptr(A_BLTDPTH, A_BLTDPTL, 0x200);
+    wr(A_BLTCON0, 0x0300 | 0xAA);
+    wr(A_BLTCON1, 0x0008 | 0x0004);      // IFE | FCI
+    wr(A_BLTSIZE, (1 << 6) | 1);
+    ck("the FCI blit finished", finish());
+    // The carry starts SET, so the word begins inside the shape: the
+    // fill runs from bit 0 up to the set bit, which closes it. Without
+    // FCI the same word fills the other way -- from the set bit up to
+    // bit 15 -- which is the $FFF0 in the two-word check below.
+    ckx("FCI starts the line already inside the shape",
+        ram[0x200], 0x001F);
+
+    // THE CARRY CROSSES WORDS. Two words, descending, with the span
+    // opening in the right-hand word and closing in the left-hand one:
+    // the fill has to carry from one to the other, and a core that
+    // reset the carry per word would fill neither.
+    reset_chip();
+    ram[0x100] = 0x0100;                 // left word: the closing bit
+    ram[0x101] = 0x0010;                 // right word: the opening bit
+    ram[0x200] = 0x0000;
+    ram[0x201] = 0x0000;
+    // Descending means the pointers start at the END of the line and
+    // walk backwards, so they point at the right-hand word.
+    set_ptr(A_BLTCPTH, A_BLTCPTL, 0x101);
+    set_ptr(A_BLTDPTH, A_BLTDPTL, 0x201);
+    wr(A_BLTCON0, 0x0300 | 0xAA);
+    wr(A_BLTCON1, 0x0008 | 0x0002);      // IFE | DESC
+    wr(A_BLTSIZE, (1 << 6) | 2);         // one line, TWO words
+    ck("the two-word fill finished", finish());
+    ckx("the right-hand word fills from its set bit upwards",
+        ram[0x201], 0xFFF0);
+    ckx("and the carry crosses into the left-hand word",
+        ram[0x200], 0x01FF);
+
+    // AND THE CARRY IS RELOADED FROM FCI AT EACH LINE. Two lines, each
+    // one word: the second line must not inherit the first's carry, or
+    // a shape bleeds downwards into the rest of the bitmap.
+    reset_chip();
+    ram[0x100] = 0x0010;                 // line 1: opens a span
+    ram[0x101] = 0x0000;                 // line 2: nothing at all
+    ram[0x200] = 0x0000;
+    ram[0x201] = 0x0000;
+    set_ptr(A_BLTCPTH, A_BLTCPTL, 0x100);
+    set_ptr(A_BLTDPTH, A_BLTDPTL, 0x200);
+    wr(A_BLTCON0, 0x0300 | 0xAA);
+    wr(A_BLTCON1, 0x0008);               // IFE, ascending, FCI clear
+    wr(A_BLTSIZE, (2 << 6) | 1);         // TWO lines, one word
+    ck("the two-line fill finished", finish());
+    ckx("the first line fills from its set bit", ram[0x200], 0xFFF0);
+    ckx("and the second line does not inherit the carry",
+        ram[0x201], 0x0000);
+
+    // ---- line mode -----------------------------------------------------------
+    //
+    // The blitter draws lines, and the arrangement is the thing worth
+    // understanding: CHANNEL A'S POINTER IS THE ERROR ACCUMULATOR.
+    // Nothing else in the chip has a spare adder, so the one that walks
+    // a pointer through memory walks an error term instead and its sign
+    // -- bit 15 of the pointer -- decides each pixel's move.
+    //
+    // The checks below do two different things, and both are needed:
+    //
+    //   * they model the hardware's own arithmetic in C and compare
+    //     every pixel, which catches an off-by-one in the accumulator;
+    //
+    //   * and they check the GEOMETRY independently -- the first and
+    //     last pixels are where the line was asked to start and end,
+    //     and there is exactly one pixel per column of an X-major line.
+    //     That part is true of any correct line whatever the
+    //     arithmetic, so it does not share a misunderstanding with the
+    //     model.
+    printf("\nline mode\n");
+
+    // The bitmap: 4 words (64 pixels) per row, 32 rows, at word $400.
+    const int BM = 0x400, WPR = 4, BPR = WPR * 2;
+
+    struct LineSpec { int x1, y1, dx, dy, sud, sul, aul; const char *what; };
+
+    // Draw a line and return the pixels the hardware set, in order.
+    // The octant bits say which axis moves every pixel (SUD) and which
+    // way each goes (AUL for the always axis, SUL for the other).
+    auto draw_line = [&](const LineSpec &L, uint16_t texture, bool sing)
+                     -> std::vector<std::pair<int,int>> {
+        for (int i = 0; i < 32 * WPR; i++) ram[BM + i] = 0;
+        reset_chip();
+
+        const int len = (L.sud ? L.dx : L.dy) + 1;   // pixels
+        const int major = L.sud ? L.dx : L.dy;
+        const int minor = L.sud ? L.dy : L.dx;
+        const int16_t acc0 = (int16_t)(4 * minor - 2 * major);
+
+        set_ptr(A_BLTAPTH, A_BLTAPTL, 0);            // clear the high bits
+        wr(A_BLTAPTL, (uint16_t)acc0);               // the accumulator
+        wr(A_BLTAMOD, (uint16_t)(4 * (minor - major)));
+        wr(A_BLTBMOD, (uint16_t)(4 * minor));
+        // LINE MODE USES CHANNEL C'S MODULO FOR THE ROWS, and channel
+        // D's not at all -- one of the oddities of this mode. So D's is
+        // set to something wrong on purpose: if it were used, the line
+        // would wander off down the bitmap and every check below would
+        // fail. The same trick pins the pointer question lower down.
+        wr(A_BLTCMOD, (uint16_t)BPR);
+        wr(A_BLTDMOD, 0x0100);
+        wr(A_BLTADAT, 0x8000);
+        wr(A_BLTBDAT, texture);
+        wr(A_BLTAFWM, 0xFFFF);
+        wr(A_BLTALWM, 0xFFFF);
+        const int start_word = BM + L.y1 * WPR + (L.x1 >> 4);
+        // THE FIRST PIXEL GOES THROUGH CHANNEL D'S POINTER and every
+        // one after it through C's, which the real blitter does and
+        // which is why software sets both to the same word. Here C's is
+        // set WRONG, so a core that used it for the first pixel would
+        // start the line in the wrong place -- and since the running
+        // pointer is loaded from where the first pixel went, the whole
+        // line would be somewhere else.
+        set_ptr(A_BLTCPTH, A_BLTCPTL, start_word + 0x40);
+        set_ptr(A_BLTDPTH, A_BLTDPTL, start_word);
+        // LF $CA is "(A AND B) OR (NOT A AND C)": put the texture where
+        // the pixel is and leave the rest of the word alone.
+        wr(A_BLTCON0, (uint16_t)(((L.x1 & 15) << 12) | 0x0F00 | 0xCA));
+        wr(A_BLTCON1, (uint16_t)(0x0001                       // LINE
+                               | (L.sud ? 0x0010 : 0)         // SUD
+                               | (L.sul ? 0x0008 : 0)         // SUL
+                               | (L.aul ? 0x0004 : 0)         // AUL
+                               | (sing  ? 0x0002 : 0)         // SING
+                               | ((acc0 < 0) ? 0x0040 : 0))); // SIGN
+        wr(A_BLTSIZE, (uint16_t)((len << 6) | 2));
+        if (!finish()) printf("       the line blit did not finish\n");
+
+        std::vector<std::pair<int,int>> px;
+        for (int y = 0; y < 32; y++)
+            for (int x = 0; x < 64; x++)
+                if (ram[BM + y * WPR + (x >> 4)] & (0x8000 >> (x & 15)))
+                    px.push_back({x, y});
+        return px;
+    };
+
+    // The same algorithm in C, written from the hardware's own terms:
+    // the accumulator is a POINTER, so what is stored is the value
+    // shifted down one (bit 0 of a byte address is not kept) and the
+    // sign is bit 14 of what is stored.
+    auto model_line = [&](const LineSpec &L)
+                      -> std::vector<std::pair<int,int>> {
+        const int len = (L.sud ? L.dx : L.dy) + 1;
+        const int major = L.sud ? L.dx : L.dy;
+        const int minor = L.sud ? L.dy : L.dx;
+        const int16_t acc0 = (int16_t)(4 * minor - 2 * major);
+        uint32_t P = ((uint16_t)acc0) >> 1;
+        bool sign = (acc0 < 0);
+        int x = L.x1, y = L.y1;
+        std::vector<std::pair<int,int>> px;
+        for (int k = 0; k < len; k++) {
+            px.push_back({x, y});
+            bool s = sign;
+            int16_t m = (int16_t)(s ? 4 * minor : 4 * (minor - major));
+            P = (P + (uint32_t)(int32_t)(m >> 1)) & 0xFFFFF;
+            sign = (P >> 14) & 1;
+            if (L.sud) {
+                x += L.aul ? -1 : +1;
+                if (!s) y += L.sul ? -1 : +1;
+            } else {
+                y += L.aul ? -1 : +1;
+                if (!s) x += L.sul ? -1 : +1;
+            }
+        }
+        return px;
+    };
+
+    LineSpec lines[] = {
+        { 3,  4, 20,  7, 1, 0, 0, "X-major, right and down" },
+        { 3,  4,  7, 20, 0, 0, 0, "Y-major, down and right" },
+        { 40, 4, 20,  7, 1, 0, 1, "X-major, LEFT and down" },
+        { 40, 20, 7, 15, 0, 1, 1, "Y-major, up and left" },
+        { 0,  0, 31, 31, 1, 0, 0, "a diagonal, right and down" },
+        { 5, 10, 30,  0, 1, 0, 0, "flat: no minor-axis move at all" },
+    };
+
+    for (auto &L : lines) {
+        auto got = draw_line(L, 0xFFFF, false);
+        auto want = model_line(L);
+        // BOTH sorted. The hardware's pixels come out of the bitmap in
+        // row order and the model's in drawing order, and for a line
+        // that goes leftwards as it goes down those are not the same
+        // order at all -- which is what the first version of this
+        // comparison got wrong, and it looked like a hardware fault.
+        auto g2 = got, w2 = want;
+        std::sort(g2.begin(), g2.end());
+        g2.erase(std::unique(g2.begin(), g2.end()), g2.end());
+        std::sort(w2.begin(), w2.end());
+        w2.erase(std::unique(w2.begin(), w2.end()), w2.end());
+        bool same = g2 == w2;
+        printf("       %-32s %zu pixels drawn, %zu expected%s\n",
+               L.what, g2.size(), w2.size(), same ? "" : "  <-- differs");
+        ck(L.what, same);
+        if (!same && g2.size() && w2.size()) {
+            printf("         first drawn (%d,%d), first expected (%d,%d)\n",
+                   g2[0].first, g2[0].second, w2[0].first, w2[0].second);
+            printf("         last drawn  (%d,%d), last expected  (%d,%d)\n",
+                   g2.back().first, g2.back().second,
+                   w2.back().first, w2.back().second);
+        }
+    }
+
+    // ---- a line is never filled ----------------------------------------------
+    //
+    // BLTCON1's bits 4 and 3 are EFE and IFE in a block blit and SUD
+    // and SUL in a line blit, and most lines have at least one of them
+    // set. A core that read them as fill bits in line mode would fill
+    // along the line -- every pixel from the line to the edge of the
+    // word -- which is a solid wedge instead of a line.
+    printf("\nthe fill bits are not fill bits in line mode\n");
+    {
+        // Y-major, up and left: SUL and AUL set, so a core that read
+        // bit 3 as IFE would fill.
+        LineSpec L = { 40, 20, 7, 15, 0, 1, 1, "" };
+        auto px = draw_line(L, 0xFFFF, false);
+        ckx("a line with SUL set draws its pixels and no more",
+            (int)px.size(), L.dy + 1);
+        // X-major with SUD set, which is bit 4 -- EFE in a block blit.
+        LineSpec L2 = { 3, 4, 20, 7, 1, 0, 0, "" };
+        auto px2 = draw_line(L2, 0xFFFF, false);
+        ckx("and one with SUD set likewise", (int)px2.size(), L2.dx + 1);
+    }
+
+    // ---- the geometry, independently of the arithmetic -----------------------
+    //
+    // An X-major line of dx + 1 pixels has exactly one pixel in each of
+    // dx + 1 columns, starts where it was told to and ends where the
+    // slope says. None of that depends on how the accumulator works.
+    printf("\nand the geometry, without reference to the model\n");
+    {
+        LineSpec L = { 3, 4, 20, 7, 1, 0, 0, "" };
+        auto px = draw_line(L, 0xFFFF, false);
+        ckx("one pixel per column of an X-major line",
+            (int)px.size(), L.dx + 1);
+        // The pixels are in bitmap order, so the first is the topmost;
+        // for a line going down and right that is the start.
+        ck("it starts where it was told to",
+           px.front() == std::make_pair(L.x1, L.y1));
+        ck("and ends at the far end of the major axis",
+           px.back().first == L.x1 + L.dx);
+        // Monotone: x increases by one each pixel and y never goes back.
+        bool mono = true;
+        for (size_t i = 1; i < px.size(); i++)
+            if (px[i].first != px[i-1].first + 1 ||
+                px[i].second < px[i-1].second) mono = false;
+        ck("and every step is one column across and never back up",
+           mono);
+        // The minor axis gets within one of where it should be, which
+        // is what Bresenham promises.
+        int y_end = px.back().second;
+        printf("       the line ended at y = %d, asked for %d\n",
+               y_end, L.y1 + L.dy);
+        ck("the slope is right to within a pixel",
+           y_end >= L.y1 + L.dy - 1 && y_end <= L.y1 + L.dy + 1);
+    }
+
+    // ---- the texture ---------------------------------------------------------
+    //
+    // BLTBDAT is the line's pattern, rotated one bit per pixel -- so a
+    // dotted line is dotted along its length and not along the X axis,
+    // which is what makes a dotted diagonal look right.
+    printf("\nthe texture pattern\n");
+    {
+        LineSpec L = { 3, 4, 20, 7, 1, 0, 0, "" };
+        auto solid = draw_line(L, 0xFFFF, false);
+        auto dots  = draw_line(L, 0xAAAA, false);
+        printf("       solid: %zu pixels, alternating pattern: %zu\n",
+               solid.size(), dots.size());
+        ck("a solid texture draws every pixel", solid.size() == 21);
+        ck("and an alternating one draws about half",
+           dots.size() >= 9 && dots.size() <= 12);
+        auto none = draw_line(L, 0x0000, false);
+        ckx("an empty texture draws nothing", (int)none.size(), 0);
+    }
+
+    // ---- one dot mode --------------------------------------------------------
+    //
+    // SING draws one pixel per horizontal row, which is what a line
+    // needs if it is going to be filled afterwards: two pixels on the
+    // same row would give the fill two edges to toggle on and the shape
+    // would come out hollow.
+    printf("\none dot mode\n");
+    {
+        LineSpec L = { 3, 4, 20, 7, 1, 0, 0, "" };
+        auto all = draw_line(L, 0xFFFF, false);
+        auto one = draw_line(L, 0xFFFF, true);
+        int rows_all = 0, rows_one = 0;
+        int seen[64] = {0};
+        for (auto &p2 : all) if (!seen[p2.second]++) rows_all++;
+        int seen2[64] = {0};
+        for (auto &p2 : one) if (!seen2[p2.second]++) rows_one++;
+        printf("       %zu pixels over %d rows normally, %zu over %d with SING\n",
+               all.size(), rows_all, one.size(), rows_one);
+        ck("without SING a row can have several pixels",
+           all.size() > (size_t)rows_all);
+        ckx("with SING there is exactly one pixel per row",
+            (int)one.size(), rows_one);
+        ck("and the rows are the same rows", rows_one == rows_all);
+    }
 
     printf("\n%s: %d failure(s)\n", fails ? "FAILED" : "passed", fails);
     delete top;

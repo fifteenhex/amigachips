@@ -64,12 +64,28 @@ lint_off -rule UNUSEDSIGNAL -file "*/agnus_dma.sv" -match "*'spr_off'*"
 lint_off -rule UNUSEDSIGNAL -file "*/agnus_blitter.sv" -match "*'m'[0]*"
 lint_off -rule UNUSEDSIGNAL -file "*/agnus_bpldma.sv" -match "*'m'[0]*"
 
-// BLTCON1 bits 11..2 are the fill-mode controls (EFE, IFE, FCI) and
-// spare bits. Fill mode is NOT IMPLEMENTED -- the bits are stored and
-// read back and nothing acts on them. A recorded gap, not a style
-// choice: see "what is not implemented" in doc/agnus8367.md. Remove
-// this waiver when fill is built.
-lint_off -rule UNUSEDSIGNAL -file "*/agnus_blitter.sv" -match "*'bltcon1'[11:2]*"
+// BLTCON1 bits 11..5 are spare in a block blit, and bit 6 is line
+// mode's SIGN -- the Bresenham accumulator's initial sign, which the
+// line sequencer takes from BLTCON1 when it is written rather than from
+// this alias. Fill mode (EFE, IFE, FCI) IS implemented; the bits that
+// are left here are genuinely not part of either mode.
+lint_off -rule UNUSEDSIGNAL -file "*/agnus_blitter.sv" -match "*'bltcon1'[15:7,5]*"
+
+// BLTCON0's ASH field and BLTCON1's BSH field are copied into registers
+// when the control register is written, because line mode walks them --
+// so the aliases into the control registers themselves have no reader.
+lint_off -rule UNUSEDSIGNAL -file "*/agnus_blitter.sv" -match "*'bltcon0'[15:12]*"
+
+// Line mode's texture is one bit of the rotated BLTBDAT, replicated
+// across the word: only bit 0 of the rotation has a reader, and the
+// rotation is a named wire rather than a bit select of a function call
+// because yosys will not parse the latter.
+lint_off -rule UNUSEDSIGNAL -file "*/agnus_blitter.sv" -match "*'line_b_rot'*"
+
+// Only the SIGN of the accumulator's next value is wanted: the value
+// itself is what the state machine stores in channel A's pointer, and
+// taking the sign from a second adder would be a second adder.
+lint_off -rule UNUSEDSIGNAL -file "*/agnus_blitter.sv" -match "*'acc_next'*"
 
 // A copper wait names a vertical position in 8 bits and a horizontal
 // one in 7, so vpos[8] and hpos[0] take no part in the comparison. That

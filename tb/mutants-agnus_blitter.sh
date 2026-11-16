@@ -77,10 +77,6 @@ mutate "no blit interrupt" agnus8367/agnus_blitter.sv '
 s = s.replace("                                irq   <= 1\x27b1;", "                                irq   <= 1\x27b0;")
 '
 
-mutate "a LINE blit is run as a block blit" agnus8367/agnus_blitter.sv '
-s = s.replace("            if (start && !line) begin", "            if (start) begin")
-'
-
 mutate "USEA ignored: channel A always read from memory" agnus8367/agnus_blitter.sv '
 s = s.replace("                ST_RD_A: begin\n                    if (usea) begin",
               "                ST_RD_A: begin\n                    if (1\x27b1) begin")
@@ -90,4 +86,198 @@ mutate "USED ignored: nothing is ever written" agnus8367/agnus_blitter.sv '
 s = s.replace("                ST_WR_D: begin\n                    if (used) begin",
               "                ST_WR_D: begin\n                    if (1\x27b0) begin")
 '
+# ---- fill mode -----------------------------------------------------------
+
+mutate "the fill chain is not applied" agnus8367/agnus_blitter.sv '
+s = s.replace("                        dma_dout <= filled;", "                        dma_dout <= result;")
+'
+
+mutate "inclusive and exclusive fill swap" agnus8367/agnus_blitter.sv '
+s = s.replace("""    wire [15:0] filled  = efe ? fchain[15:0]
+                        : ife ? (fchain[15:0] | fill_in)
+                              : fill_in;""",
+"""    wire [15:0] filled  = efe ? (fchain[15:0] | fill_in)
+                        : ife ? fchain[15:0]
+                              : fill_in;""")
+'
+
+mutate "an unfilled blit is filled anyway" agnus8367/agnus_blitter.sv '
+s = s.replace("""                        : ife ? (fchain[15:0] | fill_in)
+                              : fill_in;""",
+"""                        : (fchain[15:0] | fill_in);""")
+'
+
+mutate "the fill chain runs the wrong way along the word" agnus8367/agnus_blitter.sv '
+s = s.replace("""        c[0] = ci ^ in[0];
+        for (int j = 1; j < 16; j++)
+            c[j] = c[j-1] ^ in[j];
+        fill_chain = {c[15], c};        // {carry out, the chain}""",
+"""        c[15] = ci ^ in[15];
+        for (int j = 14; j >= 0; j--)
+            c[j] = c[j+1] ^ in[j];
+        fill_chain = {c[0], c};""")
+'
+
+mutate "the fill chain does not carry into the next word" agnus8367/agnus_blitter.sv '
+s = s.replace("    wire        fill_ci = first_word ? fci : fill_cy;",
+              "    wire        fill_ci = fci;")
+'
+
+mutate "FCI is ignored" agnus8367/agnus_blitter.sv '
+s = s.replace("    wire       fci  = bltcon1[2];           // fill carry in",
+              "    wire       fci  = 1\x27b0;                 // fill carry in")
+'
+
+mutate "BZERO is taken before the fill" agnus8367/agnus_blitter.sv '
+s = s.replace("                        if (filled != 16\x27d0)", "                        if (result != 16\x27d0)")
+'
+
+# A LINE IS NEVER FILLED, and two separate things say so: the fill
+# enables are gated by ~line, and line mode\x27s write path uses the
+# minterm output directly rather than the fill stage. Either alone is
+# enough, so the mutation removes both -- most lines have SUD or SUL
+# set, which are EFE and IFE in a block blit, and a core that filled
+# them would draw a solid wedge instead of a line.
+mutate "a line blit fills" agnus8367/agnus_blitter.sv '
+s = s.replace("""    wire       efe  = bltcon1[4] & ~line;   // exclusive fill
+    wire       ife  = bltcon1[3] & ~line;   // inclusive fill""",
+"""    wire       efe  = bltcon1[4];           // exclusive fill
+    wire       ife  = bltcon1[3];           // inclusive fill""")
+s = s.replace("""                        dma_dout <= result;
+                        dma_req  <= 1\x27b1;
+                    end
+                    if (!(usec && line_write) || dma_ack) begin""",
+"""                        dma_dout <= filled;
+                        dma_req  <= 1\x27b1;
+                    end
+                    if (!(usec && line_write) || dma_ack) begin""")
+'
+
+# ---- line mode -----------------------------------------------------------
+#
+# Every one of these draws a line that is still a line, just the wrong
+# one -- which is why the testbench compares pixel sets against an
+# independent model of the algorithm rather than counting pixels.
+
+mutate "a LINE blit is run as a block blit" agnus8367/agnus_blitter.sv '
+s = s.replace("state       <= line ? ST_L1 : ST_RD_A;",
+              "state       <= ST_RD_A;")
+'
+
+mutate "the accumulator adds the wrong modulo" agnus8367/agnus_blitter.sv '
+s = s.replace("                    ptr[2]   <= ptr[2] + mod_words(sign ? modl[1] : modl[2]);",
+              "                    ptr[2]   <= ptr[2] + mod_words(sign ? modl[2] : modl[1]);")
+'
+
+mutate "the accumulator does not accumulate" agnus8367/agnus_blitter.sv '
+s = s.replace("                    ptr[2]   <= ptr[2] + mod_words(sign ? modl[1] : modl[2]);",
+              "                    ptr[2]   <= ptr[2];")
+'
+
+mutate "the sign is taken from the pointer's top bit" agnus8367/agnus_blitter.sv '
+s = s.replace("    wire        acc_sign = acc_next[15];", "    wire        acc_sign = acc_next[20];")
+'
+
+mutate "this pixel moves by the sign AFTER its own update" agnus8367/agnus_blitter.sv '
+s = s.replace("                    sign_del <= sign;", "                    sign_del <= acc_sign;")
+'
+
+mutate "the always axis and the sometimes axis swap" agnus8367/agnus_blitter.sv '
+s = s.replace("""    wire x_fwd = (sud & ~aul) | (~sud & ~sul & ~sign_del);
+    wire x_rev = (sud &  aul) | (~sud &  sul & ~sign_del);""",
+"""    wire x_fwd = (~sud & ~aul) | (sud & ~sul & ~sign_del);
+    wire x_rev = (~sud &  aul) | (sud &  sul & ~sign_del);""")
+'
+
+mutate "AUL and SUL swap" agnus8367/agnus_blitter.sv '
+s = s.replace("""    wire x_fwd = (sud & ~aul) | (~sud & ~sul & ~sign_del);
+    wire x_rev = (sud &  aul) | (~sud &  sul & ~sign_del);""",
+"""    wire x_fwd = (sud & ~sul) | (~sud & ~aul & ~sign_del);
+    wire x_rev = (sud &  sul) | (~sud &  aul & ~sign_del);""")
+'
+
+mutate "the sometimes axis moves on every pixel" agnus8367/agnus_blitter.sv '
+s = s.replace("""    wire y_fwd = (~sud & ~aul) | (sud & ~sul & ~sign_del);
+    wire y_rev = (~sud &  aul) | (sud &  sul & ~sign_del);""",
+"""    wire y_fwd = (~sud & ~aul) | (sud & ~sul);
+    wire y_rev = (~sud &  aul) | (sud &  sul);""")
+'
+
+mutate "the word pointer steps whatever ASH is doing" agnus8367/agnus_blitter.sv '
+s = s.replace("""    wire w_fwd = x_fwd & (ash == 4\x27hF);
+    wire w_rev = x_rev & (ash == 4\x27h0);""",
+"""    wire w_fwd = x_fwd;
+    wire w_rev = x_rev;""")
+'
+
+mutate "the word pointer never steps, so a line stays in one word" agnus8367/agnus_blitter.sv '
+s = s.replace("""    wire w_fwd = x_fwd & (ash == 4\x27hF);
+    wire w_rev = x_rev & (ash == 4\x27h0);""",
+"""    wire w_fwd = 1\x27b0;
+    wire w_rev = 1\x27b0;""")
+'
+
+mutate "ASH does not move, so every pixel is in the same column" agnus8367/agnus_blitter.sv '
+s = s.replace("""                        ash <= x_fwd ? ash + 4\x27d1
+                             : x_rev ? ash - 4\x27d1
+                                     : ash;""",
+"""                        ash <= ash;""")
+'
+
+mutate "ASH moves the wrong way" agnus8367/agnus_blitter.sv '
+s = s.replace("""                        ash <= x_fwd ? ash + 4\x27d1
+                             : x_rev ? ash - 4\x27d1
+                                     : ash;""",
+"""                        ash <= x_fwd ? ash - 4\x27d1
+                             : x_rev ? ash + 4\x27d1
+                                     : ash;""")
+'
+
+mutate "the row step is the wrong modulo" agnus8367/agnus_blitter.sv '
+s = s.replace("""                          + (y_fwd ? mod_words(modl[0]) : 20\x27d0)
+                          - (y_rev ? mod_words(modl[0]) : 20\x27d0);""",
+"""                          + (y_fwd ? mod_words(modl[3]) : 20\x27d0)
+                          - (y_rev ? mod_words(modl[3]) : 20\x27d0);""")
+'
+
+mutate "the first pixel is written through the running pointer" agnus8367/agnus_blitter.sv '
+s = s.replace("""                        ptr[0] <= first_lpix
+                                ? ptr[3] + line_step
+                                : ptr[0] + line_step;""",
+"""                        ptr[0] <= ptr[0] + line_step;""")
+'
+
+mutate "the texture does not rotate" agnus8367/agnus_blitter.sv '
+s = s.replace("                        bsh <= bsh - 4\x27d1;", "                        bsh <= bsh;")
+'
+
+mutate "the texture is not applied at all" agnus8367/agnus_blitter.sv '
+s = s.replace("    wire [15:0] line_b     = {16{line_b_rot[0]}};",
+              "    wire [15:0] line_b     = 16\x27hFFFF;")
+'
+
+mutate "the pixel bit is not shifted to ASH" agnus8367/agnus_blitter.sv '
+s = s.replace("    wire [15:0] line_a = bshift(adat, 16\x27d0, ash, 1\x27b0);",
+              "    wire [15:0] line_a = adat;")
+'
+
+mutate "one dot mode draws every pixel" agnus8367/agnus_blitter.sv '
+s = s.replace("    wire line_write = ~sing | first_pixel;", "    wire line_write = 1\x27b1;")
+'
+
+mutate "one dot mode draws only the first pixel of the line" agnus8367/agnus_blitter.sv '
+s = s.replace("                        first_pixel <= y_fwd | y_rev;",
+              "                        first_pixel <= 1\x27b0;")
+'
+
+mutate "the line is one pixel short" agnus8367/agnus_blitter.sv '
+s = s.replace("                        if (line_left <= 10\x27d1) begin\n                            state <= ST_IDLE;\n                            busy  <= 1\x27b0;\n                            irq   <= 1\x27b1;",
+              "                        if (line_left <= 10\x27d2) begin\n                            state <= ST_IDLE;\n                            busy  <= 1\x27b0;\n                            irq   <= 1\x27b1;")
+'
+
+mutate "the free cycle is skipped" agnus8367/agnus_blitter.sv '
+s = s.replace("""                ST_L3: begin""", """                ST_L3: begin
+                    ptr[2] <= ptr[2] + 20\x27d1;""")
+'
+
 mut_summary

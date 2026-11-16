@@ -89,15 +89,42 @@ module agnus_blitter (
     logic [9:0]  height;
     logic [5:0]  width;
 
-    wire [3:0] ash  = bltcon0[15:12];
+    // ASH and BSH are REGISTERS and not just fields of BLTCON0 and
+    // BLTCON1: line mode walks them, one step per pixel, and reading
+    // them back out of the control register would walk nothing.
+    logic [3:0] ash;
     wire       usea = bltcon0[11];
     wire       useb = bltcon0[10];
     wire       usec = bltcon0[9];
     wire       used = bltcon0[8];
     wire [7:0] lf   = bltcon0[7:0];
-    wire [3:0] bsh  = bltcon1[15:12];
-    wire       desc = bltcon1[1];
+    logic [3:0] bsh;
     wire       line = bltcon1[0];
+
+    // In LINE mode the same BLTCON1 bits mean something else entirely:
+    //
+    //   bit 6  SIGN  the Bresenham accumulator's initial sign
+    //   bit 4  SUD   "sometimes up or down" -- the major axis is Y
+    //   bit 3  SUL   which way the sometimes-axis goes
+    //   bit 2  AUL   which way the always-axis goes
+    //   bit 1  SING  one dot per horizontal row
+    //
+    // Those five decide the octant between them, and the arrangement is
+    // not a coincidence: SUD, SUL and AUL are the three bits of the
+    // octant number, and the always/sometimes split is why the blitter
+    // can draw a line in any direction with one adder.
+    wire       sud  = bltcon1[4];
+    wire       sul  = bltcon1[3];
+    wire       aul  = bltcon1[2];
+    wire       sing = bltcon1[1];
+    // DESC and the two fill-mode bits are only themselves in a block
+    // blit: in line mode the same bits are SING, SUL and SUD, which are
+    // about which way the line goes. A core that read them as fill in
+    // line mode would fill along a line.
+    wire       desc = bltcon1[1] & ~line;
+    wire       efe  = bltcon1[4] & ~line;   // exclusive fill
+    wire       ife  = bltcon1[3] & ~line;   // inclusive fill
+    wire       fci  = bltcon1[2];           // fill carry in
 
     // ---- registers ---------------------------------------------------------
     // Pointers live at $048..$056 as high word then low word per
@@ -117,6 +144,8 @@ module agnus_blitter (
         if (rst) begin
             bltcon0 <= 16'd0;
             bltcon1 <= 16'd0;
+            ash     <= 4'd0;
+            bsh     <= 4'd0;
             afwm    <= 16'hFFFF;
             alwm    <= 16'hFFFF;
             height  <= 10'd0;
@@ -130,8 +159,14 @@ module agnus_blitter (
             start <= 1'b0;
 
             if (we) begin
-                if (addr == A_BLTCON0[8:1]) bltcon0 <= din;
-                if (addr == A_BLTCON1[8:1]) bltcon1 <= din;
+                if (addr == A_BLTCON0[8:1]) begin
+                    bltcon0 <= din;
+                    ash     <= din[15:12];
+                end
+                if (addr == A_BLTCON1[8:1]) begin
+                    bltcon1 <= din;
+                    bsh     <= din[15:12];
+                end
                 if (addr == A_BLTAFWM[8:1]) afwm    <= din;
                 if (addr == A_BLTALWM[8:1]) alwm    <= din;
 
@@ -199,16 +234,46 @@ module agnus_blitter (
         end
     endfunction
 
+    // ---- fill mode ----------------------------------------------------------
+    //
+    // FILL turns outlines into solid shapes, and it is one XOR chain:
+    // each bit of the result is XORed with everything to its right, so
+    // a bit toggles the fill state and the state is what comes out.
+    // Inclusive fill ORs the original bits back in, so the outline
+    // itself stays set; exclusive fill does not, so the right-hand edge
+    // of each span is left clear.
+    //
+    // The chain runs bit 0 upwards and word to word through the line,
+    // which is why a fill blit has to be DESCENDING: descending is what
+    // walks the words right to left, and the carry then flows the same
+    // way as the bits. Nothing here enforces that -- the real chip does
+    // not either, and a fill in ascending mode produces the streaks
+    // every Amiga programmer has seen once.
+    //
+    // FCI is the carry into the first word of each LINE, so a shape
+    // that starts already inside itself can be filled; after that the
+    // carry comes from the word before.
+    function automatic logic [16:0] fill_chain(logic [15:0] in, logic ci);
+        logic [15:0] c;
+        c[0] = ci ^ in[0];
+        for (int j = 1; j < 16; j++)
+            c[j] = c[j-1] ^ in[j];
+        fill_chain = {c[15], c};        // {carry out, the chain}
+    endfunction
+
     // A modulo in words, sign extended to a pointer's width.
     function automatic logic [20:1] mod_words(logic [15:0] m);
         mod_words = {{5{m[15]}}, m[15:1]};
     endfunction
 
     // ---- the sequencer --------------------------------------------------------
-    typedef enum logic [2:0] {
+    typedef enum logic [3:0] {
         ST_IDLE,
         ST_RD_A, ST_RD_B, ST_RD_C,
-        ST_WR_D
+        ST_WR_D,
+        // Line mode's four cycles per pixel: the accumulator, the read,
+        // a free cycle while the data propagates, and the write.
+        ST_L1, ST_L2, ST_L3, ST_L4
     } state_t;
 
     state_t      state;
@@ -225,9 +290,102 @@ module agnus_blitter (
                          & (first_word ? afwm : 16'hFFFF)
                          & (last_word  ? alwm : 16'hFFFF);
 
-    wire [15:0] a_sh = bshift(a_masked, a_prev, ash, desc);
-    wire [15:0] b_sh = bshift(b_in,     b_prev, bsh, desc);
+    wire [15:0] a_sh = line ? line_a : bshift(a_masked, a_prev, ash, desc);
+    wire [15:0] b_sh = line ? line_b : bshift(b_in, b_prev, bsh, desc);
     wire [15:0] result = minterm(a_sh, b_sh, c_in, lf);
+
+    // ---- line mode -----------------------------------------------------------
+    //
+    // The blitter draws lines with Bresenham's algorithm, and the
+    // arrangement is the thing worth understanding: CHANNEL A'S
+    // POINTER IS THE ERROR ACCUMULATOR. Nothing else in the chip has a
+    // spare adder, so the one that walks a pointer through memory is
+    // made to walk an error term instead, and its SIGN -- bit 15 of
+    // the pointer -- is the decision for the next pixel.
+    //
+    // So software sets BLTAPT to 4*dy - 2*dx, BLTAMOD to 4*(dy - dx)
+    // and BLTBMOD to 4*dy, and each pixel adds one of the two modulos
+    // to the "pointer" depending on the sign. Those are the figures
+    // from the Hardware Reference Manual and they are why line mode
+    // uses three registers that have nothing to do with their names.
+    //
+    // THE ALWAYS AXIS AND THE SOMETIMES AXIS. One coordinate changes
+    // on every pixel and the other only when the error term says so.
+    // SUD picks which is which, and SUL and AUL say which direction
+    // each goes; between them they name one of eight octants. What this
+    // means in the logic below is that a move happens either
+    // unconditionally or only when the sign is clear.
+    //
+    // Taken from minimig's blitter, which is in turn the manual's
+    // algorithm: the four decisions are its lineinc/linedec/lineadd/
+    // linesub and its incash/decash, and they are quoted rather than
+    // re-derived because the octant assignment is a convention and not
+    // something that follows from anything.
+    logic sign;          // the accumulator's sign, for the next pixel
+    logic sign_del;      // ...and the one this pixel moves by
+    logic first_lpix;    // the first pixel of the line
+    logic first_pixel;   // the first pixel of a horizontal row
+
+    // Along the always-axis: one step of ASH every pixel in a
+    // Y-major line, or only when the sign is clear in an X-major one.
+    wire x_fwd = (sud & ~aul) | (~sud & ~sul & ~sign_del);
+    wire x_rev = (sud &  aul) | (~sud &  sul & ~sign_del);
+
+    // ...and the word pointer follows ASH when it wraps out of the
+    // word, which is the only time a line crosses into another word.
+    wire w_fwd = x_fwd & (ash == 4'hF);
+    wire w_rev = x_rev & (ash == 4'h0);
+
+    // Along the other axis: a whole bitmap row, which is the C modulo.
+    wire y_fwd = (~sud & ~aul) | (sud & ~sul & ~sign_del);
+    wire y_rev = (~sud &  aul) | (sud &  sul & ~sign_del);
+
+    // ONE DOT MODE draws a single pixel per horizontal row, which is
+    // what a line needs if it is going to be filled afterwards: two
+    // pixels on the same row would give the fill two edges to toggle on
+    // and the shape would come out hollow.
+    wire line_write = ~sing | first_pixel;
+
+    // The accumulator's value after this pixel's add, so the sign can
+    // be taken from it without waiting a cycle. Only the SIGN is
+    // wanted: the rest of it is the value stored in the pointer by the
+    // state machine, and "bit 15 of pointer A" is where the real chip
+    // takes it from too -- not bit 20, which is the pointer's own top
+    // bit and was minimig's bug before it was anyone else's.
+    wire [20:1] acc_next = ptr[2] + mod_words(sign ? modl[1] : modl[2]);
+    wire        acc_sign = acc_next[15];
+
+    // What the running pointer moves by: a word along, a word back, and
+    // a bitmap row either way. The C modulo is the row, on both axes --
+    // line mode uses channel C's modulo for everything, which is one of
+    // the oddities worth stating.
+    wire [20:1] line_step = (w_fwd ? 20'd1 : 20'd0)
+                          - (w_rev ? 20'd1 : 20'd0)
+                          + (y_fwd ? mod_words(modl[0]) : 20'd0)
+                          - (y_rev ? mod_words(modl[0]) : 20'd0);
+
+    // Line mode's data path. A is BLTADAT -- software puts $8000 there
+    // -- shifted down to the pixel's bit position; B is BLTBDAT rotated
+    // by BSH with its bottom bit replicated, which is the line's
+    // texture pattern; C is the word already in memory.
+    wire [15:0] line_a = bshift(adat, 16'd0, ash, 1'b0);
+    // Written as a named intermediate rather than a bit select of a
+    // function call: yosys will not parse `f(...)[0]`, and `make area`
+    // reports an unsynthesisable module as zero cells -- which looks
+    // like a very small chip rather than a broken one.
+    wire [15:0] line_b_rot = bshift(bdat, bdat, bsh, 1'b0);
+    wire [15:0] line_b     = {16{line_b_rot[0]}};
+
+    // ---- and then the fill --------------------------------------------------
+    logic       fill_cy;        // the carry out of the previous word
+
+    wire [15:0] fill_in = result;
+    wire        fill_ci = first_word ? fci : fill_cy;
+    wire [16:0] fchain  = fill_chain(fill_in, fill_ci);
+
+    wire [15:0] filled  = efe ? fchain[15:0]
+                        : ife ? (fchain[15:0] | fill_in)
+                              : fill_in;
 
     always_ff @(posedge clk) begin
         if (rst) begin
@@ -243,14 +401,11 @@ module agnus_blitter (
             any_nonzero <= 1'b0;
             a_in <= 16'd0; b_in <= 16'd0; c_in <= 16'd0;
             a_prev <= 16'd0; b_prev <= 16'd0;
+            fill_cy <= 1'b0;
         end else begin
             irq <= 1'b0;
 
-            if (start && !line) begin
-                // Line mode is not implemented; a LINE blit is ignored
-                // rather than run as a block blit, which would scribble
-                // over memory. See doc/agnus8367.md.
-                //
+            if (start) begin
                 // The STORED height and width, not din: `start` is
                 // registered, so by the time it fires the bus has moved
                 // on to whatever the CPU wrote next.
@@ -260,7 +415,15 @@ module agnus_blitter (
                 any_nonzero <= 1'b0;
                 a_prev      <= 16'd0;
                 b_prev      <= 16'd0;
-                state       <= ST_RD_A;
+                // In line mode the height is the number of PIXELS and
+                // the width is ignored -- software writes 2 because the
+                // chip wants a width of at least one word, and the
+                // blitter never uses it.
+                state       <= line ? ST_L1 : ST_RD_A;
+                first_lpix  <= 1'b1;
+                first_pixel <= 1'b1;
+                sign        <= bltcon1[6];
+                sign_del    <= bltcon1[6];
             end else if (!dma_ena && state != ST_IDLE) begin
                 dma_req <= 1'b0;
             end else begin
@@ -323,14 +486,29 @@ module agnus_blitter (
                     if (used) begin
                         dma_wr   <= 1'b1;
                         dma_addr <= ptr[3];
-                        dma_dout <= result;
+                        dma_dout <= filled;
                         dma_req  <= 1'b1;
                     end
                     if (!used || dma_ack) begin
                         dma_req <= 1'b0;
                         dma_wr  <= 1'b0;
-                        if (result != 16'd0)
+                        // BZERO is about what was WRITTEN, so it is the
+                        // filled word and not the minterm's output. A
+                        // fill can turn an all-zero minterm result into
+                        // a solid word.
+                        if (filled != 16'd0)
                             any_nonzero <= 1'b1;
+
+                        // The carry crosses into the next word. It
+                        // does NOT need clearing at the end of a line:
+                        // the selector above takes FCI for the first
+                        // word of each line and only looks at this
+                        // register afterwards, which is what makes each
+                        // line fill independently. An earlier version
+                        // reloaded it here as well and the mutation
+                        // that removed the reload could not be made to
+                        // fail -- the two said the same thing.
+                        fill_cy <= fchain[16];
 
                         // The destination pointer's step and its
                         // end-of-line modulo are applied in ONE
@@ -384,6 +562,102 @@ module agnus_blitter (
                         end else begin
                             word_left <= word_left - 6'd1;
                             state     <= ST_RD_A;
+                        end
+                    end
+                end
+
+                // ---- line mode, four cycles a pixel --------------------
+                ST_L1: begin
+                    // The accumulator. Channel A's pointer is the error
+                    // term and one of the two modulos is added to it,
+                    // chosen by the sign it had -- which is Bresenham,
+                    // with the subtraction folded into the modulo
+                    // software put there.
+                    ptr[2]   <= ptr[2] + mod_words(sign ? modl[1] : modl[2]);
+                    // The sign AFTER the add decides the next pixel;
+                    // the one before it decides this pixel's move,
+                    // which is why both are kept.
+                    sign     <= acc_sign;
+                    sign_del <= sign;
+                    state    <= ST_L2;
+                end
+
+                ST_L2: begin
+                    // Read the word the pixel goes in. Channel C is the
+                    // source AND the destination in line mode -- a line
+                    // is drawn into what is already there.
+                    if (usec) begin
+                        dma_wr   <= 1'b0;
+                        dma_addr <= first_lpix ? ptr[3] : ptr[0];
+                        dma_req  <= 1'b1;
+                    end
+                    if (!usec || dma_ack) begin
+                        dma_req <= 1'b0;
+                        c_in    <= usec ? dma_din : cdat;
+                        state   <= ST_L3;
+                    end
+                end
+
+                ST_L3: begin
+                    // A free cycle. The real chip needs it for the data
+                    // to get through the holding registers, and leaving
+                    // it out would make this core faster than the chip
+                    // in a way that changes the DMA pattern.
+                    state <= ST_L4;
+                end
+
+                ST_L4: begin
+                    // Write it back -- to channel D's pointer for the
+                    // first pixel and channel C's afterwards, which is
+                    // what the real blitter does and why software sets
+                    // both to the same word.
+                    if (usec && line_write) begin
+                        dma_wr   <= 1'b1;
+                        dma_addr <= first_lpix ? ptr[3] : ptr[0];
+                        // The MINTERM's output and not the fill stage's:
+                        // a line is never filled. The fill enables are
+                        // gated by ~line as well, which says the same
+                        // thing twice -- deliberately, because EFE and
+                        // IFE are SUD and SUL in line mode and most
+                        // lines have one of them set.
+                        dma_dout <= result;
+                        dma_req  <= 1'b1;
+                    end
+                    if (!(usec && line_write) || dma_ack) begin
+                        dma_req <= 1'b0;
+                        dma_wr  <= 1'b0;
+                        if (result != 16'd0)
+                            any_nonzero <= 1'b1;
+
+                        // The moves, all in ONE assignment per
+                        // register: a word step when ASH wraps out of
+                        // the word, and a bitmap row when the other
+                        // axis moves.
+                        ptr[0] <= first_lpix
+                                ? ptr[3] + line_step
+                                : ptr[0] + line_step;
+
+                        ash <= x_fwd ? ash + 4'd1
+                             : x_rev ? ash - 4'd1
+                                     : ash;
+                        // The texture rotates one bit per pixel, so a
+                        // dotted line is dotted along its length and
+                        // not along the X axis.
+                        bsh <= bsh - 4'd1;
+
+                        // One dot mode draws the first pixel of each
+                        // horizontal row only, so the row changes when
+                        // the other axis moves.
+                        first_pixel <= y_fwd | y_rev;
+                        first_lpix  <= 1'b0;
+
+                        if (line_left <= 10'd1) begin
+                            state <= ST_IDLE;
+                            busy  <= 1'b0;
+                            irq   <= 1'b1;
+                        end else begin
+                            line_left <= line_left - 10'd1;
+                            state     <= ST_L1;
                         end
                     end
                 end

@@ -17,7 +17,7 @@ slows down when the display gets wide.
 | **Bitplane DMA** | pointers, modulos, the display and fetch windows | **done** |
 | **Pointer DMA** | sprite, audio and disk pointers | **done** |
 | **Copper** | MOVE, WAIT, SKIP; CDANG and BFD | **done** — 509 cells / 143 flops |
-| **Blitter** | 3 sources, any boolean function, shifts, masks, modulos | **done** — 2871 cells / 399 flops |
+| **Blitter** | 3 sources, any boolean function, shifts, masks, modulos, fill, line | **done** — 3850 cells / 417 flops |
 | **the chip** | `agnus8367.sv` | **done** |
 
 ## The numbers that fall out of the frame rate
@@ -168,20 +168,107 @@ ones right by symmetry and the rest wrong.
 
 **BZERO** is set while every word the blit produced was zero, which
 software uses as a collision test: AND two shapes and see whether
-anything was left.
+anything was left. It counts what was **written**, which means after
+the fill — a fill can turn an all-zero minterm result into a solid
+word, and a core that took BZERO before it would report "nothing there"
+about a word it had just filled.
+
+## Fill mode
+
+**FILL turns outlines into solid shapes**, and it is one XOR chain:
+each bit of the result is XORed with everything to its right, so a set
+bit toggles the fill state and the state is what comes out.
+
+| BLTCON1 | | |
+|---|---|---|
+| bit 4 | **EFE** | exclusive fill: the chain itself |
+| bit 3 | **IFE** | inclusive fill: the chain OR the original bits |
+| bit 2 | **FCI** | the carry into the first word of each line |
+
+Inclusive fill keeps the outline; exclusive fill does not, so the bit
+that *closes* each span is left clear.
+
+**The chain runs bit 0 upwards and word to word, which is why a fill
+blit has to be DESCENDING.** Descending is what walks the words right
+to left, and the carry then flows the same way as the bits within a
+word. Nothing here enforces it — the real chip does not either, and a
+fill in ascending mode produces the streaks every Amiga programmer has
+seen once.
+
+**FCI is reloaded at the start of each line**, so each line of a shape
+fills independently. That falls out of the first-word selector rather
+than needing a reload at the end of a line as well: an earlier version
+had both and the mutation that removed one could not be made to fail.
+
+## Line mode
+
+The blitter draws lines, and the arrangement is the thing worth
+understanding: **channel A's pointer is the error accumulator.** Nothing
+else in the chip has a spare adder, so the one that walks a pointer
+through memory walks an error term instead, and its sign — **bit 15 of
+the pointer**, not bit 20 — decides each pixel's move.
+
+Software therefore sets BLTAPT to `4*dy - 2*dx`, BLTAMOD to
+`4*(dy - dx)` and BLTBMOD to `4*dy`, which is why line mode uses three
+registers that have nothing to do with their names. Each pixel adds one
+of the two modulos depending on the sign: Bresenham, with the
+subtraction folded into what software put in the modulo.
+
+**The always axis and the sometimes axis.** One coordinate changes on
+every pixel and the other only when the error term says so. In BLTCON1:
+
+| bit | | |
+|---|---|---|
+| 6 | **SIGN** | the accumulator's initial sign |
+| 4 | **SUD** | "sometimes up or down" — the Y axis is the sometimes axis |
+| 3 | **SUL** | which way the sometimes axis goes |
+| 2 | **AUL** | which way the always axis goes |
+| 1 | **SING** | one dot per horizontal row |
+
+Those three direction bits are the octant number, and the always/
+sometimes split is why one adder can draw a line in any direction.
+
+Four cycles per pixel — the accumulator, the read, a free cycle while
+the data propagates, and the write — and three further oddities, each
+of which the testbench pins by setting the *other* register wrong:
+
+* **the first pixel is written through channel D's pointer** and every
+  one after it through C's, which is why software sets both to the same
+  word;
+* **the row step is channel C's modulo**, on both axes. D's is not used
+  at all;
+* **the word pointer only moves when ASH wraps out of the word**, which
+  is the only time a line crosses into the next word.
+
+**ASH is a register, not a field**: line mode walks it one step per
+pixel, and BSH with it — the texture in BLTBDAT rotates one bit per
+pixel, so a dotted line is dotted along its length and not along the X
+axis.
+
+**ONE DOT MODE** (SING) draws a single pixel per horizontal row, which
+is what a line needs if it is going to be filled afterwards: two pixels
+on the same row would give the fill two edges to toggle on and the
+shape would come out hollow.
+
+**A line is never filled.** EFE and IFE are SUD and SUL in line mode
+and most lines have one of them set, so two separate things say so —
+the fill enables are gated, and line mode's write path takes the
+minterm's output directly.
+
+The line mode here is taken from minimig's blitter, which is in turn
+the manual's algorithm; the octant assignment is a convention and not
+something that follows from anything, so it is quoted rather than
+re-derived. The testbench checks it two ways: against an independent
+model of the arithmetic written in C, pixel for pixel over six
+directions, and geometrically — one pixel per column, starting and
+ending where the line was asked to, every step one column across and
+never back up — which is true of any correct line whatever the
+arithmetic.
 
 ## What is not implemented
 
 Recorded here rather than left to be discovered. Each carries a named
 lint waiver in `rtl/amigachips.vlt`.
-
-**Blitter LINE mode** (BLTCON1 bit 0) repurposes the blitter as a
-Bresenham line drawer. A LINE blit is **refused** rather than run as a
-block blit, which would scribble over memory.
-
-**Blitter FILL mode** (BLTCON1's EFE, IFE and FCI) fills horizontal
-spans between set bits. The bits are stored and read back and nothing
-acts on them.
 
 **DRAM refresh** reserves its four slots and generates no RAS/CAS — see
 above.
