@@ -162,8 +162,11 @@ module cia8520_bus #(
     wire cs  = ~cs_meta2;
     wire sel = cs & e_high;
 
-    // One access strobe per E period in which the chip was selected.
-    wire bus_en = e_fall & cs;
+    // One bus strobe per E period. NOT gated by /CS here: the core
+    // qualifies it with `cs` itself (`acc = bus_en & cs`), and gating it
+    // in both places is one condition written twice -- which made the
+    // gate here dead logic that no test could reach.
+    wire bus_en = e_fall;
 
     // Read data is driven for as long as the CPU is looking at it. It is
     // released the moment E falls or /CS goes away, so the chip is off

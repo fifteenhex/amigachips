@@ -1,14 +1,14 @@
 # 8364 Paula — ports, audio, UART, interrupts
 
-Status: **work in progress.** One of five blocks is done.
+Status: **work in progress.** Four of five blocks are done; the floppy is the one left.
 
 | Block | What it is | Status |
 |---|---|---|
 | **Interrupt controller** | the whole machine's interrupt system: 14 sources, INTENA/INTREQ, the priority encoder, /IPL0–2 | **done** — 46 checks, 19 mutations, 215 cells / 33 flops |
-| **Audio** | four DMA channels: the HRM state machine, period, length, volume, the mixer | **done** — 43 checks, 19 mutations, 2881 cells / 448 flops |
+| **Audio** | four DMA channels: the HRM state machine, period, length, volume, the mixer | **done** — 43 checks, 19 mutations, 2885 cells / 448 flops |
 | Floppy | MFM encode and decode, word sync against DSKSYNC, disk DMA | — |
-| UART | SERDAT/SERDATR/SERPER, the serial port proper | — |
-| Pots | POTGO, the paddle counters, the mouse/joystick button inputs | — |
+| **UART** | SERDAT/SERDATR/SERPER, the serial port | **done** — 29 checks, 18 mutations, 592 cells / 112 flops |
+| **Pots** | POTGO, the paddle counters, the extra button inputs | **done** — 35 checks, 11 mutations, 197 cells / 44 flops |
 
 There is **no pin wrapper yet** and there will not be one until all five
 blocks exist — Paula's pins are shared across the blocks (the data bus,
@@ -167,29 +167,89 @@ arrives in the same cycle.
    returns whatever the bus happens to be holding, which is not
    something to reproduce deliberately.
 
-## What the rest of Paula needs
+## The serial port
 
-Notes for whoever picks this up, so the order is not re-derived.
+| Offset | Name | Access |
+|---|---|---|
+| `$018` | SERDATR | read — status and the received word |
+| `$030` | SERDAT | write — the word to transmit |
+| `$032` | SERPER | write — bit 15 LONG (9 data bits), bits 14..0 period |
 
-**Audio** is four independent channels, each a small state machine:
-AUDxLCH/AUDxLCL (the sample pointer), AUDxLEN (length in words),
-AUDxPER (the period, counted in colour clocks), AUDxVOL (6-bit volume),
-AUDxDAT (the word fetched by DMA). Each channel raises its AUDx
-interrupt when it needs the pointer reloaded. The channels are
-independently testable, which is why audio comes before the floppy.
-Volume 64 is a special case. Period values below about 124 are faster
-than DMA can supply and behave oddly on real hardware.
+One bit every `SERPER[14:0] + 1` colour clocks, so on a PAL machine
+3546895 / (SERPER+1) bits per second. That is why Amiga baud rates are
+the odd numbers they are, and why a PAL machine and an NTSC one
+disagree about what 9600 baud is.
 
-**Floppy** is the biggest single piece: an MFM bit stream in and out,
-a word-sync comparator against DSKSYNC, the DSKLEN DMA engine with its
+SERDATR: bit 15 OVRUN, 14 RBF, 13 TBE, 12 TSRE, 11 RXD (the live pin),
+bits 8..0 the received word.
+
+**The transmitter's stop bit is software's job.** This is the part most
+likely to be got wrong by anyone implementing from the register names
+alone. SERDAT is not "the byte to send": the shift register shifts
+*right* and transmission ends when it reads zero, so the stop bit is
+whatever highest set bit software put there. To send 8-bit data you
+write `$100 | byte`. A core that counted bits instead would accept a
+bare byte and work — and would then disagree with the real chip for
+every program that appends the stop bit properly. The testbench sends
+both ways and requires the frames to differ.
+
+RBF comes from the interrupt controller, not from here: it is INTREQ
+bit 11, which is why `paula_int` exports `rbf_mirror`. The flag is
+cleared by clearing the interrupt, not by reading SERDATR.
+
+The receiver samples each bit in the **middle** of its bit, which is
+1.5 bit periods into the frame less the two colour clocks the RXD
+synchroniser takes to notice the start bit. Sampling at the bit
+boundary works perfectly against a matched sender and has no margin at
+all against a real one, so the testbench sends at ±4% too.
+
+## The pots
+
+| Offset | Name | Access |
+|---|---|---|
+| `$012` | POT0DAT | read — port 0: high byte Y, low byte X |
+| `$014` | POT1DAT | read — port 1 |
+| `$016` | POTGOR | read — pin states and the output enables |
+| `$034` | POTGO | write — output enables, output data, START |
+
+POTGO/POTGOR bit layout: `15 OUTRY 14 DATRY`, `13 OUTRX 12 DATRX`,
+`11 OUTLY 10 DATLY`, `9 OUTLX 8 DATLX`, and bit 0 START.
+
+Almost nothing used paddles. Almost everything uses these pins as the
+**extra mouse buttons**: on a standard Amiga mouse the right button is
+port 0's Y pin and the middle button is port 0's X pin, read through
+POTGOR. (The left button is not here at all — it is CIA-A PA6.) So the
+plain-input path matters far more than the counters, and the failure
+mode is a right button that never works, or one that reads as
+permanently pressed because the OUT bits were confused with the DAT
+bits. **On a POTGOR read the OUT bits read back what was written and
+the DAT bits read the pins.**
+
+The counters increment once per scanline while their pin reads low,
+which is why a full-scale reading takes most of a frame, and they
+saturate at 255 rather than wrapping — see the open questions.
+
+## What the floppy needs
+
+Notes for whoever picks it up, so the order is not re-derived. It is
+the biggest single piece in the chip: an MFM bit stream in and out, a
+word-sync comparator against DSKSYNC, the DSKLEN DMA engine with its
 write-enable safety bit, and ADKCON's precompensation and word-sync
-controls. It needs a model of a drive to test against, which is a
-testbench of its own.
+controls. Registers: DSKBYTR (`$01A`, read), DSKDAT (`$026`), DSKLEN
+(`$024`), DSKSYNC (`$07E`), ADKCON (`$09E`), with DSKPTH/DSKPTL in
+Agnus like every other pointer.
 
-**UART** shares its interrupt bits with the rest of the chip (TBE and
-RBF above) and needs SERPER's 9-bit mode. SERDATR's upper bits report
-status, including the RBF mirror this block already exports.
+It needs a model of a drive to test against, which is a testbench of
+its own rather than a few register pokes — so budget for writing that
+first. The parts worth being careful about:
 
-**Pots** are two counters per port, started by POTGO and read through
-POT0DAT/POT1DAT, plus the button inputs that POTGOR reads. Small, and
-easy to get wrong in the direction of being unusable for paddles.
+* **DSKLEN's write-enable bit must be written twice** to arm a write.
+  That is a deliberate safety interlock against a stray write erasing a
+  disk, and a recreation that armed on one write would be dangerous in
+  a way no test would notice.
+* **ADKCON bit 10 (WORDSYNC)** makes DMA wait for a DSKSYNC match
+  before storing anything, which is how a track is read without
+  knowing where the index was.
+* **MFM precompensation** (ADKCON bits 14..13) shifts write pulses
+  slightly on the inner tracks. It affects nothing in simulation and
+  everything on real media.

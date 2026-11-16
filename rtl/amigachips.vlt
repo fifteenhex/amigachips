@@ -20,6 +20,10 @@ lint_off -rule PINCONNECTEMPTY
 // chip ignores them too.
 lint_off -rule UNUSEDSIGNAL -file "*/cia8520_int.sv" -match "*'din'[6:5]*"
 
+// POTGO has bits 15..8 (the four output-enable/data pairs) and bit 0
+// (START). Bits 7..1 are not part of the register on the chip either.
+lint_off -rule UNUSEDSIGNAL -file "*/paula_pots.sv" -match "*'din'[7:1]*"
+
 // A flop with BOTH a declaration initialiser and a process assignment.
 // That is how you get a power-on value on an FPGA: Xilinx and Intel
 // both honour the initial value in the bitstream, so the chip comes up

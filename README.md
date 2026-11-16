@@ -21,7 +21,7 @@ drive types — and each one gets a testbench that can fail.
 
 ## Current state
 
-**Two chips done — the 8520 CIA and the 5719 Gary — and Paula started.**
+**Two chips done — the 8520 CIA and the 5719 Gary — and Paula four-fifths done.**
 Verified in simulation only; nothing here has been on an FPGA or in an
 Amiga yet.
 
@@ -34,20 +34,25 @@ passed: 0 failure(s)     <- tb_cia8520_bus,  19 checks
 passed: 0 failure(s)     <- tb_gary5719,     64 checks
 passed: 0 failure(s)     <- tb_paula_int,    46 checks
 passed: 0 failure(s)     <- tb_paula_audio,  43 checks
+passed: 0 failure(s)     <- tb_paula_pots,   35 checks
+passed: 0 failure(s)     <- tb_paula_uart,   29 checks
 amigachips: all checks passed
 
 $ make mutants
 mutants-cia8520:     all 16 mutations were caught
+mutants-cia8520_bus: all  8 mutations were caught
 mutants-gary5719:    all 22 mutations were caught
 mutants-paula_int:   all 19 mutations were caught
 mutants-paula_audio: all 19 mutations were caught
+mutants-paula_pots:  all 11 mutations were caught
+mutants-paula_uart:  all 18 mutations were caught
 ```
 
 | Chip | What it does | Area | Doc |
 |---|---|---|---|
-| **8520 CIA** (×2 per machine) | keyboard, mouse buttons, parallel port, serial handshake, floppy control latch, timers, /INT2 and /INT6 | 1100 cells, 289 flops | [doc](doc/cia8520.md) |
+| **8520 CIA** (×2 per machine) | keyboard, mouse buttons, parallel port, serial handshake, floppy control latch, timers, /INT2 and /INT6 | 1034 cells, 289 flops | [doc](doc/cia8520.md) |
 | **5719 Gary** | address decode, /DTACK generation, the ROM overlay that lets a machine boot, video-bus buffers | 66 cells, 10 flops | [doc](doc/gary5719.md) |
-| **8364 Paula** | *in progress* — interrupt controller and the four audio channels done. Floppy, UART and pots to go | 215 + 2881 cells | [doc](doc/paula8364.md) |
+| **8364 Paula** | *in progress* — interrupts, the four audio channels, the UART and the pots done. **The floppy is the one block left** | 3889 cells, 637 flops | [doc](doc/paula8364.md) |
 
 Both are real chips to start with rather than toys. The CIAs fail often
 — they sit on the external connectors and take the static — and Gary
