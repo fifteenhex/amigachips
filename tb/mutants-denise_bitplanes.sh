@@ -12,18 +12,18 @@ MUT_SRC="denise8362/denise_bitplanes.sv"
 mut_init
 
 mutate "shifters load individually, not on BPL1DAT" denise8362/denise_bitplanes.sv '
-s = s.replace("            else if (load)\n                shifter[p] <= (p == 0) ? din : latch[p];",
-              "            else if (wr_bpldat && bpldat_n == p[2:0])\n                shifter[p] <= din;")
+s = s.replace("            else if (load)\n                shifter[p] <= (wr_this ? fresh : latch[p]) << align;",
+              "            else if (wr_this)\n                shifter[p] <= fresh << align;")
 '
 
 mutate "shift LSB first" denise8362/denise_bitplanes.sv '
-s = s.replace("                shifter[p] <= {shifter[p][14:0], 1\x27b0};",
-              "                shifter[p] <= {1\x27b0, shifter[p][15:1]};")
+s = s.replace("                shifter[p] <= {shifter[p][SW-2:0], 1\x27b0};",
+              "                shifter[p] <= {1\x27b0, shifter[p][SW-1:1]};")
 '
 
 mutate "no scroller: BPLCON1 does nothing" denise8362/denise_bitplanes.sv '
 s = s.replace("        assign plane_bit[p] = tap[dly];",
-              "        assign plane_bit[p] = shifter[p][15];")
+              "        assign plane_bit[p] = shifter[p][SW-1];")
 '
 
 mutate "both playfields take PF1 scroll" denise8362/denise_bitplanes.sv '
