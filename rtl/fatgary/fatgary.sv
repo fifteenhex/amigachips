@@ -1,0 +1,277 @@
+// fatgary.sv - Fat Gary, the A3000 and A4000 bus controller.
+//
+// Gary's job on a 32-bit machine, which turns out to be a different job.
+// On a 68000 every cycle is 16 bits wide and ends with /DTACK; on a
+// 68030 the CPU asks for up to 32 bits and the slave has to say how wide
+// it actually is, cycle by cycle, with /DSACK1 and /DSACK0. Fat Gary is
+// what answers for everything on the motherboard: it decodes the
+// address, says how wide the thing being addressed is, and -- if nothing
+// answers at all -- ends the cycle with /BERR instead of letting the CPU
+// hang.
+//
+// THE PORT SIZE IS THE INTERESTING PART. The 68030 encodes it on the two
+// /DSACK pins at the end of each cycle:
+//
+//   DSACK1 DSACK0   meaning
+//     1      1      not ready -- insert wait states
+//     1      0      8-bit port    (the CIAs, the RTC)
+//     0      1      16-bit port   (the custom chips, chip RAM)
+//     0      0      32-bit port   (ROM and motherboard RAM on an A3000)
+//
+// Get this wrong and the machine does not fail cleanly: the CPU takes
+// the first 8 or 16 bits of a 32-bit read as the whole thing and runs on
+// with three quarters of a longword made up. A core that answered
+// 32-bit for the CIAs would read four CIA registers at once and get the
+// value of one.
+//
+// WHAT IS DOCUMENTED, AND WHAT IS NOT. Two registers are certain
+// because software uses them:
+//
+//   $00DE0001  TOENB      bus timeout enable
+//   $00DE0002  bit 7      the A3000's "hard rekick" flag -- Linux sets
+//                         it in arch/m68k/amiga/config.c for
+//                         AMIGAHW_MAGIC_REKICK, which is the one place
+//                         any of this is written down in a source that
+//                         can be read today
+//
+// Everything else here is the published Amiga memory map plus the
+// 68030's own bus protocol. The decode BOUNDARIES are parameters, with
+// the commonly cited values as defaults, because an A3000 and an A4000
+// put their motherboard RAM in different places and nothing on hand
+// states either address authoritatively. See doc/fatgary.md.
+//
+// NOT HERE: DMA arbitration. On an A3000 the Zorro III bus is Super
+// Buster's and the chip bus is Agnus's; what Fat Gary contributes is
+// ending the cycle, which is this. And the data bus buffers are
+// Bridgette's.
+//
+// SPDX-License-Identifier: GPL-2.0-only
+// Copyright (C) 2026 amigachips contributors
+
+`default_nettype none
+
+module fatgary #(
+    // The motherboard RAM window. UNVERIFIED: $07000000 is the usual
+    // figure for an A3000 and $08000000 for an A4000; set it to the
+    // machine being built.
+    parameter logic [31:24] MB_RAM_BASE = 8'h07,
+    parameter logic [31:24] MB_RAM_TOP  = 8'h07,
+
+    // Zorro III space begins here and runs to the top of the 32-bit
+    // address space. UNVERIFIED, as above.
+    parameter logic [31:24] ZORRO3_BASE = 8'h10,
+
+    // Bus cycles are given this many clocks to be answered before the
+    // timeout fires. UNVERIFIED: the real figure is in microseconds and
+    // nothing on hand states it. What matters is that it is long enough
+    // not to cut a slow Zorro card short and short enough that the
+    // machine does not appear to hang.
+    parameter int TIMEOUT = 64
+) (
+    input  var logic        clk,
+    input  var logic        rst,
+
+    // ---- the 68030's bus ----
+    input  var logic [31:0] a,
+    input  var logic        as_n,         // address strobe
+    input  var logic        rw,           // 1 = read
+    input  var logic        bgack_n,      // someone else has the bus
+
+    // ---- what software can reach ----
+    //
+    // No separate write strobe: a write is a cycle with R/W low, which
+    // is all the chip has to go on. SIZ0/SIZ1 take no part -- the port
+    // size is a property of what is being addressed, not of the access,
+    // and the 68030 splits a wide access across a narrow port itself.
+    input  var logic [7:0]  din,
+    output var logic [7:0]  dout,
+
+    // ---- the overlay ----
+    //
+    // As on an A500: after reset the ROM appears at address 0 so the
+    // CPU can fetch its vectors, and the first thing Kickstart does is
+    // turn it off. The bit lives in CIA-A, and the signal comes from
+    // there.
+    input  var logic        ovl,
+
+    // ---- selects ----
+    output var logic        chipram_n,    // chip RAM, through Ramsey
+    output var logic        slowram_n,    // $00C00000 "ranger" RAM
+    output var logic        mbram_n,      // 32-bit motherboard RAM
+    output var logic        rom_n,        // Kickstart
+    output var logic        extrom_n,     // the extended ROM window
+    output var logic        rga_n,        // the custom chips
+    output var logic        ciaa_n,
+    output var logic        ciab_n,
+    output var logic        rtc_n,
+    output var logic        scsi_n,       // $00DD0000: the A3000's DMAC
+    output var logic        gary_n,       // $00DE0000: Gary and Ramsey
+    output var logic        zorro2_n,
+    output var logic        zorro3_n,
+    output var logic        autoconf_n,   // $00E80000 autoconfig space
+
+    // ---- cycle termination ----
+    output var logic [1:0]  dsack_n,      // {DSACK1, DSACK0}
+    output var logic        berr_n,
+
+    // ---- the A3000's rekick flag, for whatever reads it ----
+    output var logic        coldstart
+);
+
+    // ---- the address decode -------------------------------------------------
+    //
+    // The 24-bit part of the map is the one every Amiga shares, and it
+    // is published: chip RAM at the bottom, the custom chips at $DFxxxx,
+    // Kickstart at the top. The 32-bit part is machine specific.
+    wire [7:0] a31_24 = a[31:24];
+    wire [7:0] a23_16 = a[23:16];
+
+    wire in_24bit = (a31_24 == 8'h00);
+
+    // Within the first 16 MB, by 64 KB page.
+    wire page_chip     = in_24bit & (a23_16 <= 8'h1F);              // 2 MB
+    wire page_zorro2   = in_24bit & (a23_16 >= 8'h20) & (a23_16 <= 8'h9F);
+    wire page_cia      = in_24bit & (a23_16 == 8'hBF);
+    wire page_slow     = in_24bit & (a23_16 >= 8'hC0) & (a23_16 <= 8'hD7);
+    wire page_rtc      = in_24bit & (a23_16 == 8'hDC);
+    wire page_scsi     = in_24bit & (a23_16 == 8'hDD);
+    wire page_gary     = in_24bit & (a23_16 == 8'hDE);
+    wire page_rga      = in_24bit & (a23_16 == 8'hDF);
+    wire page_autoconf = in_24bit & (a23_16 >= 8'hE8) & (a23_16 <= 8'hEF);
+    wire page_extrom   = in_24bit & (a23_16 >= 8'hF0) & (a23_16 <= 8'hF7);
+    wire page_rom      = in_24bit & (a23_16 >= 8'hF8);
+
+    // Above the first 16 MB.
+    wire page_mbram  = (a31_24 >= MB_RAM_BASE) & (a31_24 <= MB_RAM_TOP);
+    wire page_zorro3 = (a31_24 >= ZORRO3_BASE);
+
+    // THE OVERLAY. With OVL set, the bottom of memory reads the ROM --
+    // which is the only reason a cold machine can fetch a reset vector
+    // at all. It covers the first 512 KB, so a chip RAM access there
+    // goes to the ROM instead and chip RAM is NOT selected.
+    wire overlay = ovl & in_24bit & (a23_16 <= 8'h07);
+
+    // A cycle only exists while /AS is low, and only when the CPU has
+    // the bus: during DMA the addresses on the pins belong to someone
+    // else and Fat Gary must keep its hands off.
+    wire cycle = ~as_n & bgack_n;
+
+    assign chipram_n  = ~(cycle & page_chip & ~overlay);
+    assign slowram_n  = ~(cycle & page_slow);
+    assign mbram_n    = ~(cycle & page_mbram);
+    assign rom_n      = ~(cycle & (page_rom | overlay));
+    assign extrom_n   = ~(cycle & page_extrom);
+    assign rga_n      = ~(cycle & page_rga);
+    assign rtc_n      = ~(cycle & page_rtc);
+    assign scsi_n     = ~(cycle & page_scsi);
+    assign gary_n     = ~(cycle & page_gary);
+    assign zorro2_n   = ~(cycle & page_zorro2);
+    assign zorro3_n   = ~(cycle & page_zorro3);
+    assign autoconf_n = ~(cycle & page_autoconf);
+
+    // The two CIAs share a 64 KB page and are told apart by A12 and
+    // A13, exactly as on an A500 -- except that there it was a 74LS32
+    // on the board and here it is in the chip, because a 68030 has the
+    // address lines to spare.
+    assign ciaa_n = ~(cycle & page_cia & ~a[12]);
+    assign ciab_n = ~(cycle & page_cia & ~a[13]);
+
+    // ---- the registers -------------------------------------------------------
+    //
+    // Two bytes, inside the page Fat Gary decodes for itself. Ramsey's
+    // registers are in the same page at $DE0003 and $DE0043 and are
+    // Ramsey's business, not this chip's -- which is why the decode
+    // below is by exact address and not by page.
+    wire sel_toenb     = cycle & page_gary & (a[15:0] == 16'h0001);
+    wire sel_coldstart = cycle & page_gary & (a[15:0] == 16'h0002);
+
+    logic toenb;
+    logic coldstart_q;
+
+    always_ff @(posedge clk) begin
+        if (rst) begin
+            // UNVERIFIED: the reset state of TOENB. Enabled here,
+            // because a machine whose bus timeout is off by default
+            // hangs on the first access to an empty address instead of
+            // reporting it, and Kickstart's expansion scan does exactly
+            // that on purpose.
+            toenb       <= 1'b1;
+            coldstart_q <= 1'b0;
+        end else begin
+            if (~rw && sel_toenb)     toenb       <= din[7];
+            if (~rw && sel_coldstart) coldstart_q <= din[7];
+        end
+    end
+
+    assign coldstart = coldstart_q;
+
+    always_comb begin
+        if (sel_toenb)          dout = {toenb, 7'b0000000};
+        else if (sel_coldstart) dout = {coldstart_q, 7'b0000000};
+        else                    dout = 8'h00;
+    end
+
+    // ---- port sizes and cycle termination -------------------------------------
+    //
+    // Fat Gary answers for the things on the motherboard that cannot
+    // answer for themselves. The custom chips and the CIAs have no
+    // /DSACK pins at all -- they were designed for a 68000 -- so
+    // something has to say how wide they are, and this is it.
+    //
+    // Chip RAM is 16 bits wide because Agnus's bus is; the CIAs and the
+    // clock are 8; ROM and motherboard RAM are 32 on these machines.
+    // Zorro cards answer for themselves and Fat Gary stays quiet, which
+    // is why they get the timeout and the motherboard does not.
+    localparam logic [1:0] SZ_8  = 2'b10;   // {DSACK1, DSACK0}
+    localparam logic [1:0] SZ_16 = 2'b01;
+    localparam logic [1:0] SZ_32 = 2'b00;
+    localparam logic [1:0] SZ_NONE = 2'b11;
+
+    wire answers_8  = page_cia | page_rtc | page_scsi | page_gary;
+    wire answers_16 = (page_chip & ~overlay) | page_slow | page_rga;
+    wire answers_32 = page_rom | overlay | page_extrom | page_mbram;
+
+    // ---- the bus timeout ------------------------------------------------------
+    //
+    // Nothing answered, so end the cycle with /BERR rather than let the
+    // CPU wait for ever. This is what makes Kickstart's expansion scan
+    // possible: it reads an address, and either a card answers or Gary
+    // says there is nothing there. With TOENB clear the timeout is off
+    // and such an access hangs the machine, which is why the default
+    // here is on.
+    localparam int CW = $clog2(TIMEOUT + 1);
+
+    logic [CW-1:0] timer;
+    logic          timed_out;
+
+    always_ff @(posedge clk) begin
+        if (rst) begin
+            timer     <= '0;
+            timed_out <= 1'b0;
+        end else if (~cycle) begin
+            // Between cycles. Both the counter and the result clear
+            // here, so /BERR is asserted for one cycle and not for the
+            // rest of time.
+            timer     <= '0;
+            timed_out <= 1'b0;
+        end else if (!timed_out) begin
+            if (timer >= CW'(TIMEOUT))
+                timed_out <= 1'b1;
+            else
+                timer <= timer + 1'b1;
+        end
+    end
+
+    assign berr_n = ~(timed_out & toenb);
+
+    always_comb begin
+        if (!cycle)        dsack_n = SZ_NONE;
+        else if (answers_8)  dsack_n = SZ_8;
+        else if (answers_16) dsack_n = SZ_16;
+        else if (answers_32) dsack_n = SZ_32;
+        else                 dsack_n = SZ_NONE;
+    end
+
+endmodule
+
+`default_nettype wire

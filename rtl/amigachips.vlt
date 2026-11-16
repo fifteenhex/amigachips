@@ -132,6 +132,12 @@ lint_off -rule UNUSEDSIGNAL -file "*/denise8362.sv" -match "*'bplcon3'*"
 // when the pulse is stretched.
 lint_off -rule UNUSEDSIGNAL -file "*/dmac.sv" -match "*'dawr'*"
 
+// Fat Gary's two registers are single bits in bit 7 of their byte:
+// TOENB enables the bus timeout and the other is the A3000's rekick
+// flag. The remaining bits are not part of either register, and the
+// real chip ignores writes to them too.
+lint_off -rule UNUSEDSIGNAL -file "*/fatgary.sv" -match "*'din'[6:0]*"
+
 // A flop with BOTH a declaration initialiser and a process assignment.
 // That is how you get a power-on value on an FPGA: Xilinx and Intel
 // both honour the initial value in the bitstream, so the chip comes up

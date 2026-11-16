@@ -42,7 +42,7 @@ below has failure modes that boot an Amiga.
 | **Super Denise** | 8373 | DIP-48, PLCC-52 | ECS display: border blank, sprites in the border, KILLEHB, super-hires | **done** — [doc](denise_super.md) |
 | **Gayle** | 5721 / 391010 (?) | PLCC-? | A600/A1200 Gary replacement, plus the IDE interface, PCMCIA and ROM mapping | **done** — `rtl/gayle/` |
 | **Budgie** | 390537 (?) | — | A1200 bus controller | — |
-| **Fat Gary** | 390540 | PLCC-? | A3000/A4000 bus controller and DMA arbitration | — |
+| **Fat Gary** | 390540 | PLCC-? | A3000/A4000 bus controller: the 32-bit decode, port sizes, the bus timeout | **done** — [doc](fatgary.md) |
 | **Ramsey** | 390541 | PLCC-? | A3000/A4000 DRAM controller (rev 4 and rev 7 differ) | **done** — `rtl/ramsey/` |
 | **Super Buster** | 390539 | PGA/PLCC | A3000/A4000 Zorro III bus controller | — |
 | **Amber** | 390538 | PLCC-? | A3000 flicker fixer / line doubler | — |
