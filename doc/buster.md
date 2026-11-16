@@ -1,0 +1,120 @@
+# Buster 5721 — the A2000's Zorro II bus controller
+
+Status: **core done** — 44 checks, 18 mutations, 207 cells / 4 flops.
+Verified in simulation only. `rtl/buster/buster.sv`. **No pin wrapper**:
+see "what needs a document" below.
+
+What Buster is for: letting something other than the CPU drive the bus.
+A Zorro II card — a SCSI controller, an Ethernet card, a framebuffer —
+can be a bus master, and when several of them want the bus at once
+somebody has to decide. That somebody is Buster.
+
+## The three wires, which are the 68000's own
+
+The protocol is bus arbitration straight out of the *M68000 User's
+Manual*, which makes it the part of this chip that is documented rather
+than inferred:
+
+| | |
+|---|---|
+| **/BR** | a master asks for the bus |
+| **/BG** | the CPU says "you may have it after this cycle" |
+| **/BGACK** | a master says "I have it" |
+
+And the rules, which are what the implementation actually is:
+
+* The CPU asserts /BG as soon as it sees /BR, but that is **a promise,
+  not a handover** — it may still be in the middle of a cycle.
+* A master may only take the bus when **/AS is negated** (the current
+  cycle has finished), **/DTACK is negated** (so has the one before
+  it), and **/BGACK is negated** (nobody else has it). Taking it earlier
+  means two devices driving the address bus at once.
+* /BG comes down once /BGACK is asserted. Holding it afterwards lets a
+  second card think it was granted too.
+
+An arbiter that checks fewer of those three conditions works on a quiet
+machine and fails on a busy one, which is the difficulty with the whole
+subject: the failures need two masters and a loaded bus, which is
+exactly what a hand-written check does not produce by accident. Each of
+them is a mutation in the suite.
+
+## Round robin, not fixed priority
+
+The point of the chip as far as a user is concerned. With a card in a
+low slot asking continuously, a fixed-priority arbiter grants it every
+time and the high slot never transfers at all — a busy SCSI card in slot
+1 stops an Ethernet card in slot 4 from working, and the Ethernet card
+gets the blame.
+
+So grants go round in order, starting **after** whoever went last. Two
+details that each took a check of their own:
+
+* the arbiter has to **remember** who went last;
+* and start **after** them rather than at them. Starting at the last
+  winner grants the same card for ever when it keeps asking — and a
+  test where each winner withdraws its request will not notice,
+  because then the last winner is not asking. A card that holds /BR up
+  across transfers is not exotic: a DMA controller with a queue of work
+  does exactly that. So the testbench does it both ways.
+
+**A card may withdraw its request** before taking the bus, and the
+arbiter has to cope: waiting for /BGACK for ever would hang the machine,
+and it would hang it in a way that looks like the card's fault.
+
+## The buffers
+
+Somebody has to turn the transceivers round when the bus changes hands.
+
+* **/OWN** is "a card has the bus", which is /BGACK — the card asserts
+  that when it takes over and releases it when it is done. Deriving
+  /OWN from the *grant* instead is wrong: the grant is a promise and
+  comes down as soon as the card acknowledges.
+* **the data buffers** are enabled during a cycle and disabled between
+  cycles, so two drivers can never meet in the middle of a handover.
+* **direction** follows R/W as driven by whoever has the bus — which is
+  why R/W is an input here rather than something derived.
+
+## What needs a document
+
+The arbitration protocol above is solid. These are not, and they are
+why there is no pin wrapper yet:
+
+1. **Whether the backplane gives each slot its own /BR and /BG pair**,
+   as modelled here, or daisy-chains one pair through the slots. The
+   core is parameterised in the number of slots so that either can be
+   built on top of it, and the arbitration logic is the same either
+   way, but the *pinout* depends on the answer.
+2. **The buffer control signals' real names and polarities.** `own_n`,
+   `doe` and `ddir` here are named from what the board physically
+   needs, not from a pinout.
+3. **Whether Buster has anything to do with the autoconfig daisy
+   chain** (/CFGIN and /CFGOUT), which on the A2000 is wired between
+   slots. Something has to start the chain.
+4. **Whether Buster generates /BERR on a bus timeout** the way Fat Gary
+   does on an A3000. An A2000 is usually said not to have a bus
+   timeout at all.
+5. **The /SLAVE and XRDY signals.** A Zorro II card claims a cycle with
+   /SLAVEn and can extend it with XRDY; whether Buster is in that path
+   or it goes straight to Gary is not settled here.
+6. **The revisions.** A2000 Busters are usually quoted as revisions 7, 9
+   and 11, with 11 the one people fit. What changed between them is not
+   recorded anywhere found so far — and since this project is partly
+   about *replacing* dead chips, that matters: a replacement has to
+   behave like the revision the machine expects.
+
+The honest position is that the arbiter is the chip's job and it is
+here, tested; the connector is a pinout problem and it is not.
+
+## Open questions
+
+Beyond the list above:
+
+1. **What Buster does during chip-bus DMA.** Agnus can take the bus
+   from the CPU as well, and the two arrangements have to coexist.
+2. **Whether a Zorro master can be granted while Agnus has the bus.**
+   /BGACK says somebody has it, but Agnus's /DBR is a different signal
+   and does not come through here.
+3. **Bus-master cycles to chip RAM**, which have to be arbitrated with
+   the chipset's own slots. On an A2000 that is Gary and Agnus's
+   business, and a Zorro card's access to chip RAM is slow for exactly
+   that reason.

@@ -30,7 +30,7 @@ below has failure modes that boot an Amiga.
 | **Denise** | 8362 | DIP-48 | display: bitplane shifters, 8 sprites, playfield priority, collision detection, HAM, the 32-entry colour table | **done** — [doc](denise8362.md) |
 | **Agnus** | 8361 (NTSC) / 8367 (PAL) | DIP-84 | the big one: DMA time-slot allocation, beam counters, copper, blitter, bitplane/sprite/audio/disk DMA, DRAM refresh | **done** — [doc](agnus8367.md) |
 | **Fat Agnus** | 8370 / 8371 | DIP-84 | Agnus plus an on-chip DRAM controller and clock generation, 512K chip RAM | **done** — [doc](agnus8367.md#fat-agnus--8370--8371) |
-| **Buster** | 5721 (?) | DIP-48 (?) | A2000 Zorro II bus buffer and arbitration | — |
+| **Buster** | 5721 (?) | DIP-48 (?) | A2000 Zorro II bus buffer and arbitration | **core done** — [doc](buster.md); no pin wrapper (pinout unknown) |
 | **Keyboard MCU** | 6500/1, 6570-036 | DIP-40 | the keyboard's own microcontroller: the KDAT/KCLK protocol into CIA-A, the handshake and resend, the reset warning | **done** — `rtl/kbd6570/` |
 | **Bridgette** | 8242 (?) | — | A3000 bus transceiver/buffer | — |
 
