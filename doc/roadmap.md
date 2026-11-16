@@ -31,7 +31,7 @@ below has failure modes that boot an Amiga.
 | **Agnus** | 8361 (NTSC) / 8367 (PAL) | DIP-84 | the big one: DMA time-slot allocation, beam counters, copper, blitter, bitplane/sprite/audio/disk DMA, DRAM refresh | **done** — [doc](agnus8367.md) |
 | **Fat Agnus** | 8370 / 8371 | DIP-84 | Agnus plus an on-chip DRAM controller and clock generation, 512K chip RAM | — next |
 | **Buster** | 5721 (?) | DIP-48 (?) | A2000 Zorro II bus buffer and arbitration | — |
-| **Keyboard MCU** | 6500/1, 6570-036 | DIP-40 | the keyboard's own microcontroller: matrix scan, the SP/CNT protocol into CIA-A, caps-lock LED | — |
+| **Keyboard MCU** | 6500/1, 6570-036 | DIP-40 | the keyboard's own microcontroller: the KDAT/KCLK protocol into CIA-A, the handshake and resend, the reset warning | **done** — `rtl/kbd6570/` |
 | **Bridgette** | 8242 (?) | — | A3000 bus transceiver/buffer | — |
 
 ## ECS — A500+, A600, A1200, A3000, A4000

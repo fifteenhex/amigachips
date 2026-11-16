@@ -1,0 +1,112 @@
+#!/usr/bin/env bash
+# mutants-kbd6570.sh - the keyboard's microcontroller.
+#
+# The first two are the ones that matter: the data on the wire is the
+# keycode rotated left one bit and inverted, and a missed handshake must
+# make the keyboard resend. Get either wrong and the symptom appears
+# somewhere else entirely -- a keymap that looks scrambled, or keys that
+# go missing under load.
+#
+# See tb/mutate-lib.sh for why this exists.
+# SPDX-License-Identifier: GPL-2.0-only
+set -uo pipefail
+cd "$(dirname "${BASH_SOURCE[0]}")/.."
+. tb/mutate-lib.sh
+MUT_TOP=kbd6570
+MUT_TB=tb/tb_kbd6570.cpp
+MUT_SRC="kbd6570/kbd6570.sv"
+MUT_INC="common kbd6570"
+trap mut_cleanup EXIT
+mut_init
+
+mutate "the raw keycode is sent, not the encoded one" kbd6570/kbd6570.sv '
+s = s.replace("        encode = ~{code[6:0], code[7]};", "        encode = code;")
+'
+
+mutate "encoded but not inverted" kbd6570/kbd6570.sv '
+s = s.replace("        encode = ~{code[6:0], code[7]};", "        encode = {code[6:0], code[7]};")
+'
+
+mutate "inverted but not rotated" kbd6570/kbd6570.sv '
+s = s.replace("        encode = ~{code[6:0], code[7]};", "        encode = ~code;")
+'
+
+mutate "rotated the other way" kbd6570/kbd6570.sv '
+s = s.replace("        encode = ~{code[6:0], code[7]};", "        encode = ~{code[0], code[7:1]};")
+'
+
+mutate "shifted out LSB first" kbd6570/kbd6570.sv '
+s = s.replace("                kdat_pull <= ~shifter[7];", "                kdat_pull <= ~shifter[0];")
+s = s.replace("                    shifter   <= {shifter[6:0], 1\x27b0};",
+              "                    shifter   <= {1\x27b0, shifter[7:1]};")
+'
+
+mutate "KDAT not inverted: the line is driven the wrong way" kbd6570/kbd6570.sv '
+s = s.replace("                kdat_pull <= ~shifter[7];", "                kdat_pull <= shifter[7];")
+'
+
+mutate "seven bits sent, not eight" kbd6570/kbd6570.sv '
+s = s.replace("                    shifter   <= encode({key_up, key_code});\n                    bits_left <= 4\x27d8;",
+              "                    shifter   <= encode({key_up, key_code});\n                    bits_left <= 4\x27d7;")
+'
+
+mutate "no handshake wait: the next key goes straight out" kbd6570/kbd6570.sv '
+s = s.replace("""                    if (bits_left <= 4\x27d1) begin
+                        state     <= ST_WAIT_ACK;""",
+"""                    if (bits_left <= 4\x27d1) begin
+                        state     <= ST_IDLE;""")
+'
+
+mutate "a missed handshake does not resend" kbd6570/kbd6570.sv '
+s = s.replace("""                end else if (us_cnt >= us(HANDSHAKE_US)) begin
+                    // Nobody answered. Say so, and send it again.
+                    code_lost <= 1\x27b1;""",
+"""                end else if (us_cnt >= us(HANDSHAKE_US)) begin
+                    code_lost <= 1\x27b1;
+                    state     <= ST_IDLE;
+                end else if (1\x27b0) begin
+                    code_lost <= 1\x27b1;""")
+'
+
+mutate "the code-lost flag is never set" kbd6570/kbd6570.sv '
+s = s.replace("                    code_lost <= 1\x27b1;", "                    code_lost <= 1\x27b0;")
+'
+
+mutate "the code-lost flag is never cleared" kbd6570/kbd6570.sv '
+s = s.replace("""                    code_lost <= 1\x27b0;
+                    state     <= ST_IDLE;""",
+"""                    state     <= ST_IDLE;""")
+'
+
+mutate "the handshake is read the wrong way round" kbd6570/kbd6570.sv '
+s = s.replace("                if (!kdat_in) begin", "                if (kdat_in) begin")
+'
+
+mutate "no power-up key stream" kbd6570/kbd6570.sv '
+s = s.replace("            powerup    <= PU_START;", "            powerup    <= PU_DONE;")
+'
+
+mutate "the power-up stream is not terminated" kbd6570/kbd6570.sv '
+s = s.replace("                end else if (powerup == PU_END) begin",
+              "                end else if (powerup == PU_END && 1\x27b0) begin")
+'
+
+mutate "the reset warning does not pull KCLK" kbd6570/kbd6570.sv '
+s = s.replace("""            ST_RESET_WARN: begin
+                // KCLK held low for 500 ms. Software gets this long to
+                // save itself.
+                kclk_pull <= 1\x27b1;""",
+"""            ST_RESET_WARN: begin
+                kclk_pull <= 1\x27b0;""")
+'
+
+mutate "the reset warning is released at once" kbd6570/kbd6570.sv '
+s = s.replace("                if (us_cnt >= us(RESET_HOLD_US)) begin\n                    state  <= ST_IDLE;",
+              "                if (1\x27b1) begin\n                    state  <= ST_IDLE;")
+'
+
+mutate "a key is not acknowledged, so it is sent forever" kbd6570/kbd6570.sv '
+s = s.replace("                    key_ack   <= 1\x27b1;", "                    key_ack   <= 1\x27b0;")
+'
+
+mut_summary

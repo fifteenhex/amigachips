@@ -24,6 +24,12 @@ lint_off -rule UNUSEDSIGNAL -file "*/cia8520_int.sv" -match "*'din'[6:5]*"
 // (START). Bits 7..1 are not part of the register on the chip either.
 lint_off -rule UNUSEDSIGNAL -file "*/paula_pots.sv" -match "*'din'[7:1]*"
 
+// The keyboard's timing constants are given in microseconds as plain
+// ints so they read like the datasheet's figures; the helper truncates
+// them to the counter's width, and the top bits of a 32-bit int are
+// necessarily unused for a value of 500000.
+lint_off -rule UNUSEDSIGNAL -file "*/kbd6570.sv" -match "*'n'[31:20]*"
+
 // DMACON bits 14..11 are not writable: 14 BBUSY and 13 BZERO are the
 // blitter's read-only status, reported in DMACONR, and 12..11 are
 // spare. The chip ignores writes there too.
