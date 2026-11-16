@@ -24,6 +24,26 @@ lint_off -rule UNUSEDSIGNAL -file "*/cia8520_int.sv" -match "*'din'[6:5]*"
 // (START). Bits 7..1 are not part of the register on the chip either.
 lint_off -rule UNUSEDSIGNAL -file "*/paula_pots.sv" -match "*'din'[7:1]*"
 
+// BLTxMOD is a BYTE offset but a blitter pointer is a WORD address, so
+// the step is mod/2 words and the modulo's low bit cannot have an
+// effect. Software always writes even modulos; an odd one is rounded
+// towards zero, on the real chip as here.
+lint_off -rule UNUSEDSIGNAL -file "*/agnus_blitter.sv" -match "*'m'[0]*"
+
+// BLTCON1 bits 11..2 are the fill-mode controls (EFE, IFE, FCI) and
+// spare bits. Fill mode is NOT IMPLEMENTED -- the bits are stored and
+// read back and nothing acts on them. A recorded gap, not a style
+// choice: see "what is not implemented" in doc/agnus8367.md. Remove
+// this waiver when fill is built.
+lint_off -rule UNUSEDSIGNAL -file "*/agnus_blitter.sv" -match "*'bltcon1'[11:2]*"
+
+// A copper wait names a vertical position in 8 bits and a horizontal
+// one in 7, so vpos[8] and hpos[0] take no part in the comparison. That
+// is why a copper list cannot wait past line 255 without waiting twice,
+// and cannot wait on a hires half-pixel. Properties of the chip.
+lint_off -rule UNUSEDSIGNAL -file "*/agnus_copper.sv" -match "*'vpos'[8]*"
+lint_off -rule UNUSEDSIGNAL -file "*/agnus_copper.sv" -match "*'hpos'[8]*"
+
 // A colour register is 12 bits -- four each of R, G and B. Bits 15..12
 // are not part of the register on OCS Denise. (AGA uses them for the
 // low nibbles of its 8-bit components, via a second write; that belongs
