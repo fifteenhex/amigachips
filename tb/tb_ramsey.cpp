@@ -21,6 +21,7 @@
 #include "verilated.h"
 #include <cstdio>
 #include <cstdint>
+#include <vector>
 
 static Vramsey *top;
 static int fails;
@@ -34,7 +35,15 @@ static void ckx(const char *w, int got, int want) {
     else { printf("  FAIL %s: got %02x want %02x\n", w, got, want); fails++; }
 }
 
-static int ras_falls, refreshes, acks;
+static int ras_falls, refreshes, acks, cas_falls;
+static bool prev_cas_low;
+// The sequence of column addresses a burst presented, so the walk of
+// A3 and A2 can be looked at directly.
+static std::vector<int> cols_at_cas;
+// Was the row still open at each column strobe? A burst's whole point
+// is that it is not -- a core that raised /RAS between transfers would
+// have the same number of falling edges and none of the speed.
+static std::vector<int> ras_low_at_cas;
 static bool prev_ras_low;
 
 static void clk1() {
@@ -45,9 +54,20 @@ static void clk1() {
     prev_ras_low = ras_low;
     if (top->refresh_cyc) refreshes++;
     if (top->mem_ack) acks++;
+    bool cas_low = !top->cas_n;
+    if (cas_low && !prev_cas_low) {
+        cas_falls++;
+        cols_at_cas.push_back(top->dram_addr);
+        ras_low_at_cas.push_back(top->ras_n ? 0 : 1);
+    }
+    prev_cas_low = cas_low;
 }
 static void run(int n) { for (int i = 0; i < n; i++) clk1(); }
-static void clear_counts() { ras_falls = refreshes = acks = 0; }
+static void clear_counts() {
+    ras_falls = refreshes = acks = cas_falls = 0;
+    cols_at_cas.clear();
+    ras_low_at_cas.clear();
+}
 
 static void wr_reg(uint32_t byte_addr, uint8_t v) {
     top->addr = byte_addr >> 1; top->rw = 0; top->as_n = 0; top->din = v;
@@ -67,7 +87,8 @@ static uint8_t rd_reg(uint32_t byte_addr) {
 static void reset_chip() {
     top->rst = 1; top->as_n = 1; top->rw = 1; top->addr = 0; top->din = 0;
     top->mem_req = 0; top->mem_wr = 0; top->mem_addr = 0;
-    clear_counts(); prev_ras_low = false;
+    top->cbreq_n = 1;
+    clear_counts(); prev_ras_low = false; prev_cas_low = false;
     clk1(); clk1();
     top->rst = 0; clk1();
 }
@@ -266,6 +287,142 @@ int main(int argc, char **argv) {
     reset_chip();
     ck("/RAS and /CAS are idle", top->ras_n && top->cas_n);
     ckx("and the control register is clear", rd_reg(0xDE0003), 0x00);
+
+    // ---- burst mode ----------------------------------------------------------
+    //
+    // A 68030 fills its cache a LINE at a time -- four long words from
+    // one address with A3 and A2 counting -- and asks with /CBREQ.
+    // Memory that can supply them says so with /CBACK and then answers
+    // four times; the four are in the same DRAM row by construction, so
+    // after the first they cost a /CAS strobe each. That is the whole
+    // point of burst mode, and it is visible as ONE /RAS fall and FOUR
+    // /CAS falls.
+    printf("\nburst mode\n");
+    reset_chip();
+    wr_reg(0xDE0003, 0x02);              // BURST, no page mode, no WRAP
+    ck("/CBACK is released when the CPU is not asking", top->cback_n == 1);
+    top->cbreq_n = 0; top->eval();
+    ck("and asserted when it is, with BURST set", top->cback_n == 0);
+
+    clear_counts();
+    // A line starting at long word 0 of a row. THE REQUEST IS DROPPED
+    // on the first acknowledgement: it started the access and the
+    // burst carries on under /CBREQ, so holding it up asks for another
+    // burst the moment this one ends -- which is what the chip should
+    // do and not what this check is about.
+    top->mem_addr = 0x100; top->mem_wr = 0; top->mem_req = 1;
+    for (int i = 0; i < 200 && acks < 4; i++) {
+        clk1();
+        if (acks >= 1) { top->mem_req = 0; top->eval(); }
+    }
+    top->cbreq_n = 1; top->eval();
+    printf("       %d acknowledgements, %d /RAS falls, %d /CAS falls\n",
+           acks, ras_falls, cas_falls);
+    ckx("a burst answers four times", acks, 4);
+    // ONE ROW TIME for four transfers: that is where a burst's speed
+    // comes from, and a core that closed and reopened the row between
+    // them would be no faster than four separate accesses while
+    // looking correct in every other respect.
+    ckx("with one row time", ras_falls, 1);
+    ckx("and four column strobes", cas_falls, 4);
+    ck("so the row stayed open throughout", ras_falls < cas_falls);
+    {
+        bool open_all = ras_low_at_cas.size() >= 4;
+        for (size_t i = 0; i < 4 && i < ras_low_at_cas.size(); i++)
+            if (!ras_low_at_cas[i]) open_all = false;
+        ck("and /RAS was low at every one of the four strobes", open_all);
+    }
+    // The columns walk: A3 and A2 count from the requested long word.
+    if (cols_at_cas.size() >= 4) {
+        bool walked = true;
+        for (size_t i = 1; i < 4; i++)
+            if ((cols_at_cas[i] & 3) != ((cols_at_cas[0] + (int)i) & 3))
+                walked = false;
+        printf("       the columns were %d %d %d %d\n",
+               cols_at_cas[0], cols_at_cas[1], cols_at_cas[2],
+               cols_at_cas[3]);
+        ck("the column's low two bits count up through the line", walked);
+        ck("and the rest of the column does not move",
+           (cols_at_cas[3] & ~3) == (cols_at_cas[0] & ~3));
+    }
+
+    // AND WITHOUT /CBREQ there is no burst either, however BURST is
+    // set: a plain access is one transfer. Both halves matter -- the
+    // mode bit says the memory CAN burst and /CBREQ says the CPU wants
+    // one.
+    reset_chip();
+    wr_reg(0xDE0003, 0x02);              // BURST set, /CBREQ not asserted
+    clear_counts();
+    ck("a plain access with BURST set is answered", access(0x100, false));
+    run(20);
+    printf("       with BURST set but no /CBREQ: %d transfers, %d /CAS falls\n",
+           acks, cas_falls);
+    ckx("one transfer, not four", acks, 1);
+    ckx("and one column strobe", cas_falls, 1);
+
+    // WITHOUT BURST the CPU's request is refused: /CBACK stays high and
+    // the access is a single one, which is what a machine with slower
+    // memory does.
+    reset_chip();
+    wr_reg(0xDE0003, 0x00);              // no BURST
+    top->cbreq_n = 0; top->eval();
+    ck("with BURST clear, /CBACK is not asserted", top->cback_n == 1);
+    clear_counts();
+    ck("and an access is answered once", access(0x100, false));
+    run(10);
+    ckx("one acknowledgement, not four", acks, 1);
+
+    // WRAP decides what happens at the end of the line. Starting at
+    // long word 2 with WRAP clear, the burst stops at the boundary --
+    // two transfers, not four.
+    reset_chip();
+    wr_reg(0xDE0003, 0x02);              // BURST, WRAP clear
+    top->cbreq_n = 0; top->eval();
+    clear_counts();
+    top->mem_addr = 0x102; top->mem_wr = 0; top->mem_req = 1;
+    for (int i = 0; i < 60; i++) {
+        clk1();
+        if (acks >= 1) { top->mem_req = 0; top->eval(); }
+    }
+    top->cbreq_n = 1; top->eval();
+    printf("       starting at long word 2 with WRAP clear: %d transfers\n",
+           acks);
+    ckx("the burst stops at the end of the line", acks, 2);
+
+    // ...and with WRAP set it comes round inside the line and does all
+    // four.
+    reset_chip();
+    wr_reg(0xDE0003, 0x06);              // BURST | WRAP
+    top->cbreq_n = 0; top->eval();
+    clear_counts();
+    top->mem_addr = 0x102; top->mem_wr = 0; top->mem_req = 1;
+    for (int i = 0; i < 60; i++) {
+        clk1();
+        if (acks >= 1) { top->mem_req = 0; top->eval(); }
+    }
+    top->cbreq_n = 1; top->eval();
+    printf("       with WRAP set: %d transfers\n", acks);
+    ckx("with WRAP the line wraps round and all four are supplied",
+        acks, 4);
+    if (cols_at_cas.size() >= 4)
+        ck("and the columns wrapped inside the line",
+           (cols_at_cas[0] & 3) == 2 && (cols_at_cas[2] & 3) == 0);
+
+    // The CPU can stop early by dropping /CBREQ, which it does when it
+    // has what it came for.
+    reset_chip();
+    wr_reg(0xDE0003, 0x02);
+    top->cbreq_n = 0; top->eval();
+    clear_counts();
+    top->mem_addr = 0x100; top->mem_wr = 0; top->mem_req = 1;
+    for (int i = 0; i < 200 && acks < 2; i++) {
+        clk1();
+        if (acks >= 1) { top->mem_req = 0; top->eval(); }
+    }
+    top->cbreq_n = 1; top->eval();       // the CPU has had enough
+    for (int i = 0; i < 40; i++) clk1();
+    printf("       the CPU stopped after %d transfers\n", acks);
+    ck("dropping /CBREQ ends the burst", acks >= 2 && acks <= 3);
 
     printf("\n%s: %d failure(s)\n", fails ? "FAILED" : "passed", fails);
     delete top;

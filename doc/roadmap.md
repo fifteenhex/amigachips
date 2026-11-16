@@ -85,14 +85,15 @@ Docs: [cia8520](cia8520.md), [gary5719](gary5719.md),
 | **Gayle** | 5721 / 391010 (?) | Gary's job on an A600/A1200, plus IDE, PCMCIA and ROM mapping | ✓ | — | — |
 | **Budgie** | 390537 (?) | A1200 decode, port sizes, holding the CPU off the chip bus | ✓ | — | a bus timeout, if it has one |
 | **Fat Gary** | 390540 | A3000/A4000 32-bit decode, port sizes, the bus timeout | ✓ | — | it cannot see anyone else's /DSACK |
-| **Ramsey** | 390541 | A3000/A4000 DRAM controller, page mode, refresh | ✓ | — | burst mode (BURST, WRAP) |
+| **Ramsey** | 390541 | A3000/A4000 DRAM controller: page mode, refresh, 68030 burst cycles | ✓ | — | — |
 | **Super Buster** | 390539 | Zorro III: the multiplexed cycle, multiple transfers, Zorro II compatibility | ✓ | — | the specified cycle timing, and the rarer cycle types |
 | **Amber** | 390538 | the A3000's line doubler | ✓ | — | field weaving, if the real chip does it |
 | **DMAC** | 390563 / 8727 (?) | SCSI DMA for the A590, A2091 and A3000 | ✓ | — | DAWR's pulse width, IO_DX |
 
 Docs: [agnus_ecs](agnus_ecs.md), [denise_super](denise_super.md),
 [budgie](budgie.md), [fatgary](fatgary.md),
-[superbuster](superbuster.md), [amber](amber.md), [dmac](dmac.md).
+[superbuster](superbuster.md), [amber](amber.md), [dmac](dmac.md),
+[ramsey](ramsey.md).
 
 ## AGA — A1200, A4000, CD32
 

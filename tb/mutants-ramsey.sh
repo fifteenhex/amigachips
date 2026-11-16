@@ -108,28 +108,17 @@ s = s.replace("""                end else if (mem_req) begin
 '
 
 mutate "/WE is asserted for reads as well as writes" ramsey/ramsey.sv '
-s = s.replace("""                dram_addr <= col_addr;
-                we_n      <= ~mem_wr;
-                state     <= ST_CAS;
-            end
-
-            ST_CAS: begin""",
-"""                dram_addr <= col_addr;
-                we_n      <= 1\x27b0;
-                state     <= ST_CAS;
-            end
-
-            ST_CAS: begin""")
+s = s.replace("                we_n      <= ~mem_wr;", "                we_n      <= 1\x27b0;")
 '
 
 mutate "page mode is always on" ramsey/ramsey.sv '
-s = s.replace("                if (page_mode)\n                    state <= ST_PAGE_OPEN;",
-              "                if (1\x27b1)\n                    state <= ST_PAGE_OPEN;")
+s = s.replace("                end else if (page_mode) begin",
+              "                end else if (1\x27b1) begin")
 '
 
 mutate "page mode never engages" ramsey/ramsey.sv '
-s = s.replace("                if (page_mode)\n                    state <= ST_PAGE_OPEN;",
-              "                if (1\x27b0)\n                    state <= ST_PAGE_OPEN;")
+s = s.replace("                end else if (page_mode) begin",
+              "                end else if (1\x27b0) begin")
 '
 
 mutate "a page stays open across a row change" ramsey/ramsey.sv '
@@ -143,6 +132,73 @@ s = s.replace("""            ST_PRECHARGE: begin
                 cas_n <= 1\x27b1;""",
 """            ST_PRECHARGE: begin
                 cas_n <= 1\x27b1;""")
+'
+
+# ---- burst mode ----------------------------------------------------------
+
+mutate "/CBACK is asserted whether or not BURST is set" ramsey/ramsey.sv '
+s = s.replace("    assign cback_n = ~(burst & ~cbreq_n);", "    assign cback_n = cbreq_n;")
+'
+
+mutate "/CBACK is never asserted" ramsey/ramsey.sv '
+s = s.replace("    assign cback_n = ~(burst & ~cbreq_n);", "    assign cback_n = 1\x27b1;")
+'
+
+mutate "a burst runs whether or not BURST is set" ramsey/ramsey.sv '
+s = s.replace("                bursting   <= burst & ~cbreq_n;",
+              "                bursting   <= ~cbreq_n;")
+'
+
+# /CBREQ is checked TWICE -- when the burst starts and again at each
+# transfer, where the CPU is allowed to drop it -- so removing one of
+# them cannot fail. Both go: without /CBREQ there is no burst at all,
+# however BURST is set.
+mutate "a burst runs even without /CBREQ" ramsey/ramsey.sv '
+s = s.replace("                bursting   <= burst & ~cbreq_n;",
+              "                bursting   <= burst;")
+s = s.replace("                    end else if (cbreq_n) begin",
+              "                    end else if (1\x27b0) begin")
+'
+
+mutate "a burst is five transfers" ramsey/ramsey.sv '
+s = s.replace("                burst_left <= 3\x27d3;", "                burst_left <= 3\x27d4;")
+'
+
+mutate "a burst is three transfers" ramsey/ramsey.sv '
+s = s.replace("                burst_left <= 3\x27d3;", "                burst_left <= 3\x27d2;")
+'
+
+mutate "a burst starts at the beginning of the line, not the word asked for" ramsey/ramsey.sv '
+s = s.replace("                burst_cnt  <= col_addr[1:0];", "                burst_cnt  <= 2\x27d0;")
+'
+
+mutate "the column does not walk through the line" ramsey/ramsey.sv '
+s = s.replace("                        burst_cnt  <= burst_cnt + 2\x27d1;",
+              "                        burst_cnt  <= burst_cnt;")
+'
+
+mutate "WRAP is ignored, so a burst always wraps" ramsey/ramsey.sv '
+s = s.replace("                    end else if (burst_cnt == 2\x27d3 && !wrap) begin",
+              "                    end else if (1\x27b0) begin")
+'
+
+mutate "WRAP is inverted" ramsey/ramsey.sv '
+s = s.replace("                    end else if (burst_cnt == 2\x27d3 && !wrap) begin",
+              "                    end else if (burst_cnt == 2\x27d3 && wrap) begin")
+'
+
+mutate "the CPU cannot end a burst early" ramsey/ramsey.sv '
+s = s.replace("                    end else if (cbreq_n) begin",
+              "                    end else if (1\x27b0) begin")
+'
+
+mutate "a burst transfer opens a new row each time" ramsey/ramsey.sv '
+s = s.replace("""            ST_BURST: begin
+                // The next long word of the line: the row is still
+                // open, so this is a column and a strobe.
+                ras_n     <= 1\x27b0;""",
+"""            ST_BURST: begin
+                ras_n     <= 1\x27b1;""")
 '
 
 mut_summary

@@ -71,6 +71,27 @@ module ramsey #(
     input  var logic [23:2]  mem_addr,
     output var logic         mem_ack,
 
+    // ---- the 68030's burst handshake ----
+    //
+    // A 68030 fills its cache a LINE at a time -- four long words from
+    // one address with A3 and A2 counting -- and asks for it by
+    // asserting /CBREQ. Memory that can supply them says so with
+    // /CBACK and then answers four times; memory that cannot leaves
+    // /CBACK high and the CPU does four separate reads instead.
+    //
+    // The protocol is the CPU's (MC68030 User's Manual, "Burst
+    // Operation"), and the reason it is worth having is that a burst
+    // after the first long word costs a /CAS strobe each: the four are
+    // in the same DRAM row by construction.
+    // THE CONTRACT: `mem_req` starts the access and the burst carries on
+    // while /CBREQ is asserted, so the requester drops `mem_req` when
+    // it sees the first acknowledgement. Holding it through a burst
+    // asks for another one as soon as the first finishes, which is
+    // right -- and is what a testbench that waits for four
+    // acknowledgements with the request still up will see.
+    input  var logic         cbreq_n,
+    output var logic         cback_n,
+
     // ---- the DRAM ----
     output var logic         ras_n,
     output var logic         cas_n,
@@ -159,12 +180,13 @@ module ramsey #(
     // address, /CAS low, data, both high. A refresh is a /RAS-only cycle
     // -- the DRAM's internal counter supplies the row -- and it takes
     // priority over an access, because the alternative is losing memory.
-    typedef enum logic [2:0] {
+    typedef enum logic [3:0] {
         ST_IDLE,
         ST_ROW,       // /RAS goes low with the ROW still presented
         ST_COL,       // the column replaces it
         ST_CAS,       // /CAS goes low with the column presented
         ST_DATA,      // the access completes
+        ST_BURST,     // the next long word of a burst, same row
         ST_PAGE_OPEN, // page mode: row still open, waiting for the next
         ST_PRECHARGE, // both high again; DRAM needs this before the next
         ST_REFRESH
@@ -187,6 +209,24 @@ module ramsey #(
     wire [10:0] row_addr = ramwidth ? mem_addr[23:13]
                                     : {1'b0, mem_addr[21:12]};
 
+    // ---- the burst ----------------------------------------------------------
+    //
+    // Within a burst the column walks: A3 and A2 count up, which is
+    // the bottom two bits of the column address. WRAP says what happens
+    // when they carry out of the line -- with it set the count wraps
+    // round inside the four, and with it clear the burst stops there,
+    // which is what a 68030 expects when the line it wants straddles a
+    // boundary.
+    logic [1:0] burst_cnt;
+    logic [2:0] burst_left;    // transfers still to come in this burst
+    logic       bursting;
+
+    assign cback_n = ~(burst & ~cbreq_n);
+
+    // The column for this transfer: the request's own, with the burst
+    // counter replacing its bottom two bits once a burst is running.
+    wire [10:0] burst_col = {col_addr[10:2], burst_cnt};
+
     // The row currently open, for page mode's same-row test, and how
     // long it has been open -- DRAM limits /RAS low time.
     logic [10:0] open_row;
@@ -196,6 +236,9 @@ module ramsey #(
     always_ff @(posedge clk) begin
         if (rst) begin
             state       <= ST_IDLE;
+            burst_cnt   <= 2'd0;
+            burst_left  <= 3'd0;
+            bursting    <= 1'b0;
             ras_n       <= 1'b1;
             cas_n       <= 1'b1;
             we_n        <= 1'b1;
@@ -239,6 +282,18 @@ module ramsey #(
             ST_COL: begin
                 dram_addr <= col_addr;
                 we_n      <= ~mem_wr;
+                // A burst starts at the requested long word and counts
+                // from there, which is what the CPU asks for: the line
+                // is filled starting with the word it actually wants.
+                burst_cnt  <= col_addr[1:0];
+                // A CACHE LINE IS FOUR LONG WORDS and a burst is
+                // exactly that many, whatever WRAP says: WRAP decides
+                // whether the count comes round inside the line, not
+                // how long the burst is. Counting only the low address
+                // bits and stopping when they reach three gives a
+                // burst that never ends when WRAP is set.
+                burst_left <= 3'd3;
+                bursting   <= burst & ~cbreq_n;
                 state     <= ST_CAS;
             end
 
@@ -250,14 +305,50 @@ module ramsey #(
             ST_DATA: begin
                 mem_ack <= 1'b1;
                 cas_n   <= 1'b1;
-                // PAGE MODE leaves the row open and waits for the NEXT
-                // request. It must be a new one: testing mem_req here
-                // sees the access being acknowledged still asserted,
-                // and would re-run the same access forever.
-                if (page_mode)
+
+                if (bursting) begin
+                    // Another long word of the same line, in the same
+                    // row: /RAS stays low and only /CAS strobes again,
+                    // which is where a burst's speed comes from.
+                    if (burst_left == 3'd0) begin
+                        // Four long words: the line is full.
+                        bursting <= 1'b0;
+                        state    <= ST_PRECHARGE;
+                    end else if (burst_cnt == 2'd3 && !wrap) begin
+                        // The line ends at the boundary unless WRAP
+                        // says to come round inside it.
+                        bursting <= 1'b0;
+                        state    <= ST_PRECHARGE;
+                    end else if (cbreq_n) begin
+                        // The CPU has had enough: it drops /CBREQ when
+                        // it does not want the rest of the line.
+                        bursting <= 1'b0;
+                        state    <= page_mode ? ST_PAGE_OPEN
+                                              : ST_PRECHARGE;
+                    end else begin
+                        burst_cnt  <= burst_cnt + 2'd1;
+                        burst_left <= burst_left - 3'd1;
+                        state      <= ST_BURST;
+                    end
+                end else if (page_mode) begin
+                    // PAGE MODE leaves the row open and waits for the
+                    // NEXT request. It must be a new one: testing
+                    // mem_req here sees the access being acknowledged
+                    // still asserted, and would re-run the same access
+                    // for ever.
                     state <= ST_PAGE_OPEN;
-                else
+                end else begin
                     state <= ST_PRECHARGE;
+                end
+            end
+
+            ST_BURST: begin
+                // The next long word of the line: the row is still
+                // open, so this is a column and a strobe.
+                ras_n     <= 1'b0;
+                cas_n     <= 1'b1;
+                dram_addr <= burst_col;
+                state     <= ST_CAS;
             end
 
             ST_PAGE_OPEN: begin
