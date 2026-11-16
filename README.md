@@ -21,8 +21,8 @@ drive types — and each one gets a testbench that can fail.
 
 ## Current state
 
-**One chip done: the 8520 CIA.** Verified in simulation only — nothing
-here has been on an FPGA or in an Amiga yet.
+**Two chips done: the 8520 CIA and the 5719 Gary.** Verified in
+simulation only — nothing here has been on an FPGA or in an Amiga yet.
 
 ```
 $ make check
@@ -30,22 +30,31 @@ lint: clean
 ...
 passed: 0 failure(s)     <- tb_cia8520,     106 checks
 passed: 0 failure(s)     <- tb_cia8520_bus,  19 checks
+passed: 0 failure(s)     <- tb_gary5719,     64 checks
 amigachips: all checks passed
 
 $ make mutants
-mutants-cia8520: all 16 mutations were caught
+mutants-cia8520:  all 16 mutations were caught
+mutants-gary5719: all 22 mutations were caught
 ```
 
-The 8520 is a real chip to start with rather than a toy: there are two
-in every Amiga, they handle the keyboard, the mouse buttons, the floppy
-control latch, the parallel port and two interrupt levels, they fail
-often because they sit on the external connectors, and they are no
-longer made. It synthesises to 1100 cells and 289 flip-flops.
+| Chip | What it does | Area | Doc |
+|---|---|---|---|
+| **8520 CIA** (×2 per machine) | keyboard, mouse buttons, parallel port, serial handshake, floppy control latch, timers, /INT2 and /INT6 | 1100 cells, 289 flops | [doc](doc/cia8520.md) |
+| **5719 Gary** | address decode, /DTACK generation, the ROM overlay that lets a machine boot, video-bus buffers | 66 cells, 10 flops | [doc](doc/gary5719.md) |
 
-Writing it found two bugs in this code and a list of gaps in the
-reference implementation — see [`doc/cia8520.md`](doc/cia8520.md), which
-also has the pinout, the register map, the differences from the 6526 it
-descends from, and the things still unverified.
+Both are real chips to start with rather than toys. The CIAs fail often
+— they sit on the external connectors and take the static — and Gary
+decides whether the machine comes up at all. Both are self-contained
+enough to verify properly, which Agnus and Denise are not.
+
+Writing them found two bugs in this code, a list of gaps in the
+reference implementation, and the fact that the official Commodore Gary
+specification is unfinished and self-contradictory in several places.
+All of that is recorded in the per-chip docs, including the boundaries
+and timings still **unverified** — Gary's /DTACK phase relative to C1
+and C3 is a guess, and it is the one thing to check before trusting
+that chip in a working machine.
 
 [`doc/roadmap.md`](doc/roadmap.md) is the list of every chip in the
 family and where each one stands.

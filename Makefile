@@ -15,7 +15,7 @@ VERILATOR ?= verilator
 YOSYS     ?= yosys
 
 VFLAGS := --cc --exe --build -j 0 -O2 --x-assign fast --x-initial fast
-VINC   := -Irtl/common -Irtl/cia8520
+VINC   := -Irtl/common -Irtl/cia8520 -Irtl/gary5719
 VLT    := rtl/amigachips.vlt
 
 COMMON := rtl/common/ac_edge.sv
@@ -31,12 +31,16 @@ CIA_CORE := rtl/cia8520/cia8520.sv \
 CIA_BUS  := $(CIA_CORE) rtl/cia8520/cia8520_bus.sv
 CIA_ALL  := $(CIA_BUS) rtl/cia8520/cia8520_pins.sv
 
+GARY_CORE := rtl/gary5719/gary5719.sv
+GARY_ALL  := $(GARY_CORE) rtl/gary5719/gary5719_pins.sv
+
 .PHONY: all check lint mutants area clean \
-        check-cia8520 check-cia8520-bus check-cia8520-mutants
+        check-cia8520 check-cia8520-bus check-cia8520-mutants \
+        check-gary5719 check-gary5719-mutants
 
 all: check
 
-check: lint check-cia8520 check-cia8520-bus
+check: lint check-cia8520 check-cia8520-bus check-gary5719
 	@echo "amigachips: all checks passed"
 
 # ---- lint --------------------------------------------------------------
@@ -49,6 +53,10 @@ lint:
 		$(VLT) $(COMMON) $(CIA_CORE)
 	@$(VERILATOR) --lint-only -Wall $(VINC) --top-module cia8520_pins \
 		$(VLT) $(COMMON) $(CIA_ALL)
+	@$(VERILATOR) --lint-only -Wall $(VINC) --top-module gary5719 \
+		$(VLT) $(GARY_CORE)
+	@$(VERILATOR) --lint-only -Wall $(VINC) --top-module gary5719_pins \
+		$(VLT) $(GARY_ALL)
 	@echo "lint: clean"
 
 # ---- the 8520 ----------------------------------------------------------
@@ -64,15 +72,25 @@ check-cia8520-bus:
 		$(VLT) $(COMMON) $(CIA_BUS) tb/tb_cia8520_bus.cpp > /dev/null
 	@./obj_cia8520_bus/Vcia8520_bus
 
+# ---- Gary --------------------------------------------------------------
+check-gary5719:
+	@rm -rf obj_gary5719
+	@$(VERILATOR) $(VFLAGS) $(VINC) -Mdir obj_gary5719 --top-module gary5719 \
+		$(VLT) $(GARY_CORE) tb/tb_gary5719.cpp > /dev/null
+	@./obj_gary5719/Vgary5719
+
 # ---- mutation testing --------------------------------------------------
 #
 # Not part of `make check`: it rebuilds the design once per mutation and
 # takes about a minute. Run it after changing a chip or its testbench --
 # it is what tells you the testbench can still fail.
-mutants: check-cia8520-mutants
+mutants: check-cia8520-mutants check-gary5719-mutants
 
 check-cia8520-mutants:
 	@./tb/mutants-cia8520.sh
+
+check-gary5719-mutants:
+	@./tb/mutants-gary5719.sh
 
 # ---- area --------------------------------------------------------------
 #
@@ -80,8 +98,12 @@ check-cia8520-mutants:
 # a particular part. Useful for "did that change cost anything", not for
 # "will it fit".
 area:
+	@echo "=== 8520 CIA ==="
 	@$(YOSYS) -q -p "read_verilog -sv $(COMMON) $(CIA_CORE); \
 		synth -top cia8520; tee -o /dev/stdout stat"
+	@echo "=== 5719 Gary ==="
+	@$(YOSYS) -q -p "read_verilog -sv $(GARY_CORE); \
+		synth -top gary5719; tee -o /dev/stdout stat"
 
 clean:
 	rm -rf obj_* *.log

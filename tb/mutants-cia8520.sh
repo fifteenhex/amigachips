@@ -4,82 +4,30 @@
 #
 #     tb/mutants-cia8520.sh
 #
-# WHY THIS EXISTS
+# Two of these are bugs this core actually shipped with for an hour (#1
+# and #2); four are the behaviours minimig's CIA has, which are the ones
+# most likely to creep back in if someone "simplifies" this code by
+# comparing it against the reference implementation; two are 6526
+# behaviours the 8520 die does not have. The rest are single-bit slips
+# in decode, masking and handshaking of the kind that boot a machine and
+# corrupt one thing.
 #
-# A test that has never been seen to fail is not evidence. Two of the
-# mutations below are bugs this core actually shipped with for an hour
-# (#1 and #2); three more are the behaviours minimig's CIA has, which
-# are the ones most likely to creep back in if someone "simplifies" this
-# code by comparing it against the reference implementation. The rest
-# are single-bit slips in decode and register masking of the kind that
-# boot a machine and corrupt one thing.
-#
-# Each mutation must make the testbench FAIL. A mutation that still
-# passes means the suite does not cover that behaviour, and the script
-# says so rather than exiting 0 quietly.
-#
-# Runs in about a minute and needs only verilator.
+# See tb/mutate-lib.sh for why this exists at all.
 #
 # SPDX-License-Identifier: GPL-2.0-only
 set -uo pipefail
 
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
+. tb/mutate-lib.sh
 
-WORK=$(mktemp -d)
-trap 'rm -rf "$WORK"' EXIT
-cp -r rtl "$WORK/rtl-good"
+MUT_TOP=cia8520
+MUT_TB=tb/tb_cia8520.cpp
+MUT_SRC="common/ac_edge.sv cia8520/cia8520.sv cia8520/cia8520_timer.sv \
+         cia8520/cia8520_tod.sv cia8520/cia8520_sp.sv cia8520/cia8520_int.sv"
+MUT_INC="common cia8520"
 
-rc=0
-n=0
-
-# Apply a python snippet over the text of one RTL file and build+run.
-# The snippet asserts on its own match: a replace() that silently
-# matched nothing yields a clean unmutated build and a PASS, which reads
-# exactly like coverage and is the trap this whole script exists to
-# avoid.
-mutate() {
-    local name="$1" file="$2" snippet="$3"
-    n=$((n + 1))
-
-    rm -rf "$WORK/rtl"
-    cp -r "$WORK/rtl-good" "$WORK/rtl"
-
-    if ! python3 -I -c "
-import sys
-p = sys.argv[1]
-s = open(p).read()
-before = s
-$snippet
-assert s != before, 'MUTATION MATCHED NOTHING'
-open(p, 'w').write(s)
-" "$WORK/rtl/$file"; then
-        printf '  BROKEN  %-44s mutation did not apply\n' "$name"
-        rc=1
-        return
-    fi
-
-    rm -rf "$WORK/obj"
-    if ! verilator --cc --exe --build -j 0 -O2 --x-assign fast --x-initial fast \
-            -I"$WORK/rtl/common" -I"$WORK/rtl/cia8520" -Mdir "$WORK/obj" \
-            --top-module cia8520 "$WORK/rtl/amigachips.vlt" \
-            "$WORK/rtl/common/ac_edge.sv" "$WORK/rtl"/cia8520/*.sv \
-            tb/tb_cia8520.cpp > "$WORK/build.log" 2>&1; then
-        # A mutation that will not compile has not tested anything.
-        printf '  BROKEN  %-44s did not build\n' "$name"
-        rc=1
-        return
-    fi
-
-    if "$WORK/obj/Vcia8520" > "$WORK/run.log" 2>&1; then
-        printf '  PASSED  %-44s NOT COVERED\n' "$name"
-        rc=1
-    else
-        printf '  failed  %-44s ok\n' "$name"
-    fi
-}
-
-echo "mutants-cia8520: each mutation must make the testbench fail"
-echo
+trap mut_cleanup EXIT
+mut_init
 
 # ---- bugs this core actually had ---------------------------------------
 
@@ -200,10 +148,4 @@ mutate "SP is not driven in output mode" cia8520/cia8520_sp.sv '
 s = s.replace("assign sp_pull = spmode & ~shifter[7];", "assign sp_pull = 1\x27b0;")
 '
 
-echo
-if [ $rc -eq 0 ]; then
-    echo "mutants-cia8520: all $n mutations were caught"
-else
-    echo "mutants-cia8520: SOME MUTATIONS WERE NOT CAUGHT (see above)"
-fi
-exit $rc
+mut_summary
