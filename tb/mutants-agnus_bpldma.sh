@@ -60,8 +60,8 @@ s = s.replace("        mod_words = {{5{m[15]}}, m[15:1]};", "        mod_words =
 '
 
 mutate "odd and even planes take the same modulo" agnus8367/agnus_bpldma.sv '
-s = s.replace("                        ptr[i] <= ptr[i] + ((i % 2 == 0) ? mod_words(mod1)\n                                                         : mod_words(mod2));",
-              "                        ptr[i] <= ptr[i] + mod_words(mod1);")
+s = s.replace("            mod_for = (i % 2 == 0) ? mod1 : mod2;",
+              "            mod_for = mod1;")
 '
 
 mutate "the modulo is applied on every line" agnus8367/agnus_bpldma.sv '

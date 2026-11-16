@@ -190,8 +190,7 @@ module agnus_bpldma #(
             if (line_end && v_in) begin
                 for (int i = 0; i < PLANES; i++)
                     if (4'(i) < bpu)
-                        ptr[i] <= ptr[i] + ((i % 2 == 0) ? mod_words(mod1)
-                                                         : mod_words(mod2));
+                        ptr[i] <= ptr[i] + mod_words(mod_for(i));
             end else if (dma_ack) begin
                 ptr[fetch_plane] <= ptr[fetch_plane] + 20'd1;
             end
@@ -200,6 +199,27 @@ module agnus_bpldma #(
 
     function automatic logic [20:1] mod_words(logic [15:0] m);
         mod_words = {{5{m[15]}}, m[15:1]};
+    endfunction
+
+    // WHICH MODULO A PLANE TAKES. Normally the odd-numbered planes take
+    // BPL1MOD and the even-numbered ones BPL2MOD, which is the same
+    // split as BPLCON1's two scroll fields and exists for the same
+    // reason: dual playfield mode.
+    //
+    // BSCAN2 (FMODE bit 14, AGA only) changes the question from "which
+    // plane?" to "which line?": every plane takes BPL1MOD on one line
+    // and BPL2MOD on the next. That is what a scan-doubled display
+    // needs -- two interleaved fields in one bitmap, where consecutive
+    // displayed lines are a long way apart in memory -- and it is why
+    // the two modulos stop being a per-playfield thing there. The
+    // alternation is against the display window's own parity, so it
+    // does not shift when the window moves. (From minimig's
+    // agnus_bitplanedma.v, which is the only place it is written down.)
+    function automatic logic [15:0] mod_for(int i);
+        if ((PLANES >= 8) && fmode[14])
+            mod_for = ((diw_vstart[0] ^ vpos[0]) != 1'b0) ? mod2 : mod1;
+        else
+            mod_for = (i % 2 == 0) ? mod1 : mod2;
     endfunction
 
     // ---- the display window -----------------------------------------------

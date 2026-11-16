@@ -63,7 +63,7 @@ permission, every time, so it is an offer rather than a plan.
 |---|---|---|---|---|---|
 | **CIA** | 8520 ×2 | keyboard, mouse buttons, parallel + serial handshake, floppy control latch, timers, /INT2 and /INT6 | ✓ | ✓ | — |
 | **Gary** | 5719 | bus glue: chip-select decode, /DTACK and /VPA generation, ROM overlay, floppy signal steering, reset | ✓ | ✓ | — |
-| **Paula** | 8364 | 4-channel audio DMA with modulation, the disk bit shifter, serial UART, the interrupt controller, paddle inputs | ✓ | — | MFM precompensation, word-sync-gated disk DMA |
+| **Paula** | 8364 | 4-channel audio DMA with modulation, the disk bit shifter, serial UART, the interrupt controller, paddle inputs | ✓ | — | MFM write precompensation (an analogue pin delay) |
 | **Denise** | 8362 | bitplane shifters, 8 sprites, playfield priority, collision detection, HAM, the colour table | ✓ | — | — |
 | **Agnus** | 8361/8367 | DMA slots, beam counters, copper, blitter (fill and line), bitplane and sprite DMA, audio and disk pointers, refresh | ✓ | — | — |
 | **Fat Agnus** | 8370 / 8371 | Agnus plus a DRAM controller and clock generation, 512K chip RAM | ✓ | — | — |
@@ -98,7 +98,7 @@ Docs: [agnus_ecs](agnus_ecs.md), [denise_super](denise_super.md),
 
 | Chip | Part | Function | core | pads | gaps |
 |---|---|---|---|---|---|
-| **Alice** | 8374 | the AGA Agnus: eight bitplanes, FMODE's wide fetch, 2 MB chip RAM | ✓ | — | the sprite fetch width, BPAGEM, BSCAN2 |
+| **Alice** | 8374 | the AGA Agnus: eight bitplanes, FMODE's wide fetch, 2 MB chip RAM | ✓ | — | the sprite fetch width (needs 64-bit sprite shifters in Lisa), BPAGEM |
 | **Lisa** | 391227 (?) | the AGA Denise: eight bitplanes, 64-bit shifters, 256 colours of 24 bits, HAM8, BPLAM, PF2OF, sprite palettes | ✓ | — | — |
 | **Akiko** | 391563 | CD32 only: chunky-to-planar, the chip identification | ✓ | — | the CD interface, I²C to the NVRAM |
 
@@ -119,8 +119,9 @@ answer. Gary is the smallest useful chip in the machine and the natural
 second one.
 
 **Self-contained but large.** Paula. Four audio channels with their own
-DMA state machines, an MFM encoder/decoder with a word-sync comparator,
-a UART, the paddle counters, and the machine's interrupt controller.
+DMA state machines, a disk bit shifter with a word-sync comparator --
+the MFM encoding is the CPU's job and not the chip's -- a UART, the
+paddle counters, and the machine's interrupt controller.
 Each part is independently testable, which is why it comes before the
 display chips.
 

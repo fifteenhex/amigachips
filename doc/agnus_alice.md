@@ -73,6 +73,17 @@ has to be longer here than on the real chip, and `mem_overrun` says so
 when it is not: the testbench gives the FMODE checks a longer colour
 clock and then requires no overrun at all.
 
+**BSCAN2** (FMODE bit 14) is implemented with it, and it is the other
+half of a scan-doubled display: normally the odd-numbered planes take
+BPL1MOD and the even-numbered ones BPL2MOD, and BSCAN2 changes the
+question from "which plane?" to "which line?" -- every plane takes
+BPL1MOD on one line and BPL2MOD on the next. That is what two
+interleaved fields in one bitmap need, where consecutive displayed
+lines are a long way apart in memory. The alternation is against the
+display window's own parity, so it does not shift when the window
+moves. (From minimig's `agnus_bitplanedma.v`, the only place it is
+written down.)
+
 **On a six-plane part none of this exists.** The register is not written
 and the word count is forced to one, which the Fat Agnus suite checks
 from the other side — a core that widened the fetch anyway would write
@@ -117,8 +128,9 @@ and one of them provokes it deliberately to prove the report works.
 1. **Whether Alice's sprite fetches widen with FMODE too.** FMODE bits
    3..2 are the sprite fetch mode; the bitplane fetch is implemented
    and the sprite one is not.
-2. **BPAGEM and BSCAN2** (FMODE bits 15 and 14): chip RAM page mode and
-   the scan-doubled modulo arrangement. Stored, not acted on.
+2. **BPAGEM** (FMODE bit 15): chip RAM page mode. Stored, not acted on
+   -- and page mode is a property of the memory controller, which is
+   the layer the 32-bit bus belongs to as well.
 3. **The 32-bit bus**, as above — and with it, whether the real chip
    uses page mode within a fetch, which is how two accesses fit in one
    slot.

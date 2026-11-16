@@ -296,27 +296,51 @@ The counters increment once per scanline while their pin reads low,
 which is why a full-scale reading takes most of a frame, and they
 saturate at 255 rather than wrapping — see the open questions.
 
-## What the floppy needs
+## The floppy
 
-Notes for whoever picks it up, so the order is not re-derived. It is
-the biggest single piece in the chip: an MFM bit stream in and out, a
+The biggest single piece in the chip: a bit stream in and out, a
 word-sync comparator against DSKSYNC, the DSKLEN DMA engine with its
-write-enable safety bit, and ADKCON's precompensation and word-sync
+write-enable safety bit, and ADKCON's sync and precompensation
 controls. Registers: DSKBYTR (`$01A`, read), DSKDAT (`$026`), DSKLEN
 (`$024`), DSKSYNC (`$07E`), ADKCON (`$09E`), with DSKPTH/DSKPTL in
 Agnus like every other pointer.
 
-It needs a model of a drive to test against, which is a testbench of
-its own rather than a few register pokes — so budget for writing that
-first. The parts worth being careful about:
+**There is no MFM encoder or decoder here, and that is not a gap**:
+there is none in the chip either. Paula is a shift register with a
+comparator on it — the MFM encoding and decoding are done by the CPU, in
+software, which is why an Amiga can read other machines' disk formats
+at all and why `trackdisk.device` is as large as it is.
 
-* **DSKLEN's write-enable bit must be written twice** to arm a write.
-  That is a deliberate safety interlock against a stray write erasing a
-  disk, and a recreation that armed on one write would be dangerous in
-  a way no test would notice.
-* **ADKCON bit 10 (WORDSYNC)** makes DMA wait for a DSKSYNC match
-  before storing anything, which is how a track is read without
-  knowing where the index was.
-* **MFM precompensation** (ADKCON bits 14..13) shifts write pulses
-  slightly on the inner tracks. It affects nothing in simulation and
-  everything on real media.
+**DSKLEN's write-enable bit must be written twice** to arm a write. That
+is a deliberate safety interlock against a stray write erasing a disk,
+and a recreation that armed on one write would be dangerous in a way no
+test would notice.
+
+**ADKCON bit 10 (WORDSYNC)** makes DMA wait for a DSKSYNC match before
+storing anything, which is how a track is read without knowing where
+the index was. The sync word itself is **not** stored and the word
+boundary restarts after it, so the first word in memory is the one
+following the sync.
+
+**DSKSYNC resets to `$4489`**, which is the standard Amiga sync word —
+and the testbench's filler data avoids patterns that contain it, because
+`$1111`/`$2222` filler contains `$4489` nine bits early and a sync
+comparator looking at a sliding window finds it there. That is also why
+`$4489` was chosen: as an MFM pattern it cannot occur in encoded data,
+and real tracks carry `$AAAA` gaps around it.
+
+### What is not implemented
+
+**MFM precompensation** (ADKCON bits 14..13) shifts write pulses
+slightly on the inner tracks, where the bit cells are closest together.
+It affects nothing in simulation and everything on real media, and what
+it needs is an analogue delay on a pin — so it belongs to the pad layer
+rather than to the core. A named lint waiver covers the bits.
+
+## Open questions about the floppy
+
+1. **Whether the matched sync word should be stored.** It is not here,
+   which is the common reading; some documentation implies the word
+   after the match is the second of a `$4489` pair, which amounts to
+   the same thing for a standard track and not for a hand-made one.
+2. **The precompensation amounts**, as above.

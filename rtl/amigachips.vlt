@@ -184,12 +184,11 @@ lint_off -rule UNUSEDSIGNAL -file "*/denise8362.sv" -match "*'bplcon4'[7:0]*"
 // fetching half of the chipset. See doc/agnus_alice.md.
 lint_off -rule UNUSEDSIGNAL -file "*/denise_bitplanes.sv" -match "*'fmode'[15:2]*"
 
-// FMODE bits 3..2 are the SPRITE fetch width, 15 is BPAGEM (chip RAM
-// page mode) and 14 is BSCAN2 (the scan-doubled modulo arrangement).
-// NOT IMPLEMENTED: the bitplane fetch width in bits 1..0 is, and is
-// what the bandwidth is for. RECORDED GAPS, see "what is not
+// FMODE bits 3..2 are the SPRITE fetch width and 15 is BPAGEM, chip RAM
+// page mode. The bitplane fetch width (1..0) and BSCAN2 (14) are
+// implemented here; the other two are RECORDED GAPS, see "what is not
 // implemented" in doc/agnus_alice.md.
-lint_off -rule UNUSEDSIGNAL -file "*/agnus_bpldma.sv" -match "*'fmode'[15:2]*"
+lint_off -rule UNUSEDSIGNAL -file "*/agnus_bpldma.sv" -match "*'fmode'[15,13:2]*"
 
 // The sprite engine wants DMAEN and SPREN out of DMACON and nothing
 // else: the allocator owns the register and acts on the rest of it

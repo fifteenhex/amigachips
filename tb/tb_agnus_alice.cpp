@@ -498,6 +498,49 @@ int main(int argc, char **argv) {
 
     ckx("and no DMA slot outran the memory", overruns, 0);
 
+    // ---- BSCAN2: one modulo per LINE, not per plane ---------------------------
+    //
+    // Normally the odd-numbered planes take BPL1MOD and the
+    // even-numbered ones BPL2MOD. BSCAN2 (FMODE bit 14) changes the
+    // question from "which plane?" to "which line?": every plane takes
+    // BPL1MOD on one line and BPL2MOD on the next, which is what a
+    // scan-doubled display needs -- two interleaved fields in one
+    // bitmap, where consecutive displayed lines are far apart in
+    // memory.
+    //
+    // Checked by giving the two modulos very different values and
+    // watching where each plane's fetches land: without BSCAN2 the two
+    // planes diverge from each other, and with it they move together.
+    printf("\nBSCAN2: the modulo alternates by line, not by plane\n");
+    CLKS_PER_CCK = 8;
+    for (int pass = 0; pass < 2; pass++) {
+        reset_chip();
+        wr(A_FMODE, (uint16_t)(pass ? 0x4000 : 0x0000));
+        wr(A_DIWSTRT, 0x2C81); wr(A_DIWSTOP, 0xF4C1);
+        wr(A_DDFSTRT, 0x0038); wr(A_DDFSTOP, 0x00D0);
+        wr(A_BPLCON0, 0x2000);           // two planes: one of each parity
+        wr(0x108 >> 1, 0x0000);          // BPL1MOD: no extra step
+        wr(0x10A >> 1, 0x0400);          // BPL2MOD: a row at a time
+        wr(A_BPL1PTH, 0x0002); wr(A_BPL1PTH + 1, 0x0000);
+        wr(A_BPL1PTH + 2, 0x0002); wr(A_BPL1PTH + 3, 0x0000);
+        wr(A_DMACON, SET | DMAEN | BPLEN);
+        for (int i = 0; i < 227 * 60; i++) colour();
+        std::set<int> r0, r1;
+        for (auto &pr : row_of_plane) {
+            if (pr.first < 0) continue;
+            if (pr.second == 0) r0.insert(pr.first);
+            if (pr.second == 1) r1.insert(pr.first);
+        }
+        printf("       %s BSCAN2: plane 1 used %zu rows, plane 2 used %zu\n",
+               pass ? "with   " : "without", r0.size(), r1.size());
+        if (!pass)
+            ck("without BSCAN2 the two planes take different modulos",
+               r1.size() > r0.size());
+        else
+            ck("with BSCAN2 both planes take the same modulo each line",
+               r0.size() == r1.size());
+    }
+
     // ---- and the overrun report works ----------------------------------------
     //
     // Checked by provoking one. A colour clock every master clock is

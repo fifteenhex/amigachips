@@ -181,4 +181,26 @@ s = s.replace("    assign mem_overrun = grant_any & cur_any;", "    assign mem_o
 # choice and a mutation of it cannot fail -- which is the test that says
 # so.
 
+# ---- BSCAN2 --------------------------------------------------------------
+
+mutate "BSCAN2 does nothing" agnus8367/agnus_bpldma.sv '
+s = s.replace("        if ((PLANES >= 8) && fmode[14])",
+              "        if (1\x27b0)")
+'
+
+mutate "BSCAN2 is always on" agnus8367/agnus_bpldma.sv '
+s = s.replace("        if ((PLANES >= 8) && fmode[14])",
+              "        if (PLANES >= 8)")
+'
+
+mutate "BSCAN2 is the wrong bit of FMODE" agnus8367/agnus_bpldma.sv '
+s = s.replace("        if ((PLANES >= 8) && fmode[14])",
+              "        if ((PLANES >= 8) && fmode[15])")
+'
+
+mutate "BSCAN2 picks its modulo by plane anyway" agnus8367/agnus_bpldma.sv '
+s = s.replace("            mod_for = ((diw_vstart[0] ^ vpos[0]) != 1\x27b0) ? mod2 : mod1;",
+              "            mod_for = (i % 2 == 0) ? mod1 : mod2;")
+'
+
 mut_summary
