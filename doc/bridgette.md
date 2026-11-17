@@ -5,7 +5,11 @@ Verified in simulation only. `rtl/bridgette/bridgette.sv`. **No pin
 wrapper**: the pinout is not on this machine.
 
 Pads: `rtl/bridgette/bridgette_pins.sv` — the electrical layer; the pin
-numbering is absent. See [pads.md](pads.md).
+numbering is absent, and for an unusual reason: **Bridgette is not on
+the A3000 Rev 9 board.** Its schematic has no symbol with that name,
+and the `BRIDGE_DIR` and `_BRIDGE` nets drive discrete buffers — so
+either the part arrived in a later revision or it is an A3000T's. A
+pinout needs a board that has one. See [pads.md](pads.md).
 
 The A3000 has a 32-bit CPU and a 16-bit chipset, and something has to
 stand between them. Bridgette buffers the data bus in both directions

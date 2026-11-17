@@ -1,8 +1,7 @@
 // fatgary_pins.sv - Fat Gary's pads: the register bus, and the two
 // wired-OR lines that terminate a 68030 cycle.
 //
-// Read doc/pads.md first. Pin NUMBERS are absent: Fat Gary's pinout is
-// not in any document on this machine.
+// Read doc/pads.md first.
 //
 // PIN TABLE (PLCC-84). Source: the Amiga 3000 Rev 9 schematic, sheet 3
 // (U110, "GARY"), read off the symbol with tools/sym_pins.py: 84 of 84

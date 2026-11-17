@@ -55,7 +55,18 @@
 
 `default_nettype none
 
-module gayle (
+module gayle #(
+    // WHICH CPU THIS GAYLE IS TERMINATING FOR. An A600 has a 68000 and
+    // ends a cycle with /DTACK; an A1200 has a 68EC020 and ends one
+    // with /DSACK0 and /DSACK1, which say the PORT SIZE as well as
+    // "done". The A1200 Rev 2 schematic settles that the pins are
+    // there -- _DSACK0 and _DSACK1 on 37 and 35, with no /DTACK
+    // anywhere on the part -- so an A1200 Gayle cannot be the A600's
+    // with a different decode.
+    //
+    // 0 = the A600's /DTACK, 1 = the A1200's /DSACK pair.
+    parameter int CPU32 = 1
+) (
     input  var logic         clk,
     input  var logic         rst,
 
@@ -79,6 +90,11 @@ module gayle (
     output var logic         rgae_n,      // custom chip registers
     output var logic         vpa_n,       // the CIAs
     output var logic         dtack_pull,
+
+    // The 68EC020's pair, {DSACK1, DSACK0}, active low and wired-OR
+    // like /DTACK. Both high is "not ready"; the two low bits are the
+    // port size.
+    output var logic [1:0]   dsack_n,
 
     // ---- the IDE connector ----
     output var logic         ide_cs1_n,
@@ -224,7 +240,62 @@ module gayle (
     wire mine = ram_range | rom_range | reg_range | ide_region
               | sel_cs | sel_intreq | sel_intena | sel_cfg | sel_id;
 
-    assign dtack_pull = acc & mine;
+    assign dtack_pull = (CPU32 == 0) & acc & mine;
+
+    // ---- the port size, for a 68EC020 -------------------------------------------
+    //
+    // The sizes are the machine's, not this chip's invention:
+    //
+    //   chip RAM and the ROM are 16-bit, because the chipset and the
+    //   Kickstart ROMs are -- an A1200's 68EC020 fetches a long word
+    //   from ROM as two cycles and that is why it is no faster than an
+    //   A600 at it;
+    //
+    //   the IDE interface is 16-bit at its data port and 8-bit at the
+    //   rest, which is what the "slow" regions are about -- but the
+    //   port SIZE is 16 either way, since an ATA register is reached
+    //   on D15-D8;
+    //
+    //   Gayle's own registers are 8-bit, one byte at an odd address;
+    //
+    //   the custom chips at $DFxxxx are 16-bit -- they are the same
+    //   chipset an A500 has;
+    //
+    //   Gayle's own registers (the IDE status and interrupt bytes, the
+    //   configuration byte and the ID register) are 8-bit.
+    //
+    // The PCMCIA windows are not decoded by this core -- on an A1200
+    // they are Budgie's -- so nothing here answers for them.
+    //
+    // A cycle this chip does not own is left alone: both bits high,
+    // which is "not ready", and some other decoder answers.
+    localparam logic [1:0] SZ_8  = 2'b10;   // {DSACK1, DSACK0}
+    localparam logic [1:0] SZ_16 = 2'b01;
+    localparam logic [1:0] SZ_NONE = 2'b11;
+
+    logic [1:0] size;
+    always_comb begin
+        // THE SPECIFIC REGISTERS FIRST. Gayle's ID register is at
+        // $DE1000, which is inside the $DE0000-$DFFFFF range the custom
+        // chips answer in -- so a decode that asked "is this the
+        // register range?" before "is this the ID register?" would call
+        // a byte-wide register 16 bits wide and the CPU would take two
+        // bytes where one exists.
+        if (sel_cs || sel_intreq || sel_intena || sel_cfg || sel_id)
+            size = SZ_8;
+        else if (ram_range || rom_range || ide_region || reg_range)
+            size = SZ_16;
+        else
+            size = SZ_NONE;
+    end
+
+    // NOT gated on `mine` as well: the size decode above already
+    // answers SZ_NONE for every address that is not this chip's, so a
+    // second test of the same set would be a condition no mutation
+    // could contradict -- and the suite would report it as uncovered,
+    // rightly. `mine` stays where it is needed, in the /DTACK path,
+    // where there is no size to speak for it.
+    assign dsack_n = (CPU32 != 0) && acc ? size : SZ_NONE;
 
 endmodule
 

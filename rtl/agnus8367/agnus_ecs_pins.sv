@@ -2,12 +2,18 @@
 // more address lines to the DRAM's worth of chip RAM and the
 // programmable sync on the video pins.
 //
-// Read doc/pads.md first. Pin NUMBERS are absent.
+// Read doc/pads.md first.
+//
+// PIN TABLE: the Fat Agnus one, in rtl/agnus8367/agnus_fat_pins.sv --
+// an 8372A is pin-compatible with an 8372 in the 84-pin PLCC, and the
+// A3000 Rev 9 schematic's U205 is an 8372 in that package. Compare it
+// with rtl/agnus8367/agnus_alice_pins.sv to see what AGA does to the
+// same pin ring.
 //
 // Package: 84-pin PLCC (8372A) or 120-pin PQFP (8375, A600 and A1200).
-// Pin numbering: ABSENT -- and the two packages do not share one, which
-// is why an 8375 is not a drop-in for an 8372A even though it is the
-// same chip inside.
+// **The two packages do not share a numbering**, which is why an 8375
+// is not a drop-in for an 8372A even though it is the same chip inside,
+// and the PQFP's numbering is not in any document here.
 //
 // WHAT IS DIFFERENT from rtl/agnus8367/agnus_fat_pins.sv:
 //

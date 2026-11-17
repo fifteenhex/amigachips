@@ -93,6 +93,13 @@
 //             strobes. Driven only while answering a read of one of
 //             them, which is `dout_oe`.
 //
+//   /DSACK0,  open drain, the A1200's: the 68EC020 takes a port size
+//   /DSACK1   at the end of every cycle, and these are pins 37 and 35
+//             on the A1200 Rev 2 schematic's U5. An A600's Gayle
+//             terminates with /DTACK instead, which is what `CPU32`
+//             selects; whichever is not in use is left released, so a
+//             build cannot drive both.
+//
 //   /DTACK    open drain. Shared with Gary's job on this machine --
 //             which is to say with Gayle's own other answers -- and
 //             with every expansion that answers its own cycles,
@@ -116,7 +123,9 @@
 
 `default_nettype none
 
-module gayle_pins (
+module gayle_pins #(
+    parameter int CPU32 = 1
+) (
     input  var  logic         clk,
     input  var  logic         rst,
 
@@ -145,15 +154,22 @@ module gayle_pins (
     output wire logic         ide_slow,
 
     // ---- the shared lines ----
+    //
+    // An A600's Gayle ends a cycle with /DTACK and an A1200's with the
+    // /DSACK pair -- the pin table has _DSACK0 and _DSACK1 at 37 and
+    // 35 and no /DTACK anywhere. `CPU32` picks, and the other one is
+    // left released.
     output wire logic         dtack_n,    // open drain
+    output wire logic [1:0]   dsack_n,    // open drain, {DSACK1, DSACK0}
     output wire logic         int2_n      // open drain
 );
 
     logic [15:0] dout;
     logic        dout_oe;
     logic        dtack_pull, int2_pull;
+    logic [1:0]  dsack_core_n;
 
-    gayle u_gayle (
+    gayle #(.CPU32(CPU32)) u_gayle (
         .clk        (clk),
         .rst        (rst),
         .addr       (addr),
@@ -172,6 +188,7 @@ module gayle_pins (
         .rgae_n     (rgae_n),
         .vpa_n      (vpa_n),
         .dtack_pull (dtack_pull),
+        .dsack_n    (dsack_core_n),
         .ide_cs1_n  (ide_cs1_n),
         .ide_cs2_n  (ide_cs2_n),
         .ide_reg    (ide_reg),
@@ -182,8 +199,10 @@ module gayle_pins (
     assign d = dout_oe ? dout : 16'bz;
 
     // Pull low or let go; never drive high. See doc/pads.md.
-    assign dtack_n = dtack_pull ? 1'b0 : 1'bz;
-    assign int2_n  = int2_pull  ? 1'b0 : 1'bz;
+    assign dtack_n    = dtack_pull ? 1'b0 : 1'bz;
+    assign int2_n     = int2_pull  ? 1'b0 : 1'bz;
+    assign dsack_n[1] = dsack_core_n[1] ? 1'bz : 1'b0;
+    assign dsack_n[0] = dsack_core_n[0] ? 1'bz : 1'b0;
 
 endmodule
 

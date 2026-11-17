@@ -1,15 +1,16 @@
 // denise_super_pins.sv - Super Denise's pads: an 8362's, plus /ZD.
 //
-// Read doc/pads.md first. The pinout here is the one case where
-// something IS known without a datasheet: the 8373 is PIN-COMPATIBLE
-// with the 8362 in both of its packages, which is why it is a drop-in
-// upgrade on an A500. So the pin NUMBERING is still absent -- it is the
-// 8362's and that is absent too -- but the pin LIST is not a guess:
-// everything an 8362 has, with the genlock signals on pins the older
-// part did not use.
+// Read doc/pads.md first.
+//
+// PIN TABLE: the 8362's, in rtl/denise8362/denise8362_pins.sv -- the
+// 8373 is PIN-COMPATIBLE with it in both packages, which is why it is a
+// drop-in upgrade on an A500, and the Hardware Reference Manual's
+// Appendix J gives the 8362's table. **Pin 34 is the one difference**:
+// not connected on an 8362, CDAC on an ECS part. ZD* is pin 33 on both,
+// which the appendix calls "background indicator" -- and Lisa has it
+// too, at 28 (see rtl/denise8362/denise_lisa_pins.sv).
 //
 // Package: 48-pin DIP or 52-pin PLCC, pin-compatible with the 8362.
-// Pin numbering: ABSENT.
 //
 // WHAT IS ADDED over rtl/denise8362/denise8362_pins.sv:
 //

@@ -1,7 +1,8 @@
 # Gayle 391010 — Gary's job, plus IDE and PCMCIA
 
-Status: **done** — core, pads and the pin numbering — 57 checks, 19
-mutations, 91 cells /
+Status: **done** — core, pads and the pin numbering — 74 checks (61 +
+13) and 28 mutations (23 + 5) across the A1200 and A600 builds, 91
+cells /
 8 flops. Verified in simulation only. `rtl/gayle/gayle.sv`.
 
 Pads: `rtl/gayle/gayle_pins.sv` — the electrical layer **and the pin
@@ -77,6 +78,34 @@ the interrupt — so the machine livelocks the moment the disk is touched
 — or clears bits it did not mean to. The testbench checks both
 directions, because a core that ignored writes entirely would pass a
 test that only wrote ones.
+
+## The port size, and why there are two Gayles here
+
+The A1200's Gayle ends a cycle with **/DSACK0 and /DSACK1**, not
+/DTACK: its 68EC020 asks for up to 32 bits and has to be told how wide
+what it reached actually is. The A1200 Rev 2 schematic settles it —
+U5 has those two pins (37 and 35) and no /DTACK anywhere.
+
+| Region | Port |
+|---|---|
+| chip RAM, ROM, the IDE window, the custom chips | 16-bit |
+| Gayle's own registers and the ID register | 8-bit |
+| anything else | not ready — somebody else answers |
+
+The ROM being 16-bit is why an A1200 fetches a long word from Kickstart
+in two cycles and is no faster at it than an A600.
+
+**The A600's Gayle is the same chip on a 68000 bus**, which has no
+port-size pins and no such question, so it terminates with /DTACK.
+Both are here behind one parameter, with `gayle_a600` as the tie-off
+and its own testbench — the arrangement [Super Denise](denise_super.md)
+uses — so that neither half is dead code behind a default.
+
+**The decode order matters once there is a size.** Gayle's ID register
+is at `$DE1000`, *inside* the `$DE0000`–`$DFFFFF` range the custom chips
+answer in, so the specific registers are tested before the range: the
+other way round calls a byte-wide register 16 bits wide and the CPU
+takes two bytes where one exists. There is a mutation for it.
 
 ## /INT2, and the line it shares
 

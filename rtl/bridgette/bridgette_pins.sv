@@ -1,7 +1,13 @@
 // bridgette_pins.sv - Bridgette's pads: two data buses that face each
 // other, and the two strobes it makes.
 //
-// Read doc/pads.md first. Pin NUMBERS are absent.
+// Read doc/pads.md first. Pin NUMBERS are absent, and this is the one
+// chip here where the reason is not "no document": **Bridgette is not
+// on the A3000 Rev 9 board at all.** There is no symbol with that name
+// anywhere in its schematic, and the `BRIDGE_DIR` and `_BRIDGE` nets on
+// sheets 5 and 6 drive discrete buffers. So either the part arrived in
+// a later revision, or it is an A3000T's -- and a pinout needs a board
+// that has one.
 //
 // Package: 100-pin PQFP on the A3000 (from photographs). Pin numbering:
 // ABSENT.

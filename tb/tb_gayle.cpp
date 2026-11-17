@@ -219,24 +219,48 @@ int main(int argc, char **argv) {
         rd(0xDA8000) >> 15, 1);
 
     // ---- cycle termination ---------------------------------------------------------
-    printf("\ncycle termination\n");
+    //
+    // THE A1200's GAYLE ANSWERS WITH A PORT SIZE. Its 68EC020 asks for
+    // up to 32 bits and has to be told how wide what it reached
+    // actually is, so the termination is /DSACK0 and /DSACK1 rather
+    // than /DTACK -- the A1200 Rev 2 schematic's U5 has those two pins
+    // (37 and 35) and no /DTACK anywhere. The A600's Gayle is the same
+    // chip on a 68000 bus and is `gayle_a600`, with its own testbench.
+    //
+    // {DSACK1, DSACK0}: 11 is "not ready", 10 is an 8-bit port, 01 is
+    // 16-bit.
+    printf("\ncycle termination, and the port size with it\n");
     reset_chip();
     at(0x000000, true);
-    ck("chip RAM is acknowledged", top->dtack_pull);
+    ckx("chip RAM is a 16-bit port", top->dsack_n, 0x1);
     at(0xF80000, true);
-    ck("ROM is acknowledged", top->dtack_pull);
+    ckx("so is the ROM -- which is why an A1200 fetches from it in two "
+        "cycles", top->dsack_n, 0x1);
     at(0xDA0000, true);
-    ck("an IDE access is acknowledged, so no wait states are needed",
-       top->dtack_pull);
+    ckx("the IDE interface is 16-bit, so no wait states are needed",
+        top->dsack_n, 0x1);
+    at(0xDF0000, true);
+    ckx("the custom chips are 16-bit, as on every Amiga", top->dsack_n, 0x1);
     at(0xDE1000, true);
-    ck("and so is the ID register", top->dtack_pull);
+    ckx("but the ID register is a byte", top->dsack_n, 0x2);
+    at(0xDA8000, true);
+    ckx("and so is the IDE interrupt status", top->dsack_n, 0x2);
     at(0xBFE001, true);
-    ck("but a CIA cycle is left to the 68000", !top->dtack_pull);
+    ckx("a CIA cycle is left to the CPU -- not ready, from here",
+        top->dsack_n, 0x3);
     at(0x400000, true);
-    ck("and nothing answers for unmapped space", !top->dtack_pull);
+    ckx("and nothing answers for unmapped space", top->dsack_n, 0x3);
     idle();
-    ck("nothing is acknowledged with no cycle in progress",
-       !top->dtack_pull);
+    ckx("nothing is acknowledged with no cycle in progress",
+        top->dsack_n, 0x3);
+
+    // AND /DTACK IS NOT DRIVEN AT ALL on this part. A Gayle that
+    // answered both would be two terminations on one cycle, and on a
+    // 68EC020 /DTACK is not even an input.
+    at(0x000000, true);
+    ck("/DTACK is never asserted by the A1200's Gayle", !top->dtack_pull);
+    at(0xDA0000, true);
+    ck("...not even for its own IDE window", !top->dtack_pull);
 
     printf("\nreset\n");
     reset_chip();

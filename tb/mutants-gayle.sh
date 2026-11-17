@@ -117,18 +117,47 @@ s = s.replace("    wire ram_range = bank0 & ~ovl;", "    wire ram_range = bank0;
 # second /VPA guard would be unreachable. The behaviour IS covered, by
 # "but a CIA cycle is left to the 68000" in the testbench.
 
-mutate "Gayle acknowledges everything, mapped or not" gayle/gayle.sv '
-s = s.replace("    assign dtack_pull = acc & mine;", "    assign dtack_pull = acc;")
-'
-
-mutate "IDE accesses are not acknowledged" gayle/gayle.sv '
-s = s.replace("    wire mine = ram_range | rom_range | reg_range | ide_region",
-              "    wire mine = ram_range | rom_range | reg_range")
-'
-
 mutate "the card-present bit is the wrong one" gayle/gayle.sv '
 s = s.replace("            dout    = {intreq, cc_present, 6\x27b000000, 8\x27h00};",
               "            dout    = {intreq, 1\x27b0, 6\x27b000000, 8\x27h00};")
+'
+
+# ---- the port size the A1200 answers with ------------------------------------
+
+mutate "everything is a 16-bit port" gayle/gayle.sv '
+s = s.replace("        if (sel_cs || sel_intreq || sel_intena || sel_cfg || sel_id)\n            size = SZ_8;",
+              "        if (1\x27b0)\n            size = SZ_8;")
+'
+
+mutate "everything is an 8-bit port" gayle/gayle.sv '
+s = s.replace("        else if (ram_range || rom_range || ide_region || reg_range)\n            size = SZ_16;",
+              "        else if (ram_range || rom_range || ide_region || reg_range)\n            size = SZ_8;")
+'
+
+mutate "the register range is tested before the ID register" gayle/gayle.sv '
+s = s.replace("""        if (sel_cs || sel_intreq || sel_intena || sel_cfg || sel_id)
+            size = SZ_8;
+        else if (ram_range || rom_range || ide_region || reg_range)
+            size = SZ_16;""",
+"""        if (ram_range || rom_range || ide_region || reg_range)
+            size = SZ_16;
+        else if (sel_cs || sel_intreq || sel_intena || sel_cfg || sel_id)
+            size = SZ_8;""")
+'
+
+mutate "the port size is answered with no cycle in progress" gayle/gayle.sv '
+s = s.replace("    assign dsack_n = (CPU32 != 0) && acc ? size : SZ_NONE;",
+              "    assign dsack_n = (CPU32 != 0) ? size : SZ_NONE;")
+'
+
+mutate "the A1200 build drives /DTACK as well" gayle/gayle.sv '
+s = s.replace("    assign dtack_pull = (CPU32 == 0) & acc & mine;",
+              "    assign dtack_pull = acc & mine;")
+'
+
+mutate "the two size codes are swapped" gayle/gayle.sv '
+s = s.replace("    localparam logic [1:0] SZ_8  = 2\x27b10;   // {DSACK1, DSACK0}\n    localparam logic [1:0] SZ_16 = 2\x27b01;",
+              "    localparam logic [1:0] SZ_8  = 2\x27b01;   // {DSACK1, DSACK0}\n    localparam logic [1:0] SZ_16 = 2\x27b10;")
 '
 
 mut_summary
