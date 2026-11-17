@@ -48,14 +48,23 @@
 // BUDGIE IS NOT WHAT THIS FILE THOUGHT IT WAS, and the pin table is
 // what says so. It was described here as "a decoder: no registers, no
 // data bus". The symbol has **D(0)-D(31)** and **DRD(0)-DRD(31)** --
-// two 32-bit data buses -- plus **CAS_LL_, CAS_LM_, CAS_UM_, CAS_UU_**,
-// **RAS_0_, RAS_1_**, DRA(0), BWE_ and WE_. So Budgie is the A1200's
-// chip RAM controller and its data path between the 68EC020 and the
-// 16-bit chipset: Ramsey's job and Bridgette's, in one part, for a
-// machine with neither.
+// the CPU's bus and the chip RAM's, both 32 bits -- with CAS_LL_,
+// CAS_LM_, CAS_UM_, CAS_UU_, RAS_0_, RAS_1_, BWE_ and OEB_ going out
+// and **_CAS, _RAS and _DWE coming IN from Alice**.
 //
-// This core models the DECODE and nothing else, which is a much larger
-// recorded gap than the file previously claimed. See doc/budgie.md.
+// So the memory is Alice's, as it is on every Amiga, and what Budgie
+// does is split her single /CAS into the four byte lanes of a 32-bit
+// word and her single /RAS into two banks -- which is implemented now,
+// with the 68020's size-and-offset decode behind it. The 32-bit chip
+// RAM is also why Lisa's data bus is 32 bits
+// (rtl/denise8362/denise_lisa_pins.sv): the memory, the fetch and the
+// display chip are all that wide, and that is where AGA's bandwidth
+// comes from.
+//
+// WHAT IS STILL A GAP: the data path itself -- the 64 data pins, which
+// this core does not carry -- and DRA(0), the one DRAM address bit
+// Budgie supplies where Alice supplies the rest. What that bit does is
+// not guessable from the names. See doc/budgie.md.
 //
 // What is here is therefore the decode's pads: point-to-point selects,
 // with the cycle termination as the exception -- and the exception is
@@ -112,6 +121,22 @@ module budgie_pins #(
     output wire logic        pcmcia_io_n,
     output wire logic        clockport_n,
 
+    // ---- the chip RAM, whose strobes come from Alice ----
+    //
+    // In on three pins, out on six: Alice runs the memory and this
+    // chip splits her /CAS into the four byte lanes of a 32-bit word
+    // and her /RAS into two banks. All push-pull -- a strobe with two
+    // drivers is not a strobe.
+    input  var  logic        ras_in_n,
+    input  var  logic        cas_in_n,
+    input  var  logic        we_in_n,
+    input  var  logic [1:0]  siz,
+    input  var  logic [1:0]  a1a0,
+    output wire logic [3:0]  cas_lane_n,   // CAS_UU_, UM_, LM_, LL_
+    output wire logic [1:0]  ras_bank_n,   // RAS_1_, RAS_0_
+    output wire logic        bwe_n,
+    output wire logic        oeb_n,
+
     // ---- cycle termination, shared with every other responder ----
     output wire logic [1:0]  dsack_n,      // open drain
 
@@ -142,6 +167,15 @@ module budgie_pins #(
         .pcmcia_mem_n (pcmcia_mem_n),
         .pcmcia_io_n  (pcmcia_io_n),
         .clockport_n  (clockport_n),
+        .ras_in_n     (ras_in_n),
+        .cas_in_n     (cas_in_n),
+        .we_in_n      (we_in_n),
+        .siz          (siz),
+        .a1a0         (a1a0),
+        .cas_lane_n   (cas_lane_n),
+        .ras_bank_n   (ras_bank_n),
+        .bwe_n        (bwe_n),
+        .oeb_n        (oeb_n),
         .dsack_n      (dsack_core_n),
         .waiting      (waiting)
     );

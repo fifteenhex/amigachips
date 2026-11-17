@@ -7,7 +7,8 @@
 // Gary does not have to do, because an A3000's CPU has Ramsey and a
 // 32-bit memory of its own:
 //
-//   HOLDING THE CPU OFF THE CHIP BUS WHILE ALICE HAS IT.
+//   HOLDING THE CPU OFF THE CHIP BUS WHILE ALICE HAS IT, and
+//   FANNING ALICE'S CHIP RAM STROBES OUT INTO BYTE LANES AND BANKS.
 //
 // In an A1200 the chip RAM is the only RAM there is unless somebody has
 // fitted a trapdoor card, so every CPU access goes through a bus that
@@ -24,6 +25,22 @@
 //
 // PORT SIZES. As on an A3000 -- see doc/fatgary.md for the encoding and
 // for why getting a width wrong does not fail cleanly.
+//
+// THE PIN TABLE IS WHAT SAYS THE SECOND JOB EXISTS. The A1200 Rev 2
+// schematic's U20 has D(0:31) AND DRD(0:31) -- the CPU's bus and the
+// chip RAM's, both 32 bits -- with CAS_LL_, CAS_LM_, CAS_UM_, CAS_UU_,
+// RAS_0_, RAS_1_, BWE_ and OEB_ going out, and _CAS, _RAS and _DWE
+// coming IN from Alice. So the memory is Alice's, as it is on every
+// Amiga: what Budgie does is split her single /CAS into the four byte
+// lanes of a 32-bit word and her single /RAS into two banks, and turn
+// the data buffers round.
+//
+// That is also the answer to a question this file used to get wrong.
+// It called itself "a decoder: no registers, no data bus", which the
+// 64 data pins contradict -- and the reason AGA's chip RAM can feed
+// Lisa's 32-bit bus (see doc/denise_lisa.md) is that the memory itself
+// is 32 bits wide. A 68EC020 writing one byte of it needs exactly one
+// /CAS, which is what these four pins are for.
 //
 // UNVERIFIED: almost every boundary. The A1200's memory map is the
 // published Amiga one in its 24-bit part, and that part is solid; where
@@ -46,7 +63,12 @@ module budgie #(
     // The ROM's width. The A1200's Kickstart is usually described as
     // 32 bits wide, which is why it is faster than an A600's; set this
     // to 0 for a 16-bit ROM.
-    parameter int ROM_32BIT = 1
+    parameter int ROM_32BIT = 1,
+
+    // Which address bit picks the chip RAM bank. 2 MB in two banks of
+    // 1 MB puts it at A20; a 1 MB machine has one bank and the bit does
+    // not matter. UNVERIFIED, as Ramsey's is.
+    parameter int BANK_BIT = 20
 ) (
     // NO CLOCK. There is no state in this chip: every output is a
     // function of the address, the strobes and /DBR. Adding a clock
@@ -63,6 +85,26 @@ module budgie #(
     // ---- the chipset ----
     input  var logic        dbr_n,        // Alice is using the chip bus
     input  var logic        ovl,          // ROM over address 0
+
+    // ---- the chip RAM, whose strobes come from Alice ----
+    //
+    // Alice runs the memory; these arrive from her and go out again
+    // per lane and per bank. A refresh is hers too -- two refreshers
+    // on one array would be two row counters disagreeing -- so there
+    // is no refresh timer here.
+    input  var logic        ras_in_n,
+    input  var logic        cas_in_n,
+    input  var logic        we_in_n,
+
+    // The 68EC020's transfer size and the two low address bits, which
+    // between them say WHICH BYTES of the long word this cycle wants.
+    input  var logic [1:0]  siz,          // SIZ1, SIZ0; 00 means four
+    input  var logic [1:0]  a1a0,
+
+    output var logic [3:0]  cas_lane_n,   // CAS_UU_, UM_, LM_, LL_
+    output var logic [1:0]  ras_bank_n,   // RAS_1_, RAS_0_
+    output var logic        bwe_n,        // the byte write strobe
+    output var logic        oeb_n,        // the data buffers' enable
 
     // ---- selects ----
     output var logic        chipram_n,
@@ -174,6 +216,70 @@ module budgie #(
         else if (answers_32)     dsack_n = SZ_32;
         else                     dsack_n = SZ_NONE;
     end
+
+
+    // ---- the byte lanes -------------------------------------------------------
+    //
+    // A 68020-family cycle says how many bytes it wants (SIZ) and where
+    // they start (A1, A0), and the four lanes of a 32-bit memory follow
+    // from the pair. SIZ = 00 means four bytes, which is the encoding
+    // that catches people out.
+    //
+    //   offset 0, four bytes -> all four lanes
+    //   offset 1, one byte   -> the second lane only
+    //   offset 3, two bytes  -> the last lane, and the transfer is
+    //                           finished by a second cycle at offset 0
+    //
+    // The CPU does the splitting of an unaligned access itself; what
+    // this has to get right is the lanes of the cycle in front of it.
+    wire [2:0] bytes = (siz == 2'b00) ? 3'd4 : 3'(siz);
+
+    logic [3:0] lanes;
+    always_comb begin
+        lanes = 4'b0000;
+        for (int b = 0; b < 4; b++)
+            // Lane b is wanted when it is at or after the first byte
+            // and before the end of the transfer. Written as a window
+            // rather than a table because a table of sixteen cases is
+            // sixteen chances to mistype one.
+            if (3'(b) >= 3'({1'b0, a1a0}) && 3'(b) < 3'({1'b0, a1a0}) + bytes)
+                lanes[b] = 1'b1;
+    end
+
+    // ALICE'S OWN CYCLES TAKE ALL FOUR. She fetches 32 bits at a time
+    // -- that is what FMODE and Lisa's 32-bit bus are for -- and she
+    // does not drive SIZ, so a controller that applied the CPU's lane
+    // decode to her cycles would fetch a quarter of every bitplane
+    // word. `dbr_n` low is her cycle.
+    wire alice = ~dbr_n;
+    wire [3:0] active = alice ? 4'b1111 : lanes;
+
+    // Lane 3 is the TOP byte, D31-D24, which is the one a byte access
+    // at offset 0 uses: a 68020 puts the first byte of a transfer on
+    // the high lanes. CAS_UU is therefore lane 3 and CAS_LL is lane 0,
+    // which is the order the pin names are in.
+    for (genvar b = 0; b < 4; b++) begin : g_lane
+        assign cas_lane_n[b] = cas_in_n | ~active[3 - b];
+    end
+
+    // ---- the banks ------------------------------------------------------------
+    //
+    // Two /RAS pins, so two banks, selected by one address bit. WHICH
+    // bit depends on how much chip RAM is fitted -- 2 MB in two banks
+    // of 1 MB puts it at A20 -- and it is a parameter for the same
+    // reason Ramsey's is.
+    wire bank = a[BANK_BIT];
+
+    assign ras_bank_n[0] = ras_in_n | bank;
+    assign ras_bank_n[1] = ras_in_n | ~bank;
+
+    // The write strobe passes through: it is Alice's, and what this
+    // chip contributes to a write is which lanes it lands in.
+    assign bwe_n = we_in_n;
+
+    // The data buffers face the CPU while it has the bus and are off
+    // while Alice has it -- she talks to the memory directly.
+    assign oeb_n = ~(bgack_n & dbr_n & ~as_n);
 
 endmodule
 

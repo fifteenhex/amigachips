@@ -1,18 +1,17 @@
 # Budgie 390537 — the A1200's bus controller
 
-Status: **core and pads** — 53 checks, 27 mutations, 84 cells / 0 flops.
+Status: **core and pads** — 69 checks, 37 mutations, 111 cells / 0
+flops.
 Verified in simulation only. `rtl/budgie/budgie.sv`.
 
 Pads: `rtl/budgie/budgie_pins.sv` — the electrical layer, and **87 of
 the 128 pins** from the A1200 Rev 2 schematic. See [pads.md](pads.md).
 
-**The pin table says this chip is more than this core models.** It has
-two 32-bit data buses (`D(0:31)` to the CPU and `DRD(0:31)` to memory),
-four `CAS_` strobes, two `RAS_`, `DRA(0)`, `BWE_` and `WE_`: Budgie is
-the A1200's **chip RAM controller and data path** as well as its
-decoder — Ramsey's job and Bridgette's, in one part, for a machine with
-neither. This core is the decode alone, which is a much larger recorded
-gap than this doc used to claim.
+**The pin table says this chip is more than a decoder**, and the net
+names say exactly what: `_CAS`, `_RAS` and `_DWE` come **in** from
+Alice, and `CAS_LL_`, `CAS_LM_`, `CAS_UM_`, `CAS_UU_`, `RAS_0_`,
+`RAS_1_`, `BWE_` and `OEB_` go out. The memory is Alice's, as it is on
+every Amiga; Budgie splits her strobes.
 
 The A1200 has a 32-bit CPU (a 68EC020), a 16-bit chipset, no Zorro bus,
 and [Gayle](../rtl/gayle/gayle.sv) for its IDE and PCMCIA. What is left
@@ -103,6 +102,43 @@ the machine rather than about this chip.
 **The clock port's timing.** The A1200's clock port is an 8-bit
 peripheral connector with its own timing requirements; this decodes the
 window and nothing more.
+
+## Alice's strobes, fanned out
+
+Alice runs the chip RAM — /RAS, /CAS and the write strobe are hers, and
+so is refresh, which is why there is no second row counter here. What
+Budgie contributes is the split:
+
+* **four /CAS, one per byte lane** of a 32-bit word, chosen by the
+  68EC020's `SIZ` and `A1:A0`. `SIZ = 00` means **four** bytes, which
+  is the encoding that catches people out, and the first byte of a
+  transfer goes on the **high** lanes — so a byte at offset 0 is
+  `CAS_UU_`.
+* **two /RAS, one per bank**, by one address bit. 2 MB in two banks of
+  1 MB puts it at A20; it is a parameter for the same reason
+  [Ramsey](ramsey.md)'s is.
+* **the data buffers**, which face the CPU while it has the bus and are
+  off while Alice has it — she talks to the memory directly.
+
+**Alice's own cycles take all four lanes**, whatever `SIZ` happens to
+be: she fetches 32 bits and does not drive the CPU's size pins, so a
+controller that applied the CPU's decode to her cycles would fetch a
+quarter of every bitplane word. That is the first mutation in the
+suite.
+
+And the memory being 32 bits wide is why **Lisa's data bus is**: the
+memory, the fetch and the display chip are all that wide, which is
+where AGA's bandwidth comes from. See
+[denise_lisa.md](denise_lisa.md#what-is-not-implemented).
+
+## What is still a gap
+
+**The data path itself** — the 64 data pins, `D(0:31)` and
+`DRD(0:31)`, which this core does not carry. The strobes that steer it
+are here; the buffers themselves would be the next thing to add.
+
+**DRA(0)**, the one DRAM address bit Budgie supplies where Alice
+supplies the rest. What it does is not guessable from the name.
 
 ## Open questions
 

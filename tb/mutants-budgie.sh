@@ -160,4 +160,61 @@ mutate "there is no address strobe test" budgie/budgie.sv '
 s = s.replace("    wire cycle = ~as_n & bgack_n;", "    wire cycle = bgack_n;")
 '
 
+# ---- Alice's strobes, fanned out ----------------------------------------------
+#
+# From the A1200 Rev 2 pin table: _CAS, _RAS and _DWE come IN from
+# Alice and the four byte lanes and two banks go out. The first
+# mutation is the one that matters -- applying the CPU's size decode to
+# Alice's own cycles fetches a quarter of every bitplane word.
+
+mutate "Alice's cycles take the CPU's lane decode" budgie/budgie.sv '
+s = s.replace("    wire [3:0] active = alice ? 4\x27b1111 : lanes;",
+              "    wire [3:0] active = lanes;")
+'
+
+mutate "every cycle takes all four lanes" budgie/budgie.sv '
+s = s.replace("    wire [3:0] active = alice ? 4\x27b1111 : lanes;",
+              "    wire [3:0] active = 4\x27b1111;")
+'
+
+mutate "the lanes are numbered the other way up" budgie/budgie.sv '
+s = s.replace("        assign cas_lane_n[b] = cas_in_n | ~active[3 - b];",
+              "        assign cas_lane_n[b] = cas_in_n | ~active[b];")
+'
+
+mutate "SIZ = 00 is read as no bytes rather than four" budgie/budgie.sv '
+s = s.replace("    wire [2:0] bytes = (siz == 2\x27b00) ? 3\x27d4 : 3\x27(siz);",
+              "    wire [2:0] bytes = 3\x27(siz);")
+'
+
+mutate "the transfer always starts at offset 0" budgie/budgie.sv '
+s = s.replace("            if (3\x27(b) >= 3\x27({1\x27b0, a1a0}) && 3\x27(b) < 3\x27({1\x27b0, a1a0}) + bytes)",
+              "            if (3\x27(b) < bytes)")
+'
+
+mutate "a lane is strobed without Alice's /CAS" budgie/budgie.sv '
+s = s.replace("        assign cas_lane_n[b] = cas_in_n | ~active[3 - b];",
+              "        assign cas_lane_n[b] = ~active[3 - b];")
+'
+
+mutate "both banks are strobed at once" budgie/budgie.sv '
+s = s.replace("    assign ras_bank_n[0] = ras_in_n | bank;\n    assign ras_bank_n[1] = ras_in_n | ~bank;",
+              "    assign ras_bank_n[0] = ras_in_n;\n    assign ras_bank_n[1] = ras_in_n;")
+'
+
+mutate "the banks are swapped" budgie/budgie.sv '
+s = s.replace("    assign ras_bank_n[0] = ras_in_n | bank;\n    assign ras_bank_n[1] = ras_in_n | ~bank;",
+              "    assign ras_bank_n[0] = ras_in_n | ~bank;\n    assign ras_bank_n[1] = ras_in_n | bank;")
+'
+
+mutate "the data buffers stay on while Alice has the bus" budgie/budgie.sv '
+s = s.replace("    assign oeb_n = ~(bgack_n & dbr_n & ~as_n);",
+              "    assign oeb_n = ~(bgack_n & ~as_n);")
+'
+
+mutate "the data buffers are on with no cycle" budgie/budgie.sv '
+s = s.replace("    assign oeb_n = ~(bgack_n & dbr_n & ~as_n);",
+              "    assign oeb_n = ~(bgack_n & dbr_n);")
+'
+
 mut_summary

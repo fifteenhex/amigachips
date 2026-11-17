@@ -67,6 +67,8 @@ static void no_cycle() { top->as_n = 1; top->eval(); }
 
 static void idle_state() {
     top->a = 0; top->as_n = 1; top->bgack_n = 1; top->dbr_n = 1; top->ovl = 0;
+    top->ras_in_n = 1; top->cas_in_n = 1; top->we_in_n = 1;
+    top->siz = 2; top->a1a0 = 0;
     top->eval();
 }
 
@@ -255,6 +257,73 @@ int main(int argc, char **argv) {
     ckx("and nothing is acknowledged", top->dsack_n, SZ_NONE);
     top->bgack_n = 1; top->eval();
     ckx("and the decode works again afterwards", selects(), S_RGA);
+
+    // ---- the chip RAM's byte lanes and banks ----------------------------------
+    //
+    // The pin table (A1200 Rev 2, U20) has _CAS, _RAS and _DWE coming
+    // IN from Alice and CAS_UU_, CAS_UM_, CAS_LM_, CAS_LL_, RAS_1_ and
+    // RAS_0_ going out: Alice runs the memory and Budgie splits her
+    // strobes into the four byte lanes of a 32-bit word and two banks.
+    // The memory being 32 bits wide is also why Lisa's data bus is --
+    // see doc/denise_lisa.md.
+    printf("\nAlice's strobes, fanned out into lanes and banks\n");
+    idle_state();
+    top->as_n = 0; top->eval();          // the CPU has the bus
+
+    auto lanes_for = [&](int siz, int off) {
+        top->siz = siz; top->a1a0 = off;
+        top->cas_in_n = 0; top->eval();
+        int v = (~top->cas_lane_n) & 0xF;
+        top->cas_in_n = 1; top->eval();
+        return v;
+    };
+    // `cas_lane_n[3]` is CAS_UU_ -- the TOP byte, D31-D24 -- and
+    // `[0]` is CAS_LL_, so a byte at offset 0 is bit 3 of these
+    // readings. That is the 68020's convention and not a choice: the
+    // first byte of a transfer goes on the high lanes.
+    ckx("a long word takes all four lanes", lanes_for(0, 0), 0xF);
+    ckx("a byte at offset 0 takes the top lane", lanes_for(1, 0), 0x8);
+    ckx("a byte at offset 1 the next one down", lanes_for(1, 1), 0x4);
+    ckx("a byte at offset 3 the bottom lane", lanes_for(1, 3), 0x1);
+    ckx("a word at offset 0 takes the top two", lanes_for(2, 0), 0xC);
+    ckx("a word at offset 2 takes the bottom two", lanes_for(2, 2), 0x3);
+    ckx("three bytes at offset 1 take three", lanes_for(3, 1), 0x7);
+
+    // ALICE'S OWN CYCLES TAKE ALL FOUR, whatever SIZ says: she fetches
+    // 32 bits and does not drive the CPU's size pins, so a controller
+    // that applied the CPU's decode to her cycles would fetch a quarter
+    // of every bitplane word.
+    top->dbr_n = 0; top->eval();
+    ckx("Alice's cycle takes every lane, whatever SIZ says",
+        lanes_for(1, 2), 0xF);
+    top->dbr_n = 1; top->eval();
+
+    // No /CAS from Alice, no /CAS out: this chip adds a decode, not a
+    // cycle.
+    top->cas_in_n = 1; top->siz = 0; top->eval();
+    ckx("and no lane is strobed without Alice's /CAS",
+        (~top->cas_lane_n) & 0xF, 0x0);
+
+    printf("\nand two banks, by one address bit\n");
+    top->ras_in_n = 0;
+    top->a = 0x000000; top->eval();
+    ckx("bank 0 for an address below the boundary",
+        (~top->ras_bank_n) & 0x3, 0x1);
+    top->a = 1u << 20; top->eval();
+    ckx("and bank 1 above it", (~top->ras_bank_n) & 0x3, 0x2);
+    top->ras_in_n = 1; top->eval();
+    ckx("neither without Alice's /RAS", (~top->ras_bank_n) & 0x3, 0x0);
+
+    printf("\nthe data buffers face whoever has the bus\n");
+    idle_state();
+    top->as_n = 0; top->eval();
+    ck("on for a CPU cycle", !top->oeb_n);
+    top->dbr_n = 0; top->eval();
+    ck("off while Alice has the bus", top->oeb_n);
+    top->dbr_n = 1; top->bgack_n = 0; top->eval();
+    ck("and off while another master has it", top->oeb_n);
+    top->bgack_n = 1; top->as_n = 1; top->eval();
+    ck("and off with no cycle at all", top->oeb_n);
 
     printf("\n%s: %d failure(s)\n", fails ? "FAILED" : "passed", fails);
     delete top;
