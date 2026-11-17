@@ -4,12 +4,15 @@ Status: **core and pads** — 23 checks, 15 mutations, 5 cells / 0 flops.
 Verified in simulation only. `rtl/bridgette/bridgette.sv`. **No pin
 wrapper**: the pinout is not on this machine.
 
-Pads: `rtl/bridgette/bridgette_pins.sv` — the electrical layer; the pin
-numbering is absent, and for an unusual reason: **Bridgette is not on
-the A3000 Rev 9 board.** Its schematic has no symbol with that name,
-and the `BRIDGE_DIR` and `_BRIDGE` nets drive discrete buffers — so
-either the part arrived in a later revision or it is an A3000T's. A
-pinout needs a board that has one. See [pads.md](pads.md).
+Pads: `rtl/bridgette/bridgette_pins.sv` — the electrical layer and a
+**partial pin table**, 48 of 100 pins from the **A4000** Rev B
+schematic, where U250 is drawn in two halves ("chip half" on sheet 6,
+"expansion half" on sheet 13). It is *not* on the A3000 Rev 9 — that
+schematic has no symbol with the name and its `BRIDGE_DIR` and
+`_BRIDGE` nets drive discrete buffers, which is why an A3000 Rev 9 has
+the function and not the chip. The names confirm the shape of it:
+`XD(0:15)` is the chipset's bus and `PD(0:31)` the processor's. See
+[pads.md](pads.md).
 
 The A3000 has a 32-bit CPU and a 16-bit chipset, and something has to
 stand between them. Bridgette buffers the data bus in both directions

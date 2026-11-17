@@ -61,10 +61,11 @@
 // display chip are all that wide, and that is where AGA's bandwidth
 // comes from.
 //
-// WHAT IS STILL A GAP: the data path itself -- the 64 data pins, which
-// this core does not carry -- and DRA(0), the one DRAM address bit
-// Budgie supplies where Alice supplies the rest. What that bit does is
-// not guessable from the names. See doc/budgie.md.
+// THE DATA PATH IS HERE TOO: D(0:31) and DRD(0:31), one buffer with a
+// direction, driven on a chip RAM cycle and on nothing else. What is
+// still a gap is DRA(0) -- the one DRAM address bit Budgie supplies
+// where Alice supplies the rest -- whose purpose is not guessable from
+// the name. See doc/budgie.md.
 //
 // What is here is therefore the decode's pads: point-to-point selects,
 // with the cycle termination as the exception -- and the exception is
@@ -137,13 +138,25 @@ module budgie_pins #(
     output wire logic        bwe_n,
     output wire logic        oeb_n,
 
+    // ---- the two 32-bit buses, D(0:31) and DRD(0:31) ----
+    //
+    // Tri-state, both of them, and never both driven: a buffer that
+    // drove each way at once would be a short circuit through two
+    // output stages. The direction is R/W and the enable is "this is
+    // a chip RAM cycle and the CPU has the bus".
+    inout  tri   logic [31:0] d,          // the CPU's
+    inout  tri   logic [31:0] drd,        // the chip RAM's
+    input  var  logic         rw,
+
     // ---- cycle termination, shared with every other responder ----
     output wire logic [1:0]  dsack_n,      // open drain
 
     output wire logic        waiting
 );
 
-    logic [1:0] dsack_core_n;
+    logic [1:0]  dsack_core_n;
+    logic [31:0] cpu_dout, ram_dout;
+    logic        cpu_doe, ram_doe;
 
     budgie #(
         .FAST_RAM_BASE (FAST_RAM_BASE),
@@ -176,9 +189,19 @@ module budgie_pins #(
         .ras_bank_n   (ras_bank_n),
         .bwe_n        (bwe_n),
         .oeb_n        (oeb_n),
+        .rw           (rw),
+        .cpu_din      (d),
+        .cpu_dout     (cpu_dout),
+        .cpu_doe      (cpu_doe),
+        .ram_din      (drd),
+        .ram_dout     (ram_dout),
+        .ram_doe      (ram_doe),
         .dsack_n      (dsack_core_n),
         .waiting      (waiting)
     );
+
+    assign d   = cpu_doe ? cpu_dout : 32'bz;
+    assign drd = ram_doe ? ram_dout : 32'bz;
 
     // Pull low or let go; never drive high. See doc/pads.md.
     assign dsack_n[1] = dsack_core_n[1] ? 1'bz : 1'b0;

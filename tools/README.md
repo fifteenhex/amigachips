@@ -146,11 +146,11 @@ its six missing pins.
   fabrication.
 * **The keyboard MCU** is a package inside the keyboard; no computer
   schematic shows more than the connector.
-* **Bridgette** is not on the A3000 Rev 9 board at all, as far as this
-  schematic shows: there is no symbol with that name, and the
-  `BRIDGE_DIR` and `_BRIDGE` nets on sheets 5 and 6 drive discrete
-  buffers. So its pinout needs a board that has one — an A3000T, or a
-  different revision.
+* **Bridgette** is on the **A4000**, not the A3000 Rev 9 — that
+  schematic has no symbol with the name and its `BRIDGE_DIR` and
+  `_BRIDGE` nets drive discrete buffers. The A4000 draws U250 in two
+  halves, "chip half" on sheet 6 and "expansion half" on sheet 13, and
+  48 of its 100 pins have been read.
 
 Anyone picking that up should keep the rule that produced the tables
 above: extract, report what is missing, and reproduce a damaged

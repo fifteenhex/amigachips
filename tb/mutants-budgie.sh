@@ -217,4 +217,36 @@ s = s.replace("    assign oeb_n = ~(bgack_n & dbr_n & ~as_n);",
               "    assign oeb_n = ~(bgack_n & dbr_n);")
 '
 
+# ---- the data path ------------------------------------------------------------
+#
+# One buffer with a direction, between the CPU's 32-bit bus and the
+# chip RAM's. The mutations are all the same shape: a buffer driving
+# when it should not, which on a board is two output stages pushing
+# against each other.
+
+mutate "both sides are driven at once" budgie/budgie.sv '
+s = s.replace("    assign cpu_doe  = ram_cycle &  rw;      // a read: memory to CPU\n    assign ram_doe  = ram_cycle & ~rw;      // a write: CPU to memory",
+              "    assign cpu_doe  = ram_cycle;\n    assign ram_doe  = ram_cycle;")
+'
+
+mutate "the direction is inverted" budgie/budgie.sv '
+s = s.replace("    assign cpu_doe  = ram_cycle &  rw;      // a read: memory to CPU\n    assign ram_doe  = ram_cycle & ~rw;      // a write: CPU to memory",
+              "    assign cpu_doe  = ram_cycle & ~rw;\n    assign ram_doe  = ram_cycle &  rw;")
+'
+
+mutate "the data buffers stay on while Alice has the bus" budgie/budgie.sv '
+s = s.replace("    assign oeb_n = ~(bgack_n & dbr_n & ~as_n);",
+              "    assign oeb_n = ~(bgack_n & ~as_n);")
+'
+
+mutate "every cycle goes through the data path" budgie/budgie.sv '
+s = s.replace("    wire ram_cycle = ~chipram_n;",
+              "    wire ram_cycle = ~as_n & bgack_n;")
+'
+
+mutate "the two buses are crossed" budgie/budgie.sv '
+s = s.replace("    assign cpu_dout = ram_din;\n    assign ram_dout = cpu_din;",
+              "    assign cpu_dout = cpu_din;\n    assign ram_dout = ram_din;")
+'
+
 mut_summary

@@ -100,11 +100,29 @@ module budgie #(
     // between them say WHICH BYTES of the long word this cycle wants.
     input  var logic [1:0]  siz,          // SIZ1, SIZ0; 00 means four
     input  var logic [1:0]  a1a0,
+    input  var logic        rw,           // 1 = read, as the CPU drives it
 
     output var logic [3:0]  cas_lane_n,   // CAS_UU_, UM_, LM_, LL_
     output var logic [1:0]  ras_bank_n,   // RAS_1_, RAS_0_
     output var logic        bwe_n,        // the byte write strobe
     output var logic        oeb_n,        // the data buffers' enable
+
+    // ---- the two 32-bit data buses ----
+    //
+    // D(0:31) to the CPU and DRD(0:31) to the chip RAM, which the pin
+    // table has as separate pins -- so the chip is a buffer between
+    // them as well as a decoder, and the buffer has a direction.
+    //
+    // As everywhere else in this project the two halves of each
+    // bidirectional bus are separate ports and the pad layer joins
+    // them: `*_in` is what the pins carry and `*_out` what this chip
+    // drives, with an enable each.
+    input  var logic [31:0] cpu_din,
+    output var logic [31:0] cpu_dout,
+    output var logic        cpu_doe,
+    input  var logic [31:0] ram_din,
+    output var logic [31:0] ram_dout,
+    output var logic        ram_doe,
 
     // ---- selects ----
     output var logic        chipram_n,
@@ -278,8 +296,38 @@ module budgie #(
     assign bwe_n = we_in_n;
 
     // The data buffers face the CPU while it has the bus and are off
-    // while Alice has it -- she talks to the memory directly.
+    // while Alice has it -- she talks to the memory directly. This one
+    // is not the select's condition: OEB is on for every CPU cycle on
+    // the chip bus, not only the chip RAM's.
     assign oeb_n = ~(bgack_n & dbr_n & ~as_n);
+
+
+    // ---- the data path --------------------------------------------------------
+    //
+    // A buffer with a direction, and the direction is R/W: on a read
+    // the memory drives and the CPU listens, on a write the other way
+    // round. Only ONE side is ever driven, which is the whole of the
+    // safety requirement -- two drivers on one bus is a short circuit
+    // through two output stages, not a wrong answer.
+    //
+    // CHIP RAM ONLY, and `chipram_n` carries the rest of the
+    // conditions already: it is deasserted while another master has
+    // the bus, while there is no cycle, and -- through `held` -- while
+    // Alice is using the chip bus. Testing /DBR again here would be
+    // the same condition twice, which is a statement no mutation can
+    // contradict; the select is where that decision is made and this
+    // follows it.
+    //
+    // The direction matters more than the gate: a buffer that turned
+    // on for a ROM cycle would drive the chip RAM's bus during an
+    // access that has nothing to do with it.
+    wire ram_cycle = ~chipram_n;
+
+    assign cpu_doe  = ram_cycle &  rw;      // a read: memory to CPU
+    assign ram_doe  = ram_cycle & ~rw;      // a write: CPU to memory
+
+    assign cpu_dout = ram_din;
+    assign ram_dout = cpu_din;
 
 endmodule
 

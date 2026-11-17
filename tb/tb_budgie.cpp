@@ -68,7 +68,8 @@ static void no_cycle() { top->as_n = 1; top->eval(); }
 static void idle_state() {
     top->a = 0; top->as_n = 1; top->bgack_n = 1; top->dbr_n = 1; top->ovl = 0;
     top->ras_in_n = 1; top->cas_in_n = 1; top->we_in_n = 1;
-    top->siz = 2; top->a1a0 = 0;
+    top->siz = 2; top->a1a0 = 0; top->rw = 1;
+    top->cpu_din = 0; top->ram_din = 0;
     top->eval();
 }
 
@@ -324,6 +325,48 @@ int main(int argc, char **argv) {
     ck("and off while another master has it", top->oeb_n);
     top->bgack_n = 1; top->as_n = 1; top->eval();
     ck("and off with no cycle at all", top->oeb_n);
+
+    // ---- the data path --------------------------------------------------------
+    //
+    // D(0:31) to the CPU and DRD(0:31) to the chip RAM are separate
+    // pins, so the chip is a buffer between them -- and a buffer has a
+    // direction. Only one side may ever be driven: two drivers on one
+    // bus is a short circuit through two output stages, not a wrong
+    // answer.
+    printf("\nthe data path between the CPU and the chip RAM\n");
+    idle_state();
+    top->ram_din = 0x12345678; top->cpu_din = 0xA5A5A5A5;
+
+    cycle(0x000000);                     // chip RAM
+    top->rw = 1; top->eval();
+    ck("a read drives the CPU's bus", top->cpu_doe);
+    ck("and not the memory's", !top->ram_doe);
+    ckx("with what the memory is holding", top->cpu_dout, 0x12345678);
+
+    top->rw = 0; top->eval();
+    ck("a write drives the memory's bus", top->ram_doe);
+    ck("and not the CPU's", !top->cpu_doe);
+    ckx("with what the CPU is holding", top->ram_dout, 0xA5A5A5A5u);
+
+    // NEITHER SIDE WHILE ALICE HAS THE BUS: she talks to the memory
+    // directly, and a buffer left on would put the CPU's last data on
+    // her bus.
+    top->dbr_n = 0; top->eval();
+    ck("neither side is driven while Alice has the bus",
+       !top->cpu_doe && !top->ram_doe);
+    top->dbr_n = 1; top->eval();
+
+    // ...nor for a cycle that is not the chip RAM's. The path exists
+    // for the memory; a ROM or Gayle cycle has nothing to do with it.
+    cycle(0xF80000);                     // the ROM
+    top->rw = 1; top->eval();
+    ck("nor for a ROM cycle", !top->cpu_doe && !top->ram_doe);
+    cycle(0xDA0000);                     // Gayle's window
+    ck("nor for Gayle's", !top->cpu_doe && !top->ram_doe);
+
+    no_cycle();
+    ck("and nothing is driven with no cycle at all",
+       !top->cpu_doe && !top->ram_doe);
 
     printf("\n%s: %d failure(s)\n", fails ? "FAILED" : "passed", fails);
     delete top;

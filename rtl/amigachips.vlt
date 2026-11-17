@@ -228,3 +228,12 @@ lint_off -rule UNOPTFLAT -file "*/bridgette_pins.sv"
 // the pad layer drops the top bit. Not dead logic: it is a bit this
 // package cannot carry, named where it is lost.
 lint_off -rule UNUSEDSIGNAL -file "*/ramsey_pins.sv" -match "*'dram_addr'[10]*"
+
+// The same transparent-path loop as Bridgette's, for the same reason
+// and with the same proof: Budgie buffers between the CPU's 32-bit bus
+// and the chip RAM's, so a read is a path from `drd` to `d` and a
+// write is a path back. The two pad drivers are `cpu_doe` and
+// `ram_doe`, which are `ram_cycle & rw` and `ram_cycle & ~rw` -- one
+// signal and its complement, so the loop Verilator traces has no live
+// path through it.
+lint_off -rule UNOPTFLAT -file "*/budgie_pins.sv"

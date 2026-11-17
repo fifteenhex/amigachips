@@ -47,9 +47,9 @@ reads a symbol off a schematic page and reports which pins it could not
 find, because a table typed out by hand cannot be checked and a wrong
 pin number is the one mistake here that destroys hardware.
 
-Two chips have no numbering at all: the keyboard MCU, whose package is
-inside the keyboard, and Bridgette, which is not on the A3000 board any
-schematic here covers. A chip is only *done* in this project's own terms
+One chip has no numbering at all: the keyboard MCU, whose package is
+inside the keyboard. Budgie's, Akiko's and Bridgette's are partial and
+say so. A chip is only *done* in this project's own terms
 when it has all three — see
 [the deliverables](doc/roadmap.md#the-two-deliverables-and-what-each-chip-has)
 — so by that definition **17 are done and 4 are core-plus-pads**.

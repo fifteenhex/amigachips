@@ -84,11 +84,16 @@ have partial tables — 87 of 128 and 49 of 160 — with the counts stated
 in their wrappers; both found something the cores did not know, which is
 in the gaps column above.
 
-That leaves **two chips with no pin numbering at all**: the keyboard
+**Bridgette** has a partial table too — 48 of 100, from the **A4000**,
+where U250 is drawn in two halves. It is not on the A3000 Rev 9 at all:
+that schematic has no symbol with the name and its `BRIDGE_DIR` and
+`_BRIDGE` nets drive discrete buffers, which is why that machine has
+the function and not the chip.
+
+That leaves **one chip with no pin numbering at all**: the keyboard
 MCU, whose package is inside the keyboard and whose connector is all
-any schematic here shows, and **Bridgette**, which is not on the A3000
-Rev 9 board — there is no symbol with that name, and the `BRIDGE_DIR`
-and `_BRIDGE` nets drive discrete buffers.
+any computer schematic shows. Its own pinout would come from a 6500/1
+datasheet, which is not on this machine.
 
 Super Buster's is worth a line of its own: it confirms, independently of
 the Zorro III specification, that **/MTCR is an output and /MTACK an
@@ -101,10 +106,9 @@ recorded in the wrapper rather than resolved, and the schematic repairs
 the appendix's damage at pin 18 and its six missing pins.
 
 `tools/README.md` says what is left and what makes each one harder:
-Budgie's and Akiko's symbols are spread across sheets and only some of
-the fragments have been located, Bridgette's are on the A4000 rather
-than the A3000, and the keyboard MCU's package is inside the keyboard,
-which no computer schematic shows.
+Budgie's, Akiko's and Bridgette's symbols are spread across sheets and
+only some of the fragments have been located, and the keyboard MCU's
+package is inside the keyboard, which no computer schematic shows.
 
 **`✓*` means the appendix is incomplete there and the wrapper says
 where.** Three places:
@@ -147,7 +151,7 @@ the user's permission, every time.
 | **Fat Agnus** | 8370 / 8371 | Agnus plus a DRAM controller and clock generation, 512K chip RAM | ✓ | ✓ | ✓ | — |
 | **Buster** | 5721 (?) | Zorro II arbitration and bus buffers | ✓ | ✓ | ✓* | /SLAVEn and XRDY on an A2000, if they pass through here |
 | **Keyboard MCU** | 6500/1, 6570-036 | the KDAT/KCLK protocol into CIA-A, the handshake and resend, the reset warning | ✓ | ✓ | — | — |
-| **Bridgette** | 8242 (?) | A3000 bus buffer: /UDS and /LDS from SIZ and A0, byte lanes | ✓ | ✓ | — | the 8-bit ports' byte lanes |
+| **Bridgette** | 8242 (?) | A4000 bus buffer: /UDS and /LDS from SIZ and A0, byte lanes | ✓ | ✓ | ◐ | the 8-bit ports' byte lanes |
 
 Docs: [cia8520](cia8520.md), [gary5719](gary5719.md),
 [paula8364](paula8364.md), [denise8362](denise8362.md),
@@ -162,7 +166,7 @@ Docs: [cia8520](cia8520.md), [gary5719](gary5719.md),
 | **Fat(ter) Agnus** | 8372A / 8375 | 1 MB or 2 MB chip RAM, the programmable beam, DIWHIGH | ✓ | ✓ | ✓* | BEAMCON0's sync polarities, HCENTER |
 | **Super Denise** | 8373 | border blank, sprites in the border, KILLEHB, super-hires, the genlock bits and /ZD | ✓ | ✓ | ✓ | ZDCTL/ZDBPSEL (a bitplane as the keying source) |
 | **Gayle** | 5721 / 391010 (?) | Gary's job on an A600/A1200, plus IDE, PCMCIA and ROM mapping, /DSACK and /DTACK | ✓ | ✓ | ✓* | the PCMCIA card-status pins, the IDE strobes |
-| **Budgie** | 391425 | A1200 decode, port sizes, holding the CPU off the chip bus, Alice's strobes fanned out into byte lanes and banks | ✓ | ✓ | ◐ | the 64 data pins themselves, and DRA(0) |
+| **Budgie** | 391425 | A1200 decode, port sizes, holding the CPU off the chip bus, Alice's strobes fanned out, the 32-bit data path | ✓ | ✓ | ◐ | DRA(0) |
 | **Fat Gary** | 390540 | A3000/A4000 32-bit decode, port sizes, the bus timeout, /RAMSLOT and /FPUCS, the clocks | ✓ | ✓ | ✓ | the four byte strobes, the single data pin |
 | **Ramsey** | 390541 | A3000/A4000 DRAM controller: page mode, refresh, 68030 burst cycles, /STERM and /WAIT, four banks, four byte lanes | ✓ | ✓ | ✓ | the DMA counter /DMAEN turns on |
 | **Super Buster** | 390539 | Zorro III: the multiplexed cycle, multiple transfers, the bus collision, Zorro II timing, registration | ✓ | ✓ | ✓ | quick interrupts, bus locking, /CIIN and /WAIT, the buffer control set |

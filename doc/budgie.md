@@ -1,6 +1,6 @@
 # Budgie 390537 — the A1200's bus controller
 
-Status: **core and pads** — 69 checks, 37 mutations, 111 cells / 0
+Status: **core and pads** — 79 checks, 42 mutations, 115 cells / 0
 flops.
 Verified in simulation only. `rtl/budgie/budgie.sv`.
 
@@ -131,11 +131,24 @@ memory, the fetch and the display chip are all that wide, which is
 where AGA's bandwidth comes from. See
 [denise_lisa.md](denise_lisa.md#what-is-not-implemented).
 
-## What is still a gap
+## The data path
 
-**The data path itself** — the 64 data pins, `D(0:31)` and
-`DRD(0:31)`, which this core does not carry. The strobes that steer it
-are here; the buffers themselves would be the next thing to add.
+`D(0:31)` to the CPU and `DRD(0:31)` to the chip RAM are separate pins,
+so the chip is a **buffer** between them — and a buffer has a
+direction. On a read the memory drives and the CPU listens; on a write
+the other way round; and **only one side is ever driven**, which is the
+whole of the safety requirement. Two drivers on one bus is a short
+circuit through two output stages, not a wrong answer.
+
+It turns on for a **chip RAM cycle and nothing else**. A buffer that
+turned on for a ROM or Gayle cycle would drive the chip RAM's bus
+during an access that has nothing to do with it — and the condition for
+"a chip RAM cycle" is the select itself, `chipram_n`, which already
+carries the rest: no cycle, another master, or Alice using the bus. A
+second test of /DBR here would be the same decision twice, and the
+mutation suite says so.
+
+## What is still a gap
 
 **DRA(0)**, the one DRAM address bit Budgie supplies where Alice
 supplies the rest. What it does is not guessable from the name.

@@ -1,16 +1,44 @@
 // bridgette_pins.sv - Bridgette's pads: two data buses that face each
 // other, and the two strobes it makes.
 //
-// Read doc/pads.md first. Pin NUMBERS are absent, and this is the one
-// chip here where the reason is not "no document": **Bridgette is not
-// on the A3000 Rev 9 board at all.** There is no symbol with that name
-// anywhere in its schematic, and the `BRIDGE_DIR` and `_BRIDGE` nets on
-// sheets 5 and 6 drive discrete buffers. So either the part arrived in
-// a later revision, or it is an A3000T's -- and a pinout needs a board
-// that has one.
+// Read doc/pads.md first.
 //
-// Package: 100-pin PQFP on the A3000 (from photographs). Pin numbering:
-// ABSENT.
+// PIN TABLE: **PARTIAL, 48 of 100 pins.** Source: the Amiga 4000 Rev B
+// schematic, U250 -- drawn in two halves, the "chip half" on sheet 6
+// and the "expansion half" on sheet 13 -- read off with
+// tools/sym_pins.py and merged with tools/sym_merge.py. The fragments
+// found carry 48 pins between them and the symbol's highest number is
+// 100.
+//
+// **It is on the A4000 and not on the A3000 Rev 9**, which is worth
+// recording because this file said the opposite for a while: that
+// schematic has no symbol with the name, and its BRIDGE_DIR and
+// _BRIDGE nets drive discrete buffers. So the part is the A4000's (and
+// perhaps a later A3000's), which also explains why an A3000 Rev 9 has
+// the function and not the chip.
+//
+//    31 XD(0)     32 XD(1)     33 XD(2)
+//    34 XD(3)     35 XD(4)     37 XD(5)
+//    38 XD(6)     39 XD(7)     42 XD(8)
+//    43 XD(9)     44 XD(10)    46 XD(11)
+//    47 XD(12)    48 XD(13)    49 XD(14)
+//    50 XD(15)    54 PD(31)    55 PD(30)
+//    56 PD(29)    57 PD(28)    58 PD(27)
+//    59 PD(26)    60 PD(25)    61 PD(24)
+//    62 PD(23)    63 PD(22)    64 PD(21)
+//    65 PD(20)    66 PD(19)    67 PD(18)
+//    68 PD(17)    69 PD(16)    70 PD(15)
+//    71 PD(14)    72 PD(13)    73 PD(12)
+//    74 PD(11)    75 PD(10)    76 PD(9)
+//    77 PD(8)     78 PD(7)     79 PD(6)
+//    81 PD(5)     82 PD(4)     83 PD(3)
+//    84 PD(2)     85 PD(1)     86 PD(0)
+//
+// The names confirm what this core is: XD(0:15) is the chipset's
+// 16-bit bus, PD(0:31) the processor's 32-bit one, and the two meet
+// here. Which is the whole chip.
+//
+// Package: 100 pins by the symbol's numbering.
 //
 // Bridgette sits between the A3000's 32-bit CPU bus and the chipset's
 // 16-bit one, so BOTH its data buses are bidirectional and they point
