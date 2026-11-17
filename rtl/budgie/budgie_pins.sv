@@ -3,69 +3,95 @@
 //
 // Read doc/pads.md first.
 //
-// PIN TABLE: **PARTIAL, 87 of 128 pins.** Source: the Amiga 1200 Rev 2
-// schematic, U20 ("BUDGIE", part 391425), sheet 4, read off the symbol
-// with tools/sym_pins.py. The symbol's highest pin is 127, so the part
-// is a 128-pin package; the forty-odd not listed are on a fragment of
-// the symbol that has not been located -- sheet 12 carries a "BUS PART"
-// note for the same U20 and its area is crowded with buffers.
+// PIN TABLE: **COMPLETE, 128 of 128 pins.** Source: the Amiga 1200
+// Rev 2 schematic, U20 ("BUDGIE", part 391425), whose symbol is drawn
+// across four sheets -- 4 (the main symbol), 5 ("CLOCK PART"), 7
+// ("POWER") and 12 ("BUS PART") -- located with tools/sym_find.py,
+// read off with tools/sym_pins.py and merged with tools/sym_merge.py.
+// No conflicts; the fragment spec that reproduces this table is in
+// ~/amigachips-pins/budgie.specs.
 //
-// Listed anyway, with the count stated, because a partial table that
-// says so is useful and a completed one would be a fabrication:
+//      1 Vcc1             2 D(7)             3 D(6)
+//      4 D(5)             5 D(4)             6 D(3)
+//      7 D(2)             8 D(1)             9 D(0)
+//     10 Vss2            11 UDS_            12 LDS_
+//     13 DS_             14 A(1)            15 A(0)
+//     16 SIZE_1          17 SIZE_0          18 R_W
+//     19 CAS_XX_         20 CAS_LL_         21 CAS_LM_
+//     22 CAS_UM_         23 CAS_UU_         24 CAS_
+//     25 Vcc2            26 RAS_0_          27 RAS_1_
+//     28 RAS_            29 DRA(0)          30 BWE_
+//     31 WE_             32 Vss3            33 IVss1
+//     34 DBR_            35 CCK_4           36 CCK
+//     37 DRD(0)          38 DRD(1)          39 DRD(2)
+//     40 DRD(3)          41 DRD(4)          42 DRD(5)
+//     43 DRD(6)          44 DRD(7)          45 Vss4
+//     46 DRD(8)          47 DRD(9)          48 DRD(10)
+//     49 DRD(11)         50 DRD(12)         51 DRD(13)
+//     52 DRD(14)         53 DRD(15)         54 Vss5
+//     55 DRD(16)         56 DRD(17)         57 DRD(18)
+//     58 DRD(19)         59 DRD(20)         60 DRD(21)
+//     61 DRD(22)         62 DRD(23)         63 DRD(24)
+//     64 DRD(25)         65 Vcc3            66 DRD(26)
+//     67 DRD(27)         68 DRD(28)         69 DRD(29)
+//     70 DRD(30)         71 DRD(31)         72 XD(15)
+//     73 XD(14)          74 XD(13)          75 XD(12)
+//     76 XD(11)          77 Vss6            78 XD(10)
+//     79 XD(9)           80 XD(8)           81 XD(7)
+//     82 XD(6)           83 XD(5)           84 XD(4)
+//     85 XD(3)           86 XD(2)           87 XD(1)
+//     88 XD(0)           89 Vcc4            90 CPUCLK
+//     91 CDAC_           92 C7MHz           93 RESET_
+//     94 OSC             95 C28MHz          96 Vss7
+//     97 XCLK            98 XCLKEN_         99 _BGACK
+//    100 XEN_           101 OEB_           102 D(31)
+//    103 D(30)          104 D(29)          105 D(28)
+//    106 D(27)          107 Vss8           108 D(26)
+//    109 D(25)          110 D(24)          111 D(23)
+//    112 D(22)          113 D(21)          114 D(20)
+//    115 D(19)          116 D(18)          117 D(17)
+//    118 D(16)          119 Vss1           120 D(15)
+//    121 D(14)          122 D(13)          123 D(12)
+//    124 D(11)          125 D(10)          126 D(9)
+//    127 D(8)           128 IVcc1
 //
-//     2 D(7)        3 D(6)        4 D(5)
-//     5 D(4)        6 D(3)        7 D(2)
-//     8 D(1)        9 D(0)       11 UDS_
-//    12 LDS_       13 DS_        14 A(1)
-//    15 A(0)       16 SIZE_1     17 SIZE_0
-//    18 R_W        19 CAS_XX_    20 CAS_LL_
-//    21 CAS_LM_    22 CAS_UM_    23 CAS_UU_
-//    24 CAS_       26 RAS_0_     27 RAS_1_
-//    28 RAS_       29 DRA(0)     30 BWE_
-//    31 WE_        34 DBR_       37 DRD(0)
-//    38 DRD(1)     39 DRD(2)     40 DRD(3)
-//    41 DRD(4)     42 DRD(5)     43 DRD(6)
-//    44 DRD(7)     46 DRD(8)     47 DRD(9)
-//    48 DRD(10)    49 DRD(11)    50 DRD(12)
-//    51 DRD(13)    52 DRD(14)    53 DRD(15)
-//    55 DRD(16)    56 DRD(17)    57 DRD(18)
-//    58 DRD(19)    59 DRD(20)    60 DRD(21)
-//    61 DRD(22)    62 DRD(23)    63 DRD(24)
-//    64 DRD(25)    66 DRD(26)    67 DRD(27)
-//    68 DRD(28)    69 DRD(29)    70 DRD(30)
-//    71 DRD(31)    93 RESET_    101 OEB_
-//   102 D(31)     103 D(30)     104 D(29)
-//   105 D(28)     106 D(27)     108 D(26)
-//   109 D(25)     110 D(24)     111 D(23)
-//   112 D(22)     113 D(21)     114 D(20)
-//   115 D(19)     116 D(18)     117 D(17)
-//   118 D(16)     120 D(15)     121 D(14)
-//   122 D(13)     123 D(12)     124 D(11)
-//   125 D(10)     126 D(9)      127 D(8)
-//
-// Package: 128 pins by the symbol's numbering.
+// Package: 128 pins, numbered 1 to 128.
 //
 // BUDGIE IS NOT WHAT THIS FILE THOUGHT IT WAS, and the pin table is
-// what says so. It was described here as "a decoder: no registers, no
-// data bus". The symbol has **D(0)-D(31)** and **DRD(0)-DRD(31)** --
-// the CPU's bus and the chip RAM's, both 32 bits -- with CAS_LL_,
-// CAS_LM_, CAS_UM_, CAS_UU_, RAS_0_, RAS_1_, BWE_ and OEB_ going out
-// and **_CAS, _RAS and _DWE coming IN from Alice**.
+// what says so -- three times over. It was described here as "a
+// decoder: no registers, no data bus".
 //
-// So the memory is Alice's, as it is on every Amiga, and what Budgie
-// does is split her single /CAS into the four byte lanes of a 32-bit
-// word and her single /RAS into two banks -- which is implemented now,
-// with the 68020's size-and-offset decode behind it. The 32-bit chip
-// RAM is also why Lisa's data bus is 32 bits
-// (rtl/denise8362/denise_lisa_pins.sv): the memory, the fetch and the
-// display chip are all that wide, and that is where AGA's bandwidth
-// comes from.
+// 1. IT SPLITS ALICE'S STROBES. The symbol has **D(0)-D(31)** and
+//    **DRD(0)-DRD(31)** -- the CPU's bus and the chip RAM's, both 32
+//    bits -- with CAS_LL_, CAS_LM_, CAS_UM_, CAS_UU_, RAS_0_, RAS_1_,
+//    BWE_ and OEB_ going out and **_CAS, _RAS and _DWE coming IN from
+//    Alice**. So the memory is Alice's, as it is on every Amiga, and
+//    what Budgie does is split her single /CAS into the four byte
+//    lanes of a 32-bit word and her single /RAS into two banks --
+//    which is implemented, with the 68020's size-and-offset decode
+//    behind it, along with the data path between the two buses.
 //
-// THE DATA PATH IS HERE TOO: D(0:31) and DRD(0:31), one buffer with a
-// direction, driven on a chip RAM cycle and on nothing else. What is
-// still a gap is DRA(0) -- the one DRAM address bit Budgie supplies
-// where Alice supplies the rest -- whose purpose is not guessable from
-// the name. See doc/budgie.md.
+//    The 32-bit chip RAM is also why Lisa's data bus is 32 bits
+//    (rtl/denise8362/denise_lisa_pins.sv): the memory, the fetch and
+//    the display chip are all that wide, and that is where AGA's
+//    bandwidth comes from.
+//
+// 2. IT IS THE 32-TO-16 BRIDGE. **XD(0)-XD(15)** (72-88) faces the
+//    chipset, with XEN_ (100) and _BGACK (99). So the narrowing an
+//    A4000 gives to Bridgette is Budgie's here -- and it means the
+//    `d`/`drd` buffer below is only two of this chip's three buses.
+//    NOT IMPLEMENTED: a recorded gap, and not a blocked one.
+//
+// 3. IT IS THE CLOCK GENERATOR. OSC (94) and C28MHz (95) in; CPUCLK
+//    (90), CDAC_ (91), C7MHz (92), CCK (36), CCK_4 (35), XCLK (97) and
+//    XCLKEN_ (98) out. That is the same tree Fat Gary makes on an
+//    A3000, pin for pin -- see rtl/fatgary/fatgary.sv, where it IS
+//    implemented, E clock and all. NOT IMPLEMENTED here.
+//
+// Two gaps the names do not close: DRA(0) (29), the one DRAM address
+// bit Budgie supplies where Alice supplies the rest; and CAS_XX_ (19),
+// a FIFTH /CAS where a 32-bit word needs four. Both are in
+// doc/budgie.md's open questions rather than guessed at here.
 //
 // What is here is therefore the decode's pads: point-to-point selects,
 // with the cycle termination as the exception -- and the exception is

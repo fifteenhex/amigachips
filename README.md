@@ -29,34 +29,44 @@ shared line — open drain, tri-state or push-pull — and the bus protocol
 at the pins; it is linted as a top module, which is all the cover a
 tristate can honestly be given. See **[doc/pads.md](doc/pads.md)**.
 
-**Eighteen have the pin numbering as well**: the CIA and Gary from their
-own datasheets; Agnus, Denise, Super Denise and Paula from the *Amiga
-Hardware Reference Manual*'s Appendix J, "Custom Chip Pin Allocation
-List"; Fat Agnus, the ECS Agnus, Ramsey, Amber, the DMAC, Super Buster and Fat
-Gary from the Amiga 3000 Rev 9 schematic; Alice and Lisa from the Amiga
-4000 Rev B one; Buster from the A2000's; and Gayle from the A1200's,
-merged from three fragments of its symbol. Budgie's and Akiko's tables
-are partial and say so. Each of those wrappers carries the table pin
-by pin, with the mapping to its own ports — and where a document is
-itself incomplete, the wrapper says where rather than filling the gap in
-by inference. Fat Agnus has two sources that **disagree** in three
-places, and all three are recorded rather than resolved.
+**All of them have the pin numbering as well**: the CIA and Gary from
+their own datasheets; Agnus, Denise, Super Denise and Paula from the
+*Amiga Hardware Reference Manual*'s Appendix J, "Custom Chip Pin
+Allocation List"; Fat Agnus, the ECS Agnus, Ramsey, Amber, the DMAC,
+Super Buster and Fat Gary from the Amiga 3000 Rev 9 schematic; Alice,
+Lisa and Bridgette from the Amiga 4000 Rev B one; Buster from the
+A2000's; Gayle and Budgie from the A1200's; Akiko from the CD32's; and
+the keyboard MCU from the 6500/1 datasheet. Each of those wrappers
+carries the table pin by pin, with the mapping to its own ports — and
+where a document is itself incomplete, the wrapper says where rather
+than filling the gap in by inference. Fat Agnus has two sources that
+**disagree** in three places, and all three are recorded rather than
+resolved.
 
 The pin tables are **extracted, not transcribed**: `tools/sym_pins.py`
 reads a symbol off a schematic page and reports which pins it could not
 find, because a table typed out by hand cannot be checked and a wrong
 pin number is the one mistake here that destroys hardware.
 
-**Every chip in the list now has a pin table**, down to the keyboard
-MCU — whose package comes from the 6500/1 datasheet, the 6570-036 being
-the same die with different mask-programmed firmware. Three of the
-tables are partial (Budgie, Akiko, Bridgette) and say so; two have
+**Every chip in the list has a pin table**, down to the keyboard MCU —
+whose package comes from the 6500/1 datasheet, the 6570-036 being the
+same die with different mask-programmed firmware. Seventeen are
+complete, every pin of the package present exactly once; four have
 every signal pin and not the supply positions, which their symbols do
-not draw. A chip is only *done* in this project's own terms
-when it has all three — see
+not draw. A chip is only *done* in this project's own terms when it has
+all three deliverables — see
 [the deliverables](doc/roadmap.md#the-two-deliverables-and-what-each-chip-has)
-— so by that definition **18 are done and 3 are core-plus-pads**, the
-three being the ones whose tables are partial.
+— and by that definition **all 21 are done**.
+
+Done is not the same as complete. Each chip's **gaps** column in
+[the roadmap](doc/roadmap.md) names what its core does not do, and the
+three completed pin tables turned up three large ones: Akiko's memory
+controller and selects, Budgie's 32-to-16 bridge and clock tree, and
+Bridgette's real part, which the pins say is a three-bus latching
+switch rather than the strobe generator modelled here. None of those
+three is blocked on anything. Exactly one gap in the project is:
+**Akiko's CD register map**, where the eleven pins are now known and
+what software writes to them is not published anywhere citable.
 
 The **Zorro II and III slot** is fully known as well — all 100 pins in
 all four bus modes, and the four drive groups, from the *Zorro III Bus
@@ -101,11 +111,11 @@ $ make mutants
 mutants-cia8520:          all 16 mutations were caught
 mutants-gary5719:         all 22 mutations were caught
 mutants-paula_floppy:     all 24 mutations were caught
-...                               <- 43 suites, 882 mutations
+...                               <- 43 suites, 911 mutations
 mutants-denise_lisa:      all 43 mutations were caught
 ```
 
-**1771 checks across 43 testbenches, and all 882 mutations caught.**
+**1812 checks across 43 testbenches, and all 911 mutations caught.**
 
 Each chip's doc ends with its open questions — the things that need a
 board, a scope or a document rather than more thought.

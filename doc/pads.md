@@ -56,7 +56,9 @@ have one:
 | Alice, Lisa | the Amiga 4000 Rev B schematic, likewise |
 | Buster | the Amiga 2000 Rev 6 schematic |
 | Gayle | the Amiga 1200 Rev 2 schematic, merged from three fragments |
-| Budgie, Akiko, Bridgette | partial tables from the A1200, CD32 Rev 4 and A4000 schematics |
+| Budgie | the Amiga 1200 Rev 2 schematic, merged from four fragments |
+| Akiko | the CD32 Rev 4 schematic, merged from four fragments |
+| Bridgette | the Amiga 4000 Rev B schematic, merged from two |
 | the keyboard MCU | the *6500/1 One-Chip Microcomputer* datasheet |
 
 Fat Agnus is in **both**, and the two disagree in three places — which
@@ -72,11 +74,13 @@ others. Reproducing a damaged table honestly is more useful than
 repairing it by inference, because the repair would be indistinguishable
 from the document in a year's time.
 
-Three of the tables are **partial** — Budgie, Akiko and Bridgette, whose
-symbols are spread across sheets and whose remaining fragments have not
-been located. Each states its count rather than rounding up, because a
-partial table that says so is useful and a completed one would be a
-fabrication.
+Budgie's, Akiko's and Bridgette's tables were **partial** for a long
+time — their symbols are spread across four, four and two sheets — and
+each stated its count rather than rounding up, because a partial table
+that says so is useful and a completed one would be a fabrication. All
+three are complete now, found with `tools/sym_find.py`, which asks the
+document which pages a designator appears on. The habit of stating the
+count is what made it obvious they were worth going back for.
 
 The keyboard MCU is a case of its own: the *package* is known from the
 6500/1 datasheet and the *assignment* is not, because which port bits

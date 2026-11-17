@@ -32,7 +32,6 @@ called **done** when it has all three:
 |---|---|
 | **done** | core + pads + pinout + testbench + mutations, all green |
 | **✓\*** | every signal pin, with the supply pins the symbol does not draw left out |
-| **◐** | a partial pin table: the count is stated and the rest are on fragments not yet found |
 | **core+pads** | the behaviour and the electrical layer, no pin numbering |
 | **core** | core + testbench + mutations, all green; no pad layer yet |
 | **wip** | started, not finished — the chip's doc says which blocks exist |
@@ -67,7 +66,7 @@ only one of them may drive the bus. Each of those chips now sweeps all
 256 register addresses against the Hardware Reference Manual's list of
 readable registers, in both directions.
 
-**Every chip has a pin table**: fourteen complete, four with every signal pin, three partial. The CIA and Gary from their own
+**Every chip has a pin table**: seventeen complete and four with every signal pin. The CIA and Gary from their own
 datasheets; Agnus, Denise, Super Denise and Paula from the *Amiga
 Hardware Reference Manual*'s Appendix J, "Custom Chip Pin Allocation
 List"; **Fat Agnus, the ECS Agnus, Ramsey, Amber, the DMAC, Super Buster and
@@ -79,14 +78,30 @@ extraction's own check.
 
 **Buster** (A2000 Rev 6) and **Gayle** (A1200 Rev 2, merged from three
 fragments of its symbol) have every signal pin and not the supply
-positions, which those symbols do not draw. **Budgie** and **Akiko**
-have partial tables — 87 of 128 and 49 of 160 — with the counts stated
-in their wrappers; both found something the cores did not know, which is
-in the gaps column above.
+positions, which those symbols do not draw.
 
-**Bridgette** has a partial table too — 48 of 100, from the **A4000**,
-where U250 is drawn in two halves. It is not on the A3000 Rev 9 at all:
-that schematic has no symbol with the name and its `BRIDGE_DIR` and
+**Budgie** (128 of 128, A1200 sheets 4, 5, 7 and 12), **Akiko** (160 of
+160, CD32 sheets 3, 4, 7 and 11) and **Bridgette** (100 of 100, A4000
+sheets 6 and 13) were partial for a long time for one reason — "the
+rest of the symbol has not been located" — and the thing that was
+missing turned out to be a *search*, not a technique.
+`tools/sym_find.py` asks the document which pages a designator appears
+on and how many pin numbers are around each mention, which tells a
+symbol from an entry in the key-components table; the nine missing
+fragments came out of three commands. All three merges are
+conflict-free and in each the supply pins land exactly in the gaps the
+signal fragments left.
+
+They found more than numbers, and the gaps column above says so:
+**Akiko is most of a CD32** (a 32-bit chip RAM controller, the selects,
+the joystick and keyboard, and the CD interface's eleven pins),
+**Budgie is Fat Gary and Bridgette as well as a decoder** (`XD(0:15)`
+against `D(0:31)`, and the whole clock tree), and **Bridgette has three
+buses and no data strobes** — `PD(0:31)`, `CD(0:31)`, `XD(0:15)`, so
+its 16-bit side is Zorro and not the chipset.
+
+Bridgette is on the **A4000** and not on the A3000 Rev 9 at all: that
+schematic has no symbol with the name and its `BRIDGE_DIR` and
 `_BRIDGE` nets drive discrete buffers, which is why that machine has
 the function and not the chip.
 
@@ -98,10 +113,9 @@ the mask ROM and in the keyboard's own wiring, so the package is known
 and the assignment is not, which is the opposite way round from every
 other chip here.
 
-**So: 14 complete tables, four with every signal pin and not the
-supply positions their symbols omit, and three partial** (Budgie 87 of
-128, Akiko 49 of 160, Bridgette 48 of 100) — each stating its count.
-Every chip in the list has one.
+**So: 17 complete tables and four with every signal pin** and not the
+supply positions their symbols omit. Every chip in the list has one,
+and the pinout deliverable is closed for all 21.
 
 Super Buster's is worth a line of its own: it confirms, independently of
 the Zorro III specification, that **/MTCR is an output and /MTACK an
@@ -113,10 +127,11 @@ Fat Agnus has **both** sources, and they disagree in three places
 recorded in the wrapper rather than resolved, and the schematic repairs
 the appendix's damage at pin 18 and its six missing pins.
 
-`tools/README.md` says what is left and what makes each one harder:
-Budgie's, Akiko's and Bridgette's symbols are spread across sheets and
-only some of the fragments have been located, and the keyboard MCU's
-package is inside the keyboard, which no computer schematic shows.
+`tools/README.md` has the method and the six-and-two pairing rules,
+each of which was added because a table came out wrong without it. The
+only pin information still missing anywhere is which port bits of the
+keyboard MCU carry KCLK and KDAT, which is in the mask ROM and not in
+any package.
 
 **`✓*` means the appendix is incomplete there and the wrapper says
 where.** Three places:
@@ -137,16 +152,28 @@ Zorro **slot** is a different matter and is fully known — see
 [zorro.md](zorro.md) — so a backplane can be built even though Super
 Buster's package cannot be matched.
 
-**That makes 18 chips "done" and 3 "core+pads"** by this file's own
-definition — counting the four marked ✓\*, whose missing pins are the
-supply positions the drawings omit, and not the three marked ◐. The
-README says the same.
+**That makes all 21 chips "done"** by this file's own definition —
+counting the four marked ✓\*, whose missing pins are the supply
+positions the drawings omit. The README says the same.
 
-What would still change things is documents, not RTL: the rest of
-Budgie's, Akiko's and Bridgette's symbols -- which are in schematics
-already on this machine, in fragments not yet located -- and a 6500/1
-datasheet for the keyboard MCU, which is not. Fetching anything needs
-the user's permission, every time.
+"Done" here means the three deliverables, a testbench and a mutation
+suite — not "complete". The **gaps** column is the honest remainder,
+and three entries in it are now large enough to name here, because the
+pin tables are what made them visible:
+
+* **Akiko's memory controller, selects and I/O.** The same job
+  `rtl/budgie/budgie.sv` does, on a package that has the pins for it.
+  Not blocked on anything.
+* **Budgie's 32-to-16 bridge and its clock tree.** The clock tree is
+  the same one `rtl/fatgary/fatgary.sv` already makes. Not blocked.
+* **Bridgette's real part.** The core models the A3000's *function*
+  correctly and is not a model of the A4000's 8242, which the pins say
+  is a three-bus latching switch. Not blocked.
+
+Only one gap in the whole list is blocked on a document that does not
+exist: **Akiko's CD register map**. Its eleven pins are known, so the
+shape of the protocol is known; what software writes to make a command
+happen is not published anywhere citable.
 
 ## OCS — A1000, A500, A2000
 
@@ -160,7 +187,7 @@ the user's permission, every time.
 | **Fat Agnus** | 8370 / 8371 | Agnus plus a DRAM controller and clock generation, 512K chip RAM | ✓ | ✓ | ✓ | — |
 | **Buster** | 5721 (?) | Zorro II arbitration and bus buffers | ✓ | ✓ | ✓* | /SLAVEn and XRDY on an A2000, if they pass through here |
 | **Keyboard MCU** | 6500/1, 6570-036 | the KDAT/KCLK protocol into CIA-A, the handshake and resend, the reset warning | ✓ | ✓ | ✓ | which port bits carry KCLK and KDAT (mask ROM and keyboard wiring) |
-| **Bridgette** | 8242 (?) | A4000 bus buffer: /UDS and /LDS from SIZ and A0, byte lanes | ✓ | ✓ | ◐ | the 8-bit ports' byte lanes |
+| **Bridgette** | 8242 (?) | A4000 bus buffer: /UDS and /LDS from SIZ and A0, byte lanes | ✓ | ✓ | ✓ | the real part is a three-bus latching switch ([why](bridgette.md#what-the-pinout-says-and-what-it-costs-this-core)); the 8-bit ports' byte lanes |
 
 Docs: [cia8520](cia8520.md), [gary5719](gary5719.md),
 [paula8364](paula8364.md), [denise8362](denise8362.md),
@@ -175,7 +202,7 @@ Docs: [cia8520](cia8520.md), [gary5719](gary5719.md),
 | **Fat(ter) Agnus** | 8372A / 8375 | 1 MB or 2 MB chip RAM, the programmable beam, DIWHIGH | ✓ | ✓ | ✓* | BEAMCON0's sync polarities, HCENTER |
 | **Super Denise** | 8373 | border blank, sprites in the border, KILLEHB, super-hires, the genlock bits and /ZD | ✓ | ✓ | ✓ | ZDCTL/ZDBPSEL (a bitplane as the keying source) |
 | **Gayle** | 5721 / 391010 (?) | Gary's job on an A600/A1200, plus IDE, PCMCIA and ROM mapping, /DSACK and /DTACK | ✓ | ✓ | ✓* | the PCMCIA card-status pins, the IDE strobes |
-| **Budgie** | 391425 | A1200 decode, port sizes, holding the CPU off the chip bus, Alice's strobes fanned out, the 32-bit data path | ✓ | ✓ | ◐ | DRA(0) |
+| **Budgie** | 391425 | A1200 decode, port sizes, holding the CPU off the chip bus, Alice's strobes fanned out, the 32-bit data path | ✓ | ✓ | ✓ | the 32-to-16 bridge to XD(0:15) and the clock tree ([why](budgie.md)); DRA(0); CAS_XX_ |
 | **Fat Gary** | 390540 | A3000/A4000 32-bit decode, port sizes, the bus timeout, /RAMSLOT and /FPUCS, the clocks | ✓ | ✓ | ✓ | the four byte strobes, the single data pin |
 | **Ramsey** | 390541 | A3000/A4000 DRAM controller: page mode, refresh, 68030 burst cycles, /STERM and /WAIT, four banks, four byte lanes | ✓ | ✓ | ✓ | the DMA counter /DMAEN turns on |
 | **Super Buster** | 390539 | Zorro III: the multiplexed cycle, multiple transfers, the bus collision, Zorro II timing, registration | ✓ | ✓ | ✓ | quick interrupts, bus locking, /CIIN and /WAIT, the buffer control set |
@@ -194,7 +221,7 @@ expansion bus itself, which Buster and Super Buster share.
 |---|---|---|---|---|---|---|
 | **Alice** | 8374 | the AGA Agnus: eight bitplanes, FMODE's wide fetch, 2 MB chip RAM | ✓ | ✓ | ✓ | the sprite fetch width, BPAGEM |
 | **Lisa** | 391227 (?) | the AGA Denise: eight bitplanes, 64-bit shifters, 256 colours of 24 bits, HAM8, BPLAM, PF2OF, sprite palettes, the 32-bit data bus | ✓ | ✓ | ✓ | /BURST, MDAT, /MLD |
-| **Akiko** | 391563 | CD32 only: chunky-to-planar, the two wires to the NVRAM, the chip identification | ✓ | ✓ | ◐ | the CD interface ([why](akiko.md#what-is-not-implemented)), and the CD32's joystick, keyboard, LED and audio-mute pins |
+| **Akiko** | 391563 | CD32 only: chunky-to-planar, the two wires to the NVRAM, the chip identification | ✓ | ✓ | ✓ | the CD interface's register map ([why](akiko.md#what-is-not-implemented)); the 32-bit memory controller and the selects; the joystick, keyboard, LED and audio-mute pins |
 
 Docs: [agnus_alice](agnus_alice.md), [denise_lisa](denise_lisa.md),
 [akiko](akiko.md).
