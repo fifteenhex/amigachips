@@ -1,9 +1,13 @@
 # 8364 Paula — ports, audio, UART, interrupts
 
-Status: **all five blocks done and wired together as a chip.** Verified
+Status: **core and pads** — all five blocks done and wired
+together as a chip. Verified
 in simulation only. The floppy block's MFM precompensation and
 word-sync-gated DMA are deliberately not implemented and are recorded
 below; everything else, audio modulation included, is here.
+
+Pads: `rtl/paula8364/paula8364_pins.sv` — the electrical layer; the pin
+numbering is absent. See [pads.md](pads.md).
 
 | Block | What it is | Status |
 |---|---|---|
@@ -71,10 +75,13 @@ directly rather than assuming it: it sweeps all 256 RGA addresses and
 requires at most a handful to answer, and it cross-checks that each
 readable register is not polluted by another block's value.
 
-There is still **no pin wrapper.** Paula's real interface is the RGA
-register-address bus from Agnus plus a shared 16-bit data bus and the
-DMA request lines, so the wrapper needs Agnus's side of that settled
-first — it is listed against Agnus in `roadmap.md`, not here.
+The pad layer is `rtl/paula8364/paula8364_pins.sv`. Paula's real
+interface is the RGA register-address bus from Agnus plus a shared
+16-bit data bus and the DMA request lines; the wrapper carries the bus
+driver, the four bidirectional pot pins and the three /IPL lines, and
+leaves the DMA handshake as the core's own pairs — which pins those are
+is in the pinout document. Building it is what gave Paula its
+`dout_oe`: see [pads.md](pads.md).
 
 Paula is unchanged from OCS through AGA, so this one chip covers every
 Amiga ever made.

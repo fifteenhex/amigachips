@@ -132,6 +132,36 @@ int main(int argc, char **argv) {
     ck16("Lisa answers $00F8 at $07C", rd(A_DENISEID), 0x00F8);
     ck("which is not Super Denise's $FFFC", rd(A_DENISEID) != 0xFFFC);
 
+    // ---- and which addresses Lisa drives the bus for -------------------------
+    //
+    // AGA adds 32: the colour registers are READABLE here, which is how
+    // a screen-grabber or a palette-saving tool works at all. That is
+    // the one address range where an AGA part drives the bus and an ECS
+    // part must not, so it is checked in both suites from opposite
+    // sides.
+    static const int readable[] = { 0x00A >> 1, 0x00C >> 1,
+                                    0x00E >> 1, 0x07C >> 1 };
+    int extra = 0, missing = 0;
+    for (int a = 0; a < 256; a++) {
+        bool want = (a >= (0x180 >> 1)) && (a <= (0x1BE >> 1));
+        for (unsigned i = 0; i < sizeof readable / sizeof *readable; i++)
+            if (readable[i] == a) want = true;
+        top->addr = a; top->we = 0; top->eval();
+        bool got = top->dout_oe != 0;
+        if (got && !want) { if (!extra) printf("       first extra: $%03x\n", a << 1); extra++; }
+        if (!got && want) { if (!missing) printf("       first missing: $%03x\n", a << 1); missing++; }
+    }
+    ck("it drives the bus for no address it does not own", extra == 0);
+    ck("and for all 32 colour registers as well as the other four",
+       missing == 0);
+
+    // A write to a colour register must NOT drive the bus -- the CPU is
+    // driving it then. The read-back path is gated on the strobe for
+    // that reason and this is the check that says so.
+    top->addr = 0x180 >> 1; top->we = 1; top->eval();
+    ck("and not while the CPU is writing one", top->dout_oe == 0);
+    top->we = 0; top->eval();
+
     // ---- 24-bit colour, and the compatibility rule ----------------------------
     printf("\n24-bit colour, written in two halves\n");
     reset_chip();
@@ -599,7 +629,7 @@ int main(int argc, char **argv) {
     wr(A_BPLCON3, 1 << 5);               // BRDRBLNK, with ECSENA set
     top->window = 0; top->eval();
     ck("BRDRBLNK still blanks the border", top->blank == 1);
-    top->window = 1; top->eval();
+    top->window = 1; top->ext_blank = 0; top->eval();
     ck("and not inside the window", top->blank == 0);
     wr(A_BPLCON0, 0x1000 | ECSENA | (1 << 6));
     ck("SHRES is still reported", top->shres == 1);

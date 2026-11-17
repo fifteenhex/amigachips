@@ -1,8 +1,10 @@
 # Budgie 390537 — the A1200's bus controller
 
-Status: **core done** — 62 checks, 27 mutations, 84 cells / 0 flops.
-Verified in simulation only. `rtl/budgie/budgie.sv`. **No pin wrapper**:
-the pinout is not on this machine.
+Status: **core and pads** — 53 checks, 27 mutations, 84 cells / 0 flops.
+Verified in simulation only. `rtl/budgie/budgie.sv`.
+
+Pads: `rtl/budgie/budgie_pins.sv` — the electrical layer; the pin numbering
+is absent. See [pads.md](pads.md).
 
 The A1200 has a 32-bit CPU (a 68EC020), a 16-bit chipset, no Zorro bus,
 and [Gayle](../rtl/gayle/gayle.sv) for its IDE and PCMCIA. What is left
@@ -109,4 +111,5 @@ window and nothing more.
 5. **Whether /DBR is the signal's real name on this machine** — it is
    Agnus's name for it — and whether Alice drives it per access or for
    a whole DMA slot.
-6. **The pinout**, hence no pin wrapper.
+6. **The pinout.** The pad layer is there and the pin numbering is
+   not; see [pads.md](pads.md).

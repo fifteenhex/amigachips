@@ -82,4 +82,45 @@ s = s.replace("    wire [3:0] osprm = (AGA != 0) ? bplcon4[3:0] : 4\x27d1;",
               "    wire [3:0] osprm = (AGA != 0) ? bplcon4[3:0] : 4\x27d0;")
 '
 
+# ---- which addresses the chip answers ----------------------------------------
+#
+# Each of these is a chip that fights Agnus or Paula for the data bus,
+# or one that leaves a register of its own floating. Neither is visible
+# in `dout`, which is why the core has a separate enable.
+
+mutate "the chip answers every address" denise8362/denise8362.sv '
+s = s.replace("    assign dout_oe = oe_collision | oe_mouse | oe_id | oe_colour;",
+              "    assign dout_oe = 1\x27b1;")
+'
+
+mutate "the chip never answers at all" denise8362/denise8362.sv '
+s = s.replace("    assign dout_oe = oe_collision | oe_mouse | oe_id | oe_colour;",
+              "    assign dout_oe = 1\x27b0;")
+'
+
+mutate "collision is left out of the answer" denise8362/denise8362.sv '
+s = s.replace("    assign dout_oe = oe_collision | oe_mouse | oe_id | oe_colour;",
+              "    assign dout_oe = oe_mouse | oe_id | oe_colour;")
+'
+
+mutate "the mouse counters are left out of the answer" denise8362/denise8362.sv '
+s = s.replace("    assign dout_oe = oe_collision | oe_mouse | oe_id | oe_colour;",
+              "    assign dout_oe = oe_collision | oe_id | oe_colour;")
+'
+
+mutate "the answer is derived from the value, not the decode" denise8362/denise8362.sv '
+s = s.replace("    assign dout_oe = oe_collision | oe_mouse | oe_id | oe_colour;",
+              "    assign dout_oe = (dout != 16\x27h0000);")
+'
+
+mutate "the mouse answers JOYTEST, which is write-only" denise8362/denise_mouse.sv '
+s = s.replace("    assign dout_oe = sel_joy0 | sel_joy1;",
+              "    assign dout_oe = sel_joy0 | sel_joy1 | (addr == A_JOYTEST[8:1]);")
+'
+
+mutate "an OCS part reads its colour registers back" denise8362/denise_colortable.sv '
+s = s.replace("    assign dout_oe = (AGA != 0) & ~we & sel;",
+              "    assign dout_oe = ~we & sel;")
+'
+
 mut_summary

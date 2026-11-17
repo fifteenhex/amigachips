@@ -54,11 +54,14 @@ s = s.replace("    wire ecsena   = bplcon0_out[0] & (ECS != 0);",
               "    wire ecsena   = bplcon0_out[1] & (ECS != 0);")
 '
 
+# Two edits, because the two declarations are no longer adjacent -- the
+# genlock bits sit between them.
 mutate "BRDRBLNK and BRDSPRT swap" denise8362/denise8362.sv '
-s = s.replace("""    wire brdrblnk = bplcon3[5] & ecsena;   // border black, not colour 0
-    wire brdsprt  = bplcon3[1] & ecsena;   // sprites in the border""",
-"""    wire brdrblnk = bplcon3[1] & ecsena;   // border black, not colour 0
-    wire brdsprt  = bplcon3[5] & ecsena;   // sprites in the border""")
+s = s.replace("    wire brdrblnk = bplcon3[5] & ecsena;",
+              "    wire brdrblnk = bplcon3[1] & ecsena;")
+' denise8362/denise8362.sv '
+s = s.replace("    wire brdsprt  = bplcon3[1] & ecsena;",
+              "    wire brdsprt  = bplcon3[5] & ecsena;")
 '
 
 mutate "BPLCON3 is not writable" denise8362/denise8362.sv '
@@ -74,11 +77,13 @@ s = s.replace("    localparam logic [8:0] A_BPLCON3  = 9\x27h106;",
 # ---- the border itself --------------------------------------------------
 
 mutate "the border is blanked whether or not it is the border" denise8362/denise8362.sv '
-s = s.replace("    assign blank = brdrblnk & ~window;", "    assign blank = brdrblnk;")
+s = s.replace("    assign blank = (brdrblnk & ~window) | ext_blanked;",
+              "    assign blank = brdrblnk | ext_blanked;")
 '
 
 mutate "the blank is inverted" denise8362/denise8362.sv '
-s = s.replace("    assign blank = brdrblnk & ~window;", "    assign blank = brdrblnk & window;")
+s = s.replace("    assign blank = (brdrblnk & ~window) | ext_blanked;",
+              "    assign blank = (brdrblnk & window) | ext_blanked;")
 '
 
 mutate "the playfield is visible in the border" denise8362/denise_priority.sv '
@@ -129,6 +134,69 @@ s = s.replace("    assign shres = bplcon0_out[6] & (ECS != 0);",
 mutate "SHRES is gated by ECSENA" denise8362/denise8362.sv '
 s = s.replace("    assign shres = bplcon0_out[6] & (ECS != 0);",
               "    assign shres = bplcon0_out[6] & ecsena;")
+'
+
+# ---- /ZD and the genlock bits --------------------------------------------
+
+mutate "/ZD is inverted" denise8362/denise8362.sv '
+s = s.replace("    wire zd_zero = window ? background : ~brdntran;",
+              "    wire zd_zero = window ? ~background : ~brdntran;")
+'
+
+mutate "the border is never background" denise8362/denise8362.sv '
+s = s.replace("    wire zd_zero = window ? background : ~brdntran;",
+              "    wire zd_zero = window ? background : 1\x27b0;")
+'
+
+mutate "BRDNTRAN does nothing" denise8362/denise8362.sv '
+s = s.replace("    wire zd_zero = window ? background : ~brdntran;",
+              "    wire zd_zero = window ? background : 1\x27b1;")
+'
+
+mutate "ZDCLKEN and EXTBLKEN swap" denise8362/denise8362.sv '
+s = s.replace("""              : zdclken    ? pix_en        // a clock for the genlock
+              : extblken   ? blank         // the blanking, programmable""",
+"""              : zdclken    ? blank
+              : extblken   ? pix_en""")
+'
+
+mutate "/ZD carries nothing but zero detect" denise8362/denise8362.sv '
+s = s.replace("""              : zdclken    ? pix_en        // a clock for the genlock
+              : extblken   ? blank         // the blanking, programmable""",
+"""              : 1\x27b0        ? pix_en
+              : 1\x27b0        ? blank""")
+'
+
+mutate "an external source can blank without EXTBLKEN" denise8362/denise8362.sv '
+s = s.replace("    wire ext_blanked = extblken & ext_blank;",
+              "    wire ext_blanked = ext_blank;")
+'
+
+mutate "an external source cannot blank at all" denise8362/denise8362.sv '
+s = s.replace("    wire ext_blanked = extblken & ext_blank;",
+              "    wire ext_blanked = 1\x27b0;")
+'
+
+mutate "the genlock bits need no ECSENA" denise8362/denise8362.sv '
+s = s.replace("    wire zdclken  = bplcon3[2] & ecsena;   // /ZD carries a clock",
+              "    wire zdclken  = bplcon3[2];            // /ZD carries a clock")
+'
+
+mutate "BRDNTRAN is the wrong bit" denise8362/denise8362.sv '
+s = s.replace("    wire brdntran = bplcon3[4] & ecsena;   // the border is NOT background",
+              "    wire brdntran = bplcon3[3] & ecsena;   // the border is NOT background")
+'
+
+# ---- the identification drives the bus ---------------------------------------
+
+mutate "the identification answers without driving the bus" denise8362/denise8362.sv '
+s = s.replace("    wire oe_id = (ECS != 0 || AGA != 0) && (addr == A_DENISEID[8:1]);",
+              "    wire oe_id = 1\x27b0;")
+'
+
+mutate "the identification drives the bus at every address" denise8362/denise8362.sv '
+s = s.replace("    wire oe_id = (ECS != 0 || AGA != 0) && (addr == A_DENISEID[8:1]);",
+              "    wire oe_id = (ECS != 0 || AGA != 0);")
 '
 
 mut_summary

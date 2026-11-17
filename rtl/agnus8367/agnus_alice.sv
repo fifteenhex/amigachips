@@ -62,6 +62,7 @@ module agnus_alice #(
     input  var logic [8:1]   cpu_addr,
     input  var logic [15:0]  cpu_din,
     output var logic [15:0]  dout,
+    output var logic         dout_oe,    // this chip is answering
 
     // ---- what Agnus writes to the rest of the chipset ----
     output var logic         rga_we,
@@ -132,6 +133,7 @@ module agnus_alice #(
     // from Agnus. The mux is here rather than inside because FMODE is
     // Alice's register and not Agnus's.
     logic [15:0] agnus_dout;
+    logic        agnus_oe;
 
     always_comb begin
         if (~cpu_we && cpu_addr == A_FMODE[8:1])
@@ -139,6 +141,10 @@ module agnus_alice #(
         else
             dout = agnus_dout;
     end
+
+    // FMODE is one more address this part answers at, and it is Alice's
+    // own: a Fat Agnus leaves it alone.
+    assign dout_oe = agnus_oe | (~cpu_we & (cpu_addr == A_FMODE[8:1]));
 
     agnus_fat #(
         .CHIP_RAM_512K(CHIP_RAM_512K),
@@ -155,6 +161,7 @@ module agnus_alice #(
         .cpu_addr(cpu_addr),
         .cpu_din(cpu_din),
         .dout(agnus_dout),
+        .dout_oe(agnus_oe),
         .rga_we(rga_we),
         .rga_addr(rga_addr),
         .rga_data(rga_data),

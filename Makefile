@@ -129,6 +129,49 @@ SRC_paula8364   := rtl/paula8364/paula8364.sv \
                    rtl/paula8364/paula_uart.sv \
                    rtl/paula8364/paula_pots.sv
 
+# ---- the pad layers ----------------------------------------------------
+#
+# One per chip, each `$(SRC_<chip>)` plus its wrapper. The CIA's and
+# Gary's carry a real pin table; the rest carry the electrical layer
+# only, the numbering being absent. See doc/pads.md.
+PINS := cia8520_pins gary5719_pins ramsey_pins fatgary_pins \
+        buster_pins gayle_pins kbd6570_pins akiko_pins \
+        dmac_pins superbuster_pins bridgette_pins budgie_pins \
+        amber_pins paula8364_pins denise8362_pins \
+        denise_super_pins denise_lisa_pins agnus8367_pins \
+        agnus_fat_pins agnus_ecs_pins agnus_alice_pins
+
+SRC_cia8520_pins  := $(SRC_cia8520_bus) rtl/cia8520/cia8520_pins.sv
+SRC_gary5719_pins := $(SRC_gary5719) rtl/gary5719/gary5719_pins.sv
+SRC_ramsey_pins   := $(SRC_ramsey) rtl/ramsey/ramsey_pins.sv
+SRC_fatgary_pins  := $(SRC_fatgary) rtl/fatgary/fatgary_pins.sv
+SRC_buster_pins   := $(SRC_buster) rtl/buster/buster_pins.sv
+SRC_gayle_pins    := $(SRC_gayle) rtl/gayle/gayle_pins.sv
+SRC_kbd6570_pins  := $(SRC_kbd6570) rtl/kbd6570/kbd6570_pins.sv
+SRC_akiko_pins    := $(SRC_akiko) rtl/akiko/akiko_pins.sv
+SRC_dmac_pins     := $(SRC_dmac) rtl/dmac/dmac_pins.sv
+SRC_bridgette_pins := $(SRC_bridgette) rtl/bridgette/bridgette_pins.sv
+SRC_budgie_pins   := $(SRC_budgie) rtl/budgie/budgie_pins.sv
+SRC_amber_pins    := $(SRC_amber) rtl/amber/amber_pins.sv
+SRC_paula8364_pins := $(SRC_paula8364) rtl/paula8364/paula8364_pins.sv
+SRC_denise8362_pins := $(SRC_denise8362) \
+                       rtl/denise8362/denise8362_pins.sv
+SRC_denise_super_pins := $(SRC_denise_super) \
+                         rtl/denise8362/denise_super_pins.sv
+SRC_denise_lisa_pins := $(SRC_denise_lisa) \
+                        rtl/denise8362/denise_lisa_pins.sv
+SRC_agnus8367_pins := $(SRC_agnus8367) rtl/agnus8367/agnus8367_pins.sv
+SRC_agnus_fat_pins := $(SRC_agnus_fat) rtl/agnus8367/agnus_fat_pins.sv
+SRC_agnus_ecs_pins := $(SRC_agnus_ecs) rtl/agnus8367/agnus_ecs_pins.sv
+SRC_agnus_alice_pins := $(SRC_agnus_alice) \
+                        rtl/agnus8367/agnus_alice_pins.sv
+SRC_superbuster_pins := $(SRC_superbuster) \
+                        rtl/superbuster/superbuster_pins.sv
+
+# BEFORE LINT_TOPS, and := is why: a reference to a variable defined
+# later expands to nothing, which is how a previous version of this
+# file linted no wrappers at all while printing "lint: clean".
+
 # Tops that are linted. Every pin wrapper is here: the wrapper is the
 # only place some signals are used, so an unused-signal warning there is
 # a real disconnection rather than noise.
@@ -136,10 +179,7 @@ SRC_paula8364   := rtl/paula8364/paula8364.sv \
 # own: a tristate is the one thing Verilator cannot model honestly, so
 # lint is all the cover they get -- and an unused-signal warning in a
 # wrapper is a real disconnection rather than noise.
-LINT_TOPS := $(BLOCKS) cia8520_pins gary5719_pins
-
-SRC_cia8520_pins  := $(SRC_cia8520_bus) rtl/cia8520/cia8520_pins.sv
-SRC_gary5719_pins := $(SRC_gary5719) rtl/gary5719/gary5719_pins.sv
+LINT_TOPS := $(BLOCKS) $(PINS)
 
 TOP_cia8520_bus := cia8520_bus
 

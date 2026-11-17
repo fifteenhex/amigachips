@@ -131,6 +131,53 @@ int main(int argc, char **argv) {
     printf("       %d of 256 addresses answer non-zero\n", answered);
     ck("only a handful of addresses answer at all", answered > 0 && answered < 12);
 
+    // ---- which addresses this chip drives the bus for ------------------------
+    //
+    // `dout_oe` is what the pad layer turns into a bus driver, so the
+    // set of addresses it is true for IS the set of registers this chip
+    // owns a readable copy of. Sweeping all 256 and comparing against
+    // the list from the Hardware Reference Manual is stronger than the
+    // zero-sweep above in both directions: an address that answers and
+    // should not is a collision with Agnus or Denise on a real chip
+    // bus, and an address that does not answer and should is a register
+    // software reads as a floating bus.
+    printf("\nwhich addresses Paula answers\n");
+    reset_chip();
+    static const int readable[] = {
+        0x008 >> 1,   // DSKDATR, the early read
+        0x010 >> 1,   // ADKCONR
+        0x012 >> 1,   // POT0DAT
+        0x014 >> 1,   // POT1DAT
+        0x016 >> 1,   // POTGOR
+        0x018 >> 1,   // SERDATR
+        0x01A >> 1,   // DSKBYTR
+        0x01C >> 1,   // INTENAR
+        0x01E >> 1,   // INTREQR
+    };
+    int wrong_oe = 0, missing_oe = 0;
+    for (int a = 0; a < 256; a++) {
+        bool want = false;
+        for (unsigned i = 0; i < sizeof readable / sizeof *readable; i++)
+            if (readable[i] == a) want = true;
+        top->addr = a; top->we = 0; top->eval();
+        bool got = top->dout_oe != 0;
+        if (got && !want) { if (!wrong_oe) printf("       first extra: $%03x\n", a << 1); wrong_oe++; }
+        if (!got && want) { if (!missing_oe) printf("       first missing: $%03x\n", a << 1); missing_oe++; }
+    }
+    ck("it drives the bus for no address it does not own", wrong_oe == 0);
+    ck("and for every readable register it does", missing_oe == 0);
+
+    // A write cycle is not a read cycle, and the one address whose
+    // read differs from its write is the pair ADKCON/ADKCONR -- so a
+    // pad layer that ignored the direction would drive the bus while
+    // the CPU was driving it. The core has no direction input for
+    // reads, by design: `we` qualifies writes and the pad layer
+    // qualifies drives. This check says so, so that a later change
+    // that makes `dout_oe` depend on `we` is caught.
+    top->addr = 0x01C >> 1; top->we = 1; top->eval();
+    ck("the answer does not depend on the write strobe", top->dout_oe != 0);
+    top->we = 0; top->eval();
+
     // ---- every block's interrupt reaches the CPU at the right level -------
     printf("\nevery block's interrupt reaches the CPU\n");
 

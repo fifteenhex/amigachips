@@ -279,4 +279,16 @@ s = s.replace("""    wire evenmatch    = bm8[1] & bm8[3] & bm8[5] & bm8[7];
     wire oddmatch_raw = bm8[0] & bm8[2] & bm8[4] & bm8[7];""")
 '
 
+# ---- the colour read-back is AGA's alone -------------------------------------
+
+mutate "Lisa does not drive the bus for a colour read" denise8362/denise_colortable.sv '
+s = s.replace("    assign dout_oe = (AGA != 0) & ~we & sel;",
+              "    assign dout_oe = 1\x27b0;")
+'
+
+mutate "a colour write drives the bus too" denise8362/denise_colortable.sv '
+s = s.replace("    assign dout_oe = (AGA != 0) & ~we & sel;",
+              "    assign dout_oe = (AGA != 0) & sel;")
+'
+
 mut_summary

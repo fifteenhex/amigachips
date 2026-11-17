@@ -1,10 +1,14 @@
 # 8373 Super Denise — the ECS display chip
 
-Status: **done** — 31 checks, 21 mutations, 3914 cells / 1159 flops (an
-8362 is 3866 / 1156, so ECS costs 48 cells and 3 flops). Verified in
+Status: **core and pads** — 45 checks, 32 mutations, 4090 cells / 1177 flops (an
+8362 is 3866 / 1156, so ECS costs 224 cells and 21 flops). Verified in
 simulation only. `rtl/denise8362/denise_super.sv` is the tie-off; the
 behaviour lives in `denise8362.sv` and `denise_priority.sv` behind an
 `ECS` parameter, and the rest is [Denise](denise8362.md).
+
+Pads: `rtl/denise8362/denise_super_pins.sv` — the electrical layer; the pin
+numbering is absent (pin-compatible with an 8362, whose numbering is also
+absent). See [pads.md](pads.md).
 
 **Pin-compatible with an 8362** in both its packages, which is why it is
 a drop-in upgrade on an A500 — and why everything it adds had to fit
@@ -18,6 +22,9 @@ into registers that already existed and bits that were spare.
 | **BRDSPRT** | BPLCON3 bit 1 — sprites visible in the border |
 | **KILLEHB** | BPLCON2 bit 9 — the off switch EHB never had |
 | **SHRES** | BPLCON0 bit 6 — super-hires, 35 ns pixels |
+| **BRDNTRAN** | BPLCON3 bit 4 — the border is not "background" to /ZD |
+| **ZDCLKEN** | BPLCON3 bit 2 — /ZD carries a pixel clock |
+| **EXTBLKEN** | BPLCON3 bit 0 — /ZD carries the blanking, and an external source may blank |
 
 ## The border, which OCS Denise has too
 
@@ -36,8 +43,8 @@ border while the playfield stays out.
 **BRDRBLNK** blanks the border instead: black, not COLOR00, which is
 what a Workbench screen on an A600 looks like and what genlock needs.
 The colour table still produces colour 0 underneath; the blank is a
-separate output, because on the real chip it is the `/ZD` pin's business
-and not a colour. Turning it into black is the pad layer's job.
+separate output, because on the real chip it is a signal rather than a
+colour. Turning it into black is the pad layer's job.
 
 **BRDSPRT** is what lets a mouse pointer leave the screen. Note that it
 enables the sprites *only* — a core that let the playfield into the
@@ -93,6 +100,72 @@ work.
 The matching Agnus side — the bandwidth to feed it — is the ECS Agnus's
 programmable beam, see [agnus_ecs.md](agnus_ecs.md).
 
+## /ZD, and the three genlock bits
+
+`/ZD` is the **zero detect** pin: Super Denise asserts it on a pixel
+whose colour index is **zero**, which is what a genlock needs in order
+to key an external picture through the Amiga's background. That is the
+pin's default job, and the one an 8373 does with every genlock bit
+clear.
+
+The three BPLCON3 bits change what it carries:
+
+| | /ZD carries |
+|---|---|
+| nothing set | zero detect: asserted where the index is 0 |
+| **ZDCLKEN** | a **pixel clock** — the pin becomes a clock output |
+| **EXTBLKEN** | the **blanking**, which the registers program |
+
+ZDCLKEN wins over EXTBLKEN here, which is a guess and labelled as one
+below. All three are gated by ECSENA like the rest of BPLCON3, so an
+8373 in an OCS machine running OCS software holds the pin at its zero
+detect behaviour.
+
+**BRDNTRAN** is the odd one, and the name is the clue: *border not
+transparent*. The border is colour 0, so a naive zero detect asserts
+`/ZD` across the whole border and the external picture appears
+everywhere outside the display window. With BRDNTRAN set the border
+stops counting as background and the keying is confined to the window —
+which is what you want when the Amiga's border is meant to be part of
+the Amiga's picture rather than a hole in it.
+
+So the pin is:
+
+```
+    zd_zero = inside the window ? (index == 0) : ~brdntran
+```
+
+and the testbench checks all four combinations of window and BRDNTRAN,
+because a core that got the border's sense backwards would still pass
+every check taken inside the display window.
+
+**EXTBLKEN also works the other way.** It is the bit that lets an
+external source blank the display, which is the other half of genlock:
+the Amiga has to be able to get out of the way of the picture it is
+keying. So there is an `ext_blank` input, and it only reaches the blank
+output with EXTBLKEN set — a core that honoured it unconditionally
+would have a genlock card blank an ordinary display.
+
+### What is a guess here
+
+The semantics above are **inferred**, and this is the one place in the
+Denise chain where that is true of a whole feature rather than a detail.
+minimig declares all three bits and acts on none of them, with a comment
+that reads `zd pin ??`; the Hardware Reference Manual's ECS appendix
+names the bits and says what they are for without saying what the pin
+then does. What is implemented is the reading that makes the names and
+the purpose consistent:
+
+* a zero-detect pin is for keying, so BRDNTRAN must affect the keying;
+* a clock on the same pin cannot coexist with a level on it, so ZDCLKEN
+  has to replace rather than modify;
+* EXTBLKEN names an *enable* for something external, so it gates an
+  input as well as selecting an output.
+
+A board with a real 8373 and a genlock card would settle it in an
+afternoon. Until then the mutations pin the implementation to itself
+and the doc says which parts are load-bearing.
+
 ## The identification
 
 `$07C` reads `$FFFC` on Super Denise and `$00F8` on Lisa. There is **no
@@ -108,12 +181,6 @@ same lie on every machine.
 Recorded here rather than left to be discovered. Named lint waivers in
 `rtl/amigachips.vlt` cover them.
 
-**BRDNTRAN** (BPLCON3 bit 4), **ZDCLKEN** (bit 2) and **EXTBLKEN**
-(bit 0) are the genlock controls: they decide what the `/ZD` pin does
-and when an external source may blank the display. The register stores
-them and reads them back and nothing acts on them, because what they
-control is a pin rather than a pixel.
-
 **The ECS scan modes themselves.** Productivity (640×480 non-interlaced)
 and super-hires are a bandwidth and pixel-clock arrangement between
 Agnus, Denise and the monitor; Denise's contribution is SHRES and the
@@ -121,7 +188,10 @@ shifter rate, which are here. Nothing in this core sets a pixel clock,
 by design — see the two deliverables in [the roadmap](roadmap.md).
 
 **ZDCTL/ZDBPSEL** (BPLCON2 bits 8..7), the same genlock story one
-register along.
+register along: they select a *bitplane* as the keying source instead of
+the colour index, which needs the plane bits at the pin and not the
+index — a different path through the priority resolver, not a different
+decision at the end of it.
 
 ## Open questions
 
@@ -132,7 +202,11 @@ register along.
 2. **What a read of `$07C` really returns on an 8362.** `$FFFF` is the
    usual answer and is a floating bus rather than a register, so it
    depends on the machine and on what was last on the bus.
-3. **SHRES's interaction with BPLCON1's scroll.** A 35 ns pixel needs
+3. **Which genlock bit wins** when ZDCLKEN and EXTBLKEN are both set.
+   ZDCLKEN does here; nothing found says so.
+4. **Whether `/ZD` is open-drain**, which matters to the pad layer and
+   not to the core. A keying pin shared with a genlock card usually is.
+5. **SHRES's interaction with BPLCON1's scroll.** A 35 ns pixel needs
    a finer scroll than BPLCON1's four bits per playfield can express;
    AGA solved it with more bits, and what ECS does is not recorded
    anywhere found so far.

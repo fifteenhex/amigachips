@@ -1,9 +1,12 @@
 # Lisa 391227 — the AGA display chip
 
-Status: **done** — 40 checks, 30 mutations. Verified in simulation only.
+Status: **core and pads** — 60 checks, 43 mutations. Verified in simulation only.
 `rtl/denise8362/denise_lisa.sv` is the tie-off; the behaviour is in the
 Denise chain behind its `AGA` parameter, and the rest of the chip is
 [Super Denise](denise_super.md) — every ECS feature is still here.
+
+Pads: `rtl/denise8362/denise_lisa_pins.sv` — the electrical layer; the pin
+numbering is absent. See [pads.md](pads.md).
 
 Denise again, with eight bitplanes, 256 colours out of a 24-bit palette,
 and HAM8. In the A1200, the A4000 and the CD32; the half of AGA that

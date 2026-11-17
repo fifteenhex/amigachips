@@ -188,4 +188,12 @@ s = s.replace("    wire [10:0] diw_vstart = {vstrt_hi, diwstrt[15:8]};",
               "    wire [10:0] diw_vstart = {3\x27b000, diwstrt[15:8]};")
 '
 
+# ---- the answer reaches the pins ---------------------------------------------
+
+mutate "the read enable is not connected through" agnus8367/agnus_ecs.sv '
+s = s.replace("        .dout_oe(dout_oe),", "        .dout_oe(),")
+s = s.replace("    output var logic         dout_oe,    // this chip is answering",
+              "    output var logic         dout_oe = 1\x27b0,  // this chip is answering")
+'
+
 mut_summary

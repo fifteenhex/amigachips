@@ -55,6 +55,7 @@ module paula_pots (
     input  var logic [8:1]  addr,
     input  var logic [15:0] din,
     output var logic [15:0] dout,
+    output var logic        dout_oe,     // this block is answering
 
     input  var logic        hsync_tick,  // one pulse per scanline
 
@@ -142,6 +143,8 @@ module paula_pots (
         else
             dout = 16'h0000;
     end
+
+    assign dout_oe = sel_pot0 | sel_pot1 | sel_gor;
 
 endmodule
 

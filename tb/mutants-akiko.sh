@@ -93,4 +93,43 @@ mutate "everything is acknowledged, Akiko or not" akiko/akiko.sv '
 s = s.replace("    assign dtack_pull = acc & in_akiko;", "    assign dtack_pull = acc;")
 '
 
+# ---- the NVRAM's two wires -----------------------------------------------
+
+mutate "the I2C lines are driven high as well as low" akiko/akiko.sv '
+s = s.replace("""    assign sda_pull = ~sda_drv;
+    assign scl_pull = ~scl_drv;""",
+"""    assign sda_pull = sda_drv;
+    assign scl_pull = scl_drv;""")
+'
+
+mutate "a read gives the register back instead of the pins" akiko/akiko.sv '
+s = s.replace("""        i2c_word[I2C_SDA_BIT] = sda_in;
+        i2c_word[I2C_SCL_BIT] = scl_in;""",
+"""        i2c_word[I2C_SDA_BIT] = sda_drv;
+        i2c_word[I2C_SCL_BIT] = scl_drv;""")
+'
+
+mutate "the two wires swap" akiko/akiko.sv '
+s = s.replace("""            sda_drv <= din[I2C_SDA_BIT];
+            scl_drv <= din[I2C_SCL_BIT];""",
+"""            sda_drv <= din[I2C_SCL_BIT];
+            scl_drv <= din[I2C_SDA_BIT];""")
+'
+
+mutate "the lines come up driven low" akiko/akiko.sv '
+s = s.replace("""            sda_drv <= 1\x27b1;
+            scl_drv <= 1\x27b1;""",
+"""            sda_drv <= 1\x27b0;
+            scl_drv <= 1\x27b0;""")
+'
+
+mutate "the I2C register is not writable" akiko/akiko.sv '
+s = s.replace("        end else if (acc && !rw && sel_i2c) begin", "        end else if (1\x27b0) begin")
+'
+
+mutate "the I2C register answers the chip identification\x27s address" akiko/akiko.sv '
+s = s.replace("    wire sel_i2c = in_akiko & (addr[15:2] == 14\x27(I2C_OFFSET >> 2));",
+              "    wire sel_i2c = in_akiko & (addr[15:2] == 14\x27d0);")
+'
+
 mut_summary

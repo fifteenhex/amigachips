@@ -182,6 +182,31 @@ int main(int argc, char **argv) {
     ck("and the AGA bit, which is how AGA is detected",
        ((rd(A_VPOSR) >> 8) & 0x02) != 0);
 
+    // ---- which addresses Alice drives the bus for ----------------------------
+    //
+    // A Fat Agnus's three, plus FMODE -- Alice's own register, which no
+    // earlier part decodes. `dout_oe` is what the pad layer turns into
+    // a bus driver, so an address driven that should not be is a
+    // collision with Lisa or Paula on a real chip bus.
+    static const int readable[] = {
+        0x002 >> 1,   // DMACONR
+        0x004 >> 1,   // VPOSR
+        0x006 >> 1,   // VHPOSR
+        0x1FC >> 1,   // FMODE, Alice's own
+    };
+    int extra = 0, missing = 0;
+    for (int a = 0; a < 256; a++) {
+        bool want = false;
+        for (unsigned i = 0; i < sizeof readable / sizeof *readable; i++)
+            if (readable[i] == a) want = true;
+        top->cpu_addr = a; top->cpu_we = 0; top->eval();
+        bool got = top->dout_oe != 0;
+        if (got && !want) { if (!extra) printf("       first extra: $%03x\n", a << 1); extra++; }
+        if (!got && want) { if (!missing) printf("       first missing: $%03x\n", a << 1); missing++; }
+    }
+    ck("it drives the bus for no address it does not own", extra == 0);
+    ck("and for FMODE as well as Agnus's three", missing == 0);
+
     // ---- eight bitplanes -----------------------------------------------------
     //
     // The fourth BPU bit is BPLCON0 bit 4. With six planes, six

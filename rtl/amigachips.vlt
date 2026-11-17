@@ -127,13 +127,10 @@ lint_off -rule UNUSEDSIGNAL -file "*/agnus_beam.sv" -match "*'beamcon0'*"
 // counter does not generate. Stored and read back; a recorded gap.
 lint_off -rule UNUSEDSIGNAL -file "*/agnus_beam.sv" -match "*'hcenter'*"
 
-// BPLCON3's remaining bits. Bits 15..10 (BANK, PF2OF), 9 (LOCT) and
-// 7..6 (SPRES) are AGA and belong to Lisa. Bit 4 BRDNTRAN, bit 2
-// ZDCLKEN and bit 0 EXTBLKEN are ECS genlock controls: they decide what
-// the /ZD pin does and when an external source may blank the display,
-// which is the pad layer's business and not the pixel pipeline's. The
-// register stores all of them and reads them back; RECORDED GAPS, see
-// "what is not implemented" in doc/denise_super.md.
+// BPLCON3's bits 15..13 (BANK), 12..10 (PF2OF), 9 (LOCT) and 7..6
+// (SPRES) are AGA's and belong to Lisa, which reads them through its
+// own parameter -- so on a six-plane build they have no reader. Bits 5,
+// 4, 2, 1 and 0 are all acted on.
 lint_off -rule UNUSEDSIGNAL -file "*/denise8362.sv" -match "*'bplcon3'*"
 
 // DAWR sets the width of the DMAC's /DACK pulse, in some unit of the
@@ -203,3 +200,24 @@ lint_off -rule UNUSEDSIGNAL -file "*/agnus_sprdma.sv" -match "*'din'[7:3,0]*"
 // value is not synthesisable there, and this one flop would need a real
 // power-on-reset cell.
 lint_off -rule PROCASSINIT -file "*/cia8520_bus.sv" -match "*res_stable*"
+
+// Two transparent paths through the DMAC's pads, which Verilator sees
+// as one combinational loop: the SCSI chip's bus reaches the host bus
+// on a read (`dout = scsi_din`) and the host bus reaches the SCSI chip's
+// on a write (`scsi_dout = din`). Both are deliberate -- the register
+// window onto the WD33C93 is a window, not a register file -- and the
+// loop cannot close, because the two drivers are gated by R/W and its
+// complement: `scsi_we = sel & we` drives `sd`, and `sd` only reaches
+// `d` while `cs & ~we`. A real chip with both enabled at once would
+// oscillate too; this one cannot have both enabled.
+lint_off -rule UNOPTFLAT -file "*/dmac_pins.sv"
+
+// The same thing in Bridgette, and here the exclusion is a single bit:
+// the chip is a transparent buffer between a 32-bit bus and a 16-bit
+// one, so a read is a path from `chipd` to `cpud` and a write is a path
+// back. The two pad drivers are `buf_en & buf_dir` and
+// `buf_en & ~buf_dir` -- one signal and its complement, which cannot
+// both be true -- so the loop Verilator traces has no live path through
+// it. A buffer that could drive both ways at once would be a short
+// circuit, which is why the core emits a direction and not two enables.
+lint_off -rule UNOPTFLAT -file "*/bridgette_pins.sv"

@@ -1,10 +1,13 @@
 # 8372A / 8375 Fat(ter) Agnus — the ECS Agnus
 
-Status: **done** — 44 checks, 28 mutations, 8237 cells / 1303 flops
+Status: **core and pads** — 34 checks, 29 mutations, 8237 cells / 1303 flops
 (an 8370 is 7368 / 1158, so ECS costs 869 cells and 145 flops). Verified in simulation only.
 `rtl/agnus8367/agnus_ecs.sv`, which is the tie-off; the behaviour lives
 in `agnus_beam.sv` and `agnus_bpldma.sv` behind an `ECS` parameter, and
 the rest of the chip is [Fat Agnus](agnus8367.md#fat-agnus--8370--8371).
+
+Pads: `rtl/agnus8367/agnus_ecs_pins.sv` — the electrical layer; the pin
+numbering is absent. See [pads.md](pads.md).
 
 The same die, as far as this recreation is concerned, in two packages:
 the **8372A** is the DIP-84 an A500 or A2000 can take, and the **8375**

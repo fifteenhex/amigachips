@@ -87,7 +87,7 @@ static void reset_chip() {
     top->rst = 1; top->we = 0; top->addr = 0; top->din = 0;
     top->pix_en = 0; top->hpos = 0x1FF; top->line_start = 0;
     top->quad_a = 0; top->quad_b = 0;
-    top->window = 1;
+    top->window = 1; top->ext_blank = 0;
     clk1(); clk1();
     top->rst = 0; clk1();
 }
@@ -117,6 +117,41 @@ int main(int argc, char **argv) {
     ck16("a read of a write-only register is still zero",
          rd(A_BPLCON0), 0x0000);
 
+    // THE BUS IS DRIVEN THERE, which is the part an 8362 does not do:
+    // the OCS part leaves $07C alone and software reads a floating bus,
+    // and that difference is the detection. An ECS core that answered
+    // with the right value but did not drive the pins would be detected
+    // as ECS in simulation and as OCS in the machine.
+    top->addr = A_DENISEID; top->we = 0; top->eval();
+    ck("and drives the bus for it", top->dout_oe != 0);
+    top->addr = A_BPLCON0; top->eval();
+    ck("but not for a write-only register", top->dout_oe == 0);
+
+    // The four addresses this part answers, and no others: OCS's three
+    // plus the identification.
+    static const int readable[] = { 0x00A >> 1, 0x00C >> 1,
+                                    0x00E >> 1, 0x07C >> 1 };
+    int extra = 0, missing = 0;
+    for (int a = 0; a < 256; a++) {
+        bool want = false;
+        for (unsigned i = 0; i < sizeof readable / sizeof *readable; i++)
+            if (readable[i] == a) want = true;
+        top->addr = a; top->we = 0; top->eval();
+        bool got = top->dout_oe != 0;
+        if (got && !want) { if (!extra) printf("       first extra: $%03x\n", a << 1); extra++; }
+        if (!got && want) { if (!missing) printf("       first missing: $%03x\n", a << 1); missing++; }
+    }
+    ck("ECS answers four addresses: OCS's three and the identification",
+       extra == 0 && missing == 0);
+    // Still no colour read-back: that is AGA's, not ECS's.
+    int colour_driven = 0;
+    for (int n = 0; n < 32; n++) {
+        top->addr = (0x180 + 2 * n) >> 1; top->we = 0; top->eval();
+        if (top->dout_oe) colour_driven++;
+    }
+    ck("and not the colour registers, which only Lisa reads back",
+       colour_driven == 0);
+
     // ---- BRDRBLNK -------------------------------------------------------------
     printf("\nBRDRBLNK: the border is blanked, not filled\n");
     reset_chip();
@@ -134,7 +169,7 @@ int main(int argc, char **argv) {
     // the /ZD pin's business, and the pad layer turns it into black.
     ck16("the colour index is still colour 0 underneath", pixel(), 0x123);
 
-    top->window = 1; top->eval();
+    top->window = 1; top->ext_blank = 0; top->eval();
     ck("and inside the window nothing is blanked", top->blank == 0);
     ck16("where the playfield still shows", pixel(), 0x456);
 
@@ -247,6 +282,68 @@ int main(int argc, char **argv) {
     ck("HIRES is still bit 15", top->hires == 1);
     ck("and asking for hires does not ask for super-hires",
        top->shres == 0);
+
+    // ---- /ZD and the genlock bits --------------------------------------------
+    //
+    // /ZD is Super Denise's one extra pin and the whole point of
+    // genlock: it says where the Amiga is showing BACKGROUND, so
+    // another picture can be keyed through there. BPLCON3's three
+    // remaining bits say what it carries -- and what each selects is
+    // INFERRED from the names, not documented; see denise_super.md.
+    printf("\n/ZD, and what the genlock bits make it carry\n");
+    reset_chip();
+    simple_screen();
+    wr(A_BPLCON0, 0x1000 | ECSENA);
+    wr(A_BPLCON3, 0x0000);
+
+    // Zero detect: asserted where the picture is colour 0 and not where
+    // it is anything else.
+    wr_plane(0, 0x0000);                 // every pixel background
+    (void)pixel();
+    ck("/ZD is asserted on a background pixel", top->zd == 1);
+    wr_plane(0, 0xFFFF);                 // every pixel colour 1
+    (void)pixel();
+    ck("and released on a pixel that is not", top->zd == 0);
+
+    // The BORDER counts as background, which is what lets an external
+    // source fill it -- unless BRDNTRAN says it does not.
+    top->window = 0; top->eval();
+    ck("the border counts as background", top->zd == 1);
+    wr(A_BPLCON3, 1 << 4);               // BRDNTRAN
+    ck("BRDNTRAN makes the border opaque instead", top->zd == 0);
+    wr(A_BPLCON3, 0x0000);
+    ck("and clearing it gives the border back", top->zd == 1);
+    top->window = 1; top->eval();
+
+    // ZDCLKEN: the pin carries a clock instead.
+    wr(A_BPLCON3, 1 << 2);
+    top->pix_en = 1; top->eval();
+    ck("with ZDCLKEN the pin follows the pixel clock", top->zd == 1);
+    top->pix_en = 0; top->eval();
+    ck("...both ways", top->zd == 0);
+
+    // EXTBLKEN: the pin carries the blanking, and an external source
+    // can blank the display -- the other half of keying two pictures
+    // together.
+    wr(A_BPLCON3, (1 << 0) | (1 << 5));  // EXTBLKEN | BRDRBLNK
+    top->window = 0; top->eval();
+    ck("with EXTBLKEN the pin carries the blanking", top->zd == 1);
+    top->window = 1; top->eval();
+    ck("which is clear inside the window", top->zd == 0);
+    ck("and nothing is blanked there", top->blank == 0);
+    top->ext_blank = 1; top->eval();
+    ck("an external source can blank the display", top->blank == 1);
+    wr(A_BPLCON3, 1 << 5);               // BRDRBLNK only, no EXTBLKEN
+    ck("and cannot without EXTBLKEN", top->blank == 0);
+    top->ext_blank = 0; top->eval();
+
+    // ALL OF THEM NEED ECSENA, like the rest of BPLCON3's additions.
+    wr(A_BPLCON0, 0x1000);               // ECSENA clear
+    wr(A_BPLCON3, 1 << 2);               // ZDCLKEN
+    top->pix_en = 1; top->eval();
+    wr_plane(0, 0xFFFF);
+    ck("without ECSENA the pin is back to zero detect", top->zd == 0);
+    top->pix_en = 0; top->eval();
 
     printf("\n%s: %d failure(s)\n", fails ? "FAILED" : "passed", fails);
     delete top;

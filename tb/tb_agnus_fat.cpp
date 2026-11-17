@@ -164,6 +164,15 @@ int main(int argc, char **argv) {
     // and software sees a plain Agnus.
     ckx("an OCS part reports identification zero",
         (rd(A_VPOSR) >> 8) & 0x7F, 0x00);
+
+    // THE ANSWER REACHES THE PINS. `dout_oe` is what the pad layer
+    // turns into a bus driver, and it comes from the Agnus inside --
+    // so a wrapper that forgot to connect it would read every register
+    // correctly in simulation and drive nothing in the machine.
+    top->cpu_addr = A_VPOSR; top->cpu_we = 0; top->eval();
+    ck("the bus is driven for VPOSR", top->dout_oe != 0);
+    top->cpu_addr = A_BPLCON0; top->eval();
+    ck("and not for a write-only register", top->dout_oe == 0);
     // The rest of VPOSR still works: V8 and LOF. LOF is bit 15, right
     // next to the identification field, and merging the field in with
     // one bit too many silently kills interlace -- software reads LOF

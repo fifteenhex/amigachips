@@ -1,0 +1,164 @@
+// agnus_ecs_pins.sv - the ECS Fat Agnus's pads: a Fat Agnus's, with
+// more address lines to the DRAM's worth of chip RAM and the
+// programmable sync on the video pins.
+//
+// Read doc/pads.md first. Pin NUMBERS are absent.
+//
+// Package: 84-pin PLCC (8372A) or 120-pin PQFP (8375, A600 and A1200).
+// Pin numbering: ABSENT -- and the two packages do not share one, which
+// is why an 8375 is not a drop-in for an 8372A even though it is the
+// same chip inside.
+//
+// WHAT IS DIFFERENT from rtl/agnus8367/agnus_fat_pins.sv:
+//
+//   the DRAM        1 MB or 2 MB of chip RAM instead of 512K, which is
+//                   one more row address bit through the same ten pins
+//                   -- the controller multiplexes further, the pads do
+//                   not change. `CHIP_RAM_512K` is the parameter and
+//                   doc/agnus_ecs.md has the decode.
+//
+//   HSYNC, VSYNC    still push-pull, but PROGRAMMABLE: BEAMCON0 can
+//                   move them, and on an ECS part they can be inputs
+//                   for genlock instead. That second case is a RECORDED
+//                   GAP -- the core generates sync and does not accept
+//                   it, and the sync polarities and HCENTER are
+//                   likewise not implemented. See doc/agnus_ecs.md.
+//
+//   the identification in VPOSR, which software reads to decide that
+//                   the ECS features exist. It is driven here, on the
+//                   same three readable addresses as an 8367's.
+//
+// Everything else -- the RGA bus, the shared data pins, the clocks --
+// is the Fat Agnus's and is documented there.
+//
+// SPDX-License-Identifier: GPL-2.0-only
+// Copyright (C) 2026 amigachips contributors
+
+`default_nettype none
+
+module agnus_ecs_pins #(
+    parameter int CHIP_RAM_512K = 2,
+    parameter logic [6:0] CHIP_ID = 7'h20
+) (
+    input  var  logic         clk,
+    input  var  logic         rst,
+    input  var  logic         cck,
+    input  var  logic         ntsc,
+    input  var  logic         lace,
+
+    // ---- the chip bus, shared with the DRAM ----
+    input  var  logic         cpu_we,
+    input  var  logic [8:1]   cpu_addr,
+    inout  tri   logic [15:0] d,          // tri-state
+
+    // ---- the RGA bus, push-pull ----
+    output wire logic         rga_we,
+    output wire logic [8:1]   rga_addr,
+
+    // ---- the DRAM, push-pull ----
+    output wire logic         ras_n,
+    output wire logic         cas_n,
+    output wire logic         dram_we_n,
+    output wire logic [9:0]   ra,
+
+    // ---- Paula's DMA ----
+    input  var  logic         dsk_req,
+    input  var  logic [3:0]   aud_req,
+    input  var  logic [3:0]   aud_reload,
+    output wire logic         dsk_ack,
+    output wire logic [3:0]   aud_ack,
+    output wire logic [7:0]   spr_ack,
+
+    // ---- the CPU's share of the bus ----
+    input  var  logic         cpu_req,
+    output wire logic         cpu_ack,
+
+    // ---- the beam ----
+    output wire logic [8:0]   hpos,
+    output wire logic [10:0]  vpos,
+    output wire logic         line_start,
+    output wire logic         diw_active,
+    output wire logic         hsync,
+    output wire logic         vsync,
+    output wire logic         hblank,
+    output wire logic         vblank,
+    output wire logic         lof,
+    output wire logic         lol,
+    output wire logic         pal_mode,
+    output wire logic         diw_line,
+    output wire logic         refresh,
+    output wire logic         mem_overrun,
+
+    // ---- to Paula's interrupt controller ----
+    output wire logic         int_vertb,
+    output wire logic         int_blit,
+
+    // ---- the clocks ----
+    output wire logic         clk_cck,
+    output wire logic         clk_cpu
+);
+
+    logic [15:0] dout, rga_data, mem_dout;
+    logic        dout_oe;
+
+    agnus_ecs #(
+        .CHIP_RAM_512K (CHIP_RAM_512K),
+        .CHIP_ID       (CHIP_ID)
+    ) u_ecs (
+        .clk         (clk),
+        .rst         (rst),
+        .cck         (cck),
+        .ntsc        (ntsc),
+        .lace        (lace),
+        .cpu_we      (cpu_we),
+        .cpu_addr    (cpu_addr),
+        .cpu_din     (d),
+        .dout        (dout),
+        .dout_oe     (dout_oe),
+        .rga_we      (rga_we),
+        .rga_addr    (rga_addr),
+        .rga_data    (rga_data),
+        .ras_n       (ras_n),
+        .cas_n       (cas_n),
+        .dram_we_n   (dram_we_n),
+        .dram_addr   (ra),
+        .mem_din     (d),
+        .mem_dout    (mem_dout),
+        .dsk_req     (dsk_req),
+        .aud_req     (aud_req),
+        .aud_reload  (aud_reload),
+        .dsk_ack     (dsk_ack),
+        .aud_ack     (aud_ack),
+        .spr_ack     (spr_ack),
+        .cpu_req     (cpu_req),
+        .cpu_ack     (cpu_ack),
+        .hpos        (hpos),
+        .vpos        (vpos),
+        .line_start  (line_start),
+        .diw_active  (diw_active),
+        .hsync       (hsync),
+        .vsync       (vsync),
+        .hblank      (hblank),
+        .vblank      (vblank),
+        .lof         (lof),
+        .lol         (lol),
+        .pal_mode    (pal_mode),
+        .int_vertb   (int_vertb),
+        .int_blit    (int_blit),
+        .diw_line    (diw_line),
+        .refresh     (refresh),
+        .mem_overrun (mem_overrun),
+        .clk_cck     (clk_cck),
+        .clk_cpu     (clk_cpu)
+    );
+
+    // The same three drivers as a Fat Agnus; see
+    // rtl/agnus8367/agnus_fat_pins.sv for why the order is this one.
+    assign d = rga_we                     ? rga_data
+             : (~dram_we_n & ~cas_n)      ? mem_dout
+             : (dout_oe & ~cpu_we)        ? dout
+                                          : 16'bz;
+
+endmodule
+
+`default_nettype wire

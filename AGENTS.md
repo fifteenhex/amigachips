@@ -52,8 +52,28 @@ Four files, in this order, and do not skip to the third:
    Verilator cannot simulate a pullup fighting an open-collector driver,
    so anything testable must live below it.
 
-Then wire it into the `Makefile` and the status table in
-`doc/roadmap.md`.
+Then wire it into the `Makefile` — the block, and the wrapper in `PINS`,
+which must be defined **before** `LINT_TOPS` because `:=` expands
+immediately — and the status table in `doc/roadmap.md`.
+
+## The pad layer
+
+`doc/pads.md` is the reference; the two rules that bite:
+
+* **Every shared line is a pull, not a value.** `assign x_n = pull ?
+  1'b0 : 1'bz;` in one line, so a pin driven the wrong way is visible by
+  reading rather than by simulating. If a core hands the wrapper a
+  *value* for a wired-OR line, fix the core.
+* **If a pad layer needs a decision, the decision belongs in the core.**
+  A data bus cannot be driven from the read value — a register that
+  reads zero and an address that is not ours are the same word — so
+  Agnus, Denise and Paula have a `dout_oe` built from the same `sel_`
+  wires that produce the values. Do not re-decode the address map in the
+  wrapper: two decodes drift the moment one changes.
+
+A wrapper is linted as a top module, and an unused-signal warning in one
+is a **disconnected pin** rather than noise. That is the only cover a
+tristate gets, so do not waive it.
 
 ## Conventions that have a reason
 

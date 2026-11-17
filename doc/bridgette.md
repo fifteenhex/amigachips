@@ -1,8 +1,11 @@
 # Bridgette 8242 — the A3000's bus buffer
 
-Status: **core done** — 27 checks, 15 mutations, 5 cells / 0 flops.
+Status: **core and pads** — 23 checks, 15 mutations, 5 cells / 0 flops.
 Verified in simulation only. `rtl/bridgette/bridgette.sv`. **No pin
 wrapper**: the pinout is not on this machine.
+
+Pads: `rtl/bridgette/bridgette_pins.sv` — the electrical layer; the pin
+numbering is absent. See [pads.md](pads.md).
 
 The A3000 has a 32-bit CPU and a 16-bit chipset, and something has to
 stand between them. Bridgette buffers the data bus in both directions
@@ -68,7 +71,9 @@ port — the same wires, which is why no steering is needed for it either.
 
 ## Open questions
 
-1. **The pinout**, hence no pin wrapper.
+1. **The pinout.** The pad layer is there -- and for this chip it is
+   most of the design, two data buses facing opposite ways -- but the
+   pin numbering is not. See [pads.md](pads.md).
 2. **Whether the CIAs' byte lanes come through here.** CIA-A is wired
    to D7..D0 and CIA-B to D15..D8 on a 16-bit Amiga, which is why one
    lives at odd addresses and the other at even. On an A3000 something

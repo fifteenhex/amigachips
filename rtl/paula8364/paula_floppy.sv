@@ -67,6 +67,7 @@ module paula_floppy #(
     input  var logic [8:1]  addr,
     input  var logic [15:0] din,
     output var logic [15:0] dout,
+    output var logic        dout_oe,     // this block is answering
 
     // ---- the drive ----
     input  var logic        rd_data,     // raw bit stream in
@@ -337,6 +338,8 @@ module paula_floppy #(
         else
             dout = 16'h0000;
     end
+
+    assign dout_oe = sel_adkconr | sel_dskbytr | sel_dskdatr;
 
 endmodule
 

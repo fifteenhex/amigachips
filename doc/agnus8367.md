@@ -1,8 +1,16 @@
 # 8361 / 8367 Agnus — the address generator
 
-Status: **all six blocks done and wired together as a chip.** Verified in
+Status: **core and pads** — all six blocks done and wired
+together as a chip. Verified in
 simulation only. OCS Agnus (8361 NTSC / 8367 PAL); Fat Agnus, ECS Agnus
 and AGA Alice are separate entries in the roadmap.
+
+Pads: `rtl/agnus8367/agnus8367_pins.sv`, and
+`agnus_fat_pins.sv` for the Fat Agnus below — the electrical layer; the
+pin numbering is absent. See [pads.md](pads.md). The data pins are
+driven three ways here (an RGA register write, a chip RAM write, a read
+of one of Agnus's own three registers) and the wrapper's header says in
+which order and why.
 
 Agnus owns the chip RAM bus and the machine's sense of time. It counts
 the beam, hands out one memory cycle at a time, holds every DMA pointer
@@ -336,8 +344,9 @@ super-hires modes, and the chip identification in VPOSR bits 14..8
 ## Fat Agnus — 8370 / 8371
 
 `agnus_fat.sv`: the same Agnus with three things bolted on, which is
-what the A500 and A2000 shipped. Status: **done** — 24 checks, 14
-mutations.
+what the A500 and A2000 shipped. Status: **core and pads** — 25
+checks, 16 mutations, 9614 cells / 1394 flops; pads in
+`agnus_fat_pins.sv`.
 
 | Addition | What it is |
 |---|---|

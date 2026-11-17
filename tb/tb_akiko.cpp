@@ -57,7 +57,8 @@ static void wr32(uint32_t byte_addr, uint32_t v) {
 }
 
 static void reset_chip() {
-    top->rst = 1; top->addr = 0; top->din = 0;
+    top->rst = 1;
+    top->sda_in = 1; top->scl_in = 1; top->addr = 0; top->din = 0;
     idle();
     clk1(); clk1();
     top->rst = 0; clk1();
@@ -235,6 +236,53 @@ int main(int argc, char **argv) {
     top->addr = 0x400000 >> 1; top->as_n = 0; top->eval();
     ck("while an address outside Akiko is not", !top->dtack_pull);
     idle();
+
+    // ---- the NVRAM's two wires -----------------------------------------------
+    //
+    // The CD32 keeps its settings, and a game's saves, in a small
+    // serial EEPROM. Akiko's part in that is two bits of a register
+    // wired to the two lines -- software bit-bangs the protocol, which
+    // is why this is a register and not a state machine.
+    //
+    // I2C lines are OPEN DRAIN with pull-ups: a device drives a line
+    // low or lets it go, and nothing ever drives one high. So a zero
+    // written drives the line low, and a read gives what the line
+    // ACTUALLY is rather than what was written -- a device holding SDA
+    // low during its acknowledgement is the whole point, and a register
+    // that read back its own value would make every write look as
+    // though it had worked.
+    printf("\nthe NVRAM's two wires\n");
+    reset_chip();
+    ck("both lines are released after reset -- an idle bus",
+       top->sda_pull == 0 && top->scl_pull == 0);
+
+    wr16(0xB80030, 0x0000);              // both bits zero: drive low
+    ck("writing zeros drives both lines low",
+       top->sda_pull == 1 && top->scl_pull == 1);
+    wr16(0xB80030, 0x00C0);              // both bits one: release
+    ck("writing ones releases them",
+       top->sda_pull == 0 && top->scl_pull == 0);
+    wr16(0xB80030, 0x0040);              // SCL released, SDA low
+    ck("and they are independent",
+       top->sda_pull == 1 && top->scl_pull == 0);
+
+    // A read gives the PINS. With SDA held low by the EEPROM -- which
+    // is what an acknowledgement is -- the read shows it, whatever was
+    // written.
+    wr16(0xB80030, 0x00C0);              // release both
+    top->sda_in = 0; top->scl_in = 1; top->eval();
+    ckx("a read shows the line held low by the device",
+        rd16(0xB80030) & 0x00C0, 0x0040);
+    top->sda_in = 1; top->eval();
+    ckx("and released again when it lets go",
+        rd16(0xB80030) & 0x00C0, 0x00C0);
+    // ...and not what was written: SDA is being driven low here and
+    // the pin is high, which cannot happen on a real bus but is
+    // exactly the mistake a read-back register makes.
+    wr16(0xB80030, 0x0040);              // drive SDA low
+    top->sda_in = 1; top->eval();        // but the pin reads high
+    ckx("a read is the pins and not the register",
+        rd16(0xB80030) & 0x0080, 0x0080);
 
     printf("\n%s: %d failure(s)\n", fails ? "FAILED" : "passed", fails);
     delete top;

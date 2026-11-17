@@ -47,6 +47,7 @@ module paula_uart (
     input  var logic [8:1]  addr,
     input  var logic [15:0] din,
     output var logic [15:0] dout,
+    output var logic        dout_oe,     // this block is answering
 
     input  var logic        uartbrk,     // ADKCON bit 11: force TXD low
     input  var logic        rbf_mirror,  // INTREQ bit 11, from paula_int
@@ -266,6 +267,8 @@ module paula_uart (
         else
             dout = 16'h0000;
     end
+
+    assign dout_oe = sel_datr;
 
 endmodule
 

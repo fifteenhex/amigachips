@@ -55,6 +55,10 @@ module denise_collision #(
     input  var logic [8:1]  addr,
     input  var logic [15:0] din,
     output var logic [15:0] dout,
+    // Whether this block is answering, for the pad layer: CLXDAT reads
+    // zero whenever nothing has collided, which is most of the time,
+    // and that is indistinguishable from an address that is not ours.
+    output var logic        dout_oe,
 
     input  var logic        pix_en,
     input  var logic [PLANES-1:0] planes, // this pixel's bitplane bits
@@ -175,6 +179,8 @@ module denise_collision #(
     end
 
     assign dout = rd_clxdat ? {1'b1, clxdat} : 16'h0000;
+
+    assign dout_oe = rd_clxdat;
 
 endmodule
 

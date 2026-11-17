@@ -53,6 +53,13 @@ module denise8362 #(
     input  var logic        we,
     input  var logic [15:0] din,
     output var logic [15:0] dout,
+    // WHETHER THIS CHIP IS ANSWERING. The read bus is an OR of blocks
+    // that return zero for an address that is not theirs, and CLXDAT
+    // reads zero whenever nothing collided -- so `dout` cannot tell
+    // "my register, reading zero" from "not mine", and only the first
+    // may drive the chip bus. The pad layer needs the difference; see
+    // doc/pads.md.
+    output var logic        dout_oe,
 
     // ---- timing, from Agnus ----
     input  var logic        pix_en,      // one pulse per pixel
@@ -83,7 +90,16 @@ module denise8362 #(
     // the top nibble of each component, which is what an OCS or ECS
     // part has and what every earlier testbench checks.
     output var logic [23:0] rgb24,
-    output var logic [1:0]  spres        // AGA: the sprite pixel rate
+    output var logic [1:0]  spres,       // AGA: the sprite pixel rate
+
+    // ---- genlock, ECS and later ----
+    //
+    // /ZD is Super Denise's one extra pin and the whole point of
+    // genlock: it tells external video hardware when the Amiga is
+    // showing BACKGROUND, so another picture can be keyed through
+    // there. BPLCON3's three remaining bits say what it carries.
+    output var logic        zd,
+    input  var logic        ext_blank    // an external source's blanking
 );
 
     localparam int PLANES = (AGA != 0) ? 8 : 6;
@@ -97,6 +113,7 @@ module denise8362 #(
     logic [7:0]  spr_active;
     logic [7:0]  index;
     logic [15:0] dout_collision, dout_mouse, dout_colour;
+    logic        oe_collision, oe_mouse, oe_colour;
     logic        killehb;
 
     denise_bitplanes #(.PLANES(PLANES)) u_bpl (
@@ -132,6 +149,7 @@ module denise8362 #(
     denise_collision #(.PLANES(PLANES)) u_clx (
         .clk(clk), .rst(rst),
         .addr(addr), .we(we), .din(din), .dout(dout_collision),
+        .dout_oe(oe_collision),
         .pix_en(pix_en), .planes(planes), .spr_active(spr_active),
         .dblpf(dblpf)
     );
@@ -162,12 +180,14 @@ module denise8362 #(
         .ham(ham_mode), .ham8(ham8_mode),
         .ehb(ehb_mode), .line_start(line_start),
         .bank(bank), .loct(loct),
-        .rgb(rgb), .rgb24(rgb24), .dout(dout_colour)
+        .rgb(rgb), .rgb24(rgb24), .dout(dout_colour),
+        .dout_oe(oe_colour)
     );
 
     denise_mouse u_mouse (
         .clk(clk), .rst(rst),
         .addr(addr), .we(we), .din(din), .dout(dout_mouse),
+        .dout_oe(oe_mouse),
         .quad_a(quad_a), .quad_b(quad_b)
     );
 
@@ -191,7 +211,10 @@ module denise8362 #(
 
     wire ecsena   = bplcon0_out[0] & (ECS != 0);
     wire brdrblnk = bplcon3[5] & ecsena;   // border black, not colour 0
+    wire brdntran = bplcon3[4] & ecsena;   // the border is NOT background
+    wire zdclken  = bplcon3[2] & ecsena;   // /ZD carries a clock
     wire brdsprt  = bplcon3[1] & ecsena;   // sprites in the border
+    wire extblken = bplcon3[0] & ecsena;   // /ZD carries the blanking
 
     assign shres = bplcon0_out[6] & (ECS != 0);
 
@@ -238,7 +261,39 @@ module denise8362 #(
     // genlock needs. The colour table still produces colour 0; the
     // blank is a separate output, because on the real chip it is the
     // /ZD pin's business and not a colour.
-    assign blank = brdrblnk & ~window;
+    assign blank = (brdrblnk & ~window) | ext_blanked;
+
+    // ---- /ZD, and what it carries ---------------------------------------------
+    //
+    // The default is ZERO DETECT: the pin is asserted where the Amiga
+    // is showing background -- colour 0 -- so genlock hardware can key
+    // another picture through. The border counts as background, which
+    // is what lets an external source fill it, and BRDNTRAN is the bit
+    // that says it does not.
+    //
+    // UNVERIFIED, and this is the honest state of it: that /ZD's three
+    // modes are zero-detect, a clock (ZDCLKEN) and the blanking
+    // (EXTBLKEN) is INFERRED from the bits' names and from what a
+    // genlock needs. The Hardware Reference Manual does not describe
+    // them, and minimig declares all three and acts on none, with a
+    // comment that reads "zd pin ??". What is certain is that the pin
+    // exists, that these three bits select what it does, and that the
+    // default is zero detect; the rest is named here so that the next
+    // person knows what to check rather than having to guess what was
+    // meant.
+    wire background = (index == 8'd0);
+
+    wire zd_zero = window ? background : ~brdntran;
+
+    assign zd = (ECS == 0) ? 1'b0
+              : zdclken    ? pix_en        // a clock for the genlock
+              : extblken   ? blank         // the blanking, programmable
+                           : zd_zero;      // zero detect, the default
+
+    // EXTBLKEN also lets an external source blank the display, which is
+    // the other half of keying two pictures together: the source says
+    // "mine here" and the Amiga's output goes away.
+    wire ext_blanked = extblken & ext_blank;
 
     // Only collision, the mouse counters and -- on Super Denise -- the
     // identification are readable; everything else is write-only. They
@@ -258,6 +313,18 @@ module denise8362 #(
         (ECS != 0 && addr == A_DENISEID[8:1]) ? 16'hFFFC : 16'h0000;
 
     assign dout = dout_collision | dout_mouse | dout_id | dout_colour;
+
+    // The identification is the one answer decided here rather than in
+    // a block, and it is also the one that an OCS part must NOT give:
+    // there is no such register on an 8362, so the bus is left alone
+    // and whatever was last on it is what software reads. That is the
+    // behaviour ECS detection depends on -- a core that answered zero
+    // there would read as "some chip, not Super Denise", which is the
+    // right answer for the wrong reason and stops being right the
+    // moment somebody checks for $FFFF.
+    wire oe_id = (ECS != 0 || AGA != 0) && (addr == A_DENISEID[8:1]);
+
+    assign dout_oe = oe_collision | oe_mouse | oe_id | oe_colour;
 
 endmodule
 

@@ -1,7 +1,10 @@
 # Amber 390538 — the A3000's display enhancer
 
-Status: **done** — 36 checks, 22 mutations. Verified in simulation only.
+Status: **core and pads** — 31 checks, 22 mutations. Verified in simulation only.
 `rtl/amber/amber.sv`.
+
+Pads: `rtl/amber/amber_pins.sv` — the electrical layer; the pin numbering
+is absent. See [pads.md](pads.md).
 
 A line doubler. The Amiga's native video is 15.75 kHz, which is
 television timing, and no VGA monitor will take it; Amber shows every

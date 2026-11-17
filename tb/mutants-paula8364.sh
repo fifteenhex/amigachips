@@ -96,13 +96,65 @@ s = s.replace("""        else if (sel_intreqr)
 
 mutate "the write strobe does not reach the pots" paula8364/paula8364.sv '
 s = s.replace("""        .addr(addr), .we(we), .din(din), .dout(dout_pots),
-        .hsync_tick(hsync_tick),""",
+        .dout_oe(oe_pots),""",
 """        .addr(addr), .we(1\x27b0), .din(din), .dout(dout_pots),
-        .hsync_tick(hsync_tick),""")
+        .dout_oe(oe_pots),""")
 '
 
 mutate "the scanline tick does not reach the pots" paula8364/paula8364.sv '
 s = s.replace("        .hsync_tick(hsync_tick),", "        .hsync_tick(1\x27b0),")
+'
+
+# ---- which addresses the chip answers ----------------------------------------
+#
+# `dout_oe` is what the pad layer turns into a bus driver, so each of
+# these is a chip that fights the rest of the chipset for the data bus
+# -- the kind of bug that cannot be seen in a block's own testbench
+# because a block has no bus to fight over.
+
+mutate "the chip answers every address" paula8364/paula8364.sv '
+s = s.replace("    assign dout_oe = oe_int | oe_audio | oe_floppy | oe_uart | oe_pots;",
+              "    assign dout_oe = 1\x27b1;")
+'
+
+mutate "the chip never answers at all" paula8364/paula8364.sv '
+s = s.replace("    assign dout_oe = oe_int | oe_audio | oe_floppy | oe_uart | oe_pots;",
+              "    assign dout_oe = 1\x27b0;")
+'
+
+mutate "the floppy block is left out of the answer" paula8364/paula8364.sv '
+s = s.replace("    assign dout_oe = oe_int | oe_audio | oe_floppy | oe_uart | oe_pots;",
+              "    assign dout_oe = oe_int | oe_audio | oe_uart | oe_pots;")
+'
+
+mutate "the pots are left out of the answer" paula8364/paula8364.sv '
+s = s.replace("    assign dout_oe = oe_int | oe_audio | oe_floppy | oe_uart | oe_pots;",
+              "    assign dout_oe = oe_int | oe_audio | oe_floppy | oe_uart;")
+'
+
+mutate "the audio registers answer, being decoded" paula8364/paula8364.sv '
+s = s.replace("    assign oe_audio   = 1\x27b0;       // ...so the chip never answers there",
+              "    assign oe_audio   = (addr[7:5] == 3\x27b101);")
+'
+
+mutate "the interrupt controller answers INTENA as well as INTENAR" paula8364/paula_int.sv '
+s = s.replace("    assign dout_oe = sel_intenar | sel_intreqr;",
+              "    assign dout_oe = sel_intenar | sel_intreqr | sel_intena;")
+'
+
+# SERPER is write-only, so this is the shape of the mistake: an
+# address decoded for reads because it was decoded for writes. Written
+# against the address and not against `wr_per`, because `wr_per`
+# carries `we` and a read sweep would never see it -- which is how
+# this mutation was first reported NOT COVERED.
+mutate "the UART answers SERPER too" paula8364/paula_uart.sv '
+s = s.replace("    assign dout_oe = sel_datr;",
+              "    assign dout_oe = sel_datr | (addr == A_SERPER[8:1]);")
+'
+
+mutate "the floppy forgets DSKDATR" paula8364/paula_floppy.sv '
+s = s.replace("    assign dout_oe = sel_adkconr | sel_dskbytr | sel_dskdatr;",
+              "    assign dout_oe = sel_adkconr | sel_dskbytr;")
 '
 
 mut_summary

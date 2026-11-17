@@ -57,6 +57,7 @@ module agnus_ecs #(
     input  var logic [8:1]   cpu_addr,
     input  var logic [15:0]  cpu_din,
     output var logic [15:0]  dout,
+    output var logic         dout_oe,    // this chip is answering
 
     // ---- what Agnus writes to the rest of the chipset ----
     output var logic         rga_we,
@@ -119,6 +120,7 @@ module agnus_ecs #(
         .cpu_addr(cpu_addr),
         .cpu_din(cpu_din),
         .dout(dout),
+        .dout_oe(dout_oe),
         .rga_we(rga_we),
         .rga_addr(rga_addr),
         .rga_data(rga_data),

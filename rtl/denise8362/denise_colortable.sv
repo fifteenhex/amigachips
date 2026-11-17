@@ -83,7 +83,8 @@ module denise_colortable #(
     output var logic [11:0] rgb,         // 4 bits each: {R, G, B}
     output var logic [23:0] rgb24,       // 8 bits each, which is what
                                          // Lisa's pins carry
-    output var logic [15:0] dout         // AGA reads the registers back
+    output var logic [15:0] dout,        // AGA reads the registers back
+    output var logic        dout_oe      // ...and only AGA answers
 );
 
     localparam logic [8:0] A_COLOR0 = 9'h180;
@@ -142,6 +143,13 @@ module denise_colortable #(
         else
             dout = 16'h0000;
     end
+
+    // Only on AGA, and only on a read: an OCS or ECS part has no
+    // read-back path at all, so it must leave the bus alone over the
+    // whole colour register range -- 32 addresses that software does
+    // read, hoping for a floating bus and getting whatever Agnus or
+    // Paula put there.
+    assign dout_oe = (AGA != 0) & ~we & sel;
 
     // ---- the HAM hold register --------------------------------------------
     logic [23:0] hold;

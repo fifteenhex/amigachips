@@ -28,7 +28,8 @@ static int fails;
 
 enum { A_BPLCON0 = 0x100 >> 1, A_BPLCON1 = 0x102 >> 1, A_BPLCON2 = 0x104 >> 1,
        A_CLXCON = 0x098 >> 1, A_CLXDAT = 0x00E >> 1,
-       A_JOY0DAT = 0x00A >> 1, A_JOYTEST = 0x036 >> 1 };
+       A_JOY0DAT = 0x00A >> 1, A_JOY1DAT = 0x00C >> 1,
+       A_JOYTEST = 0x036 >> 1 };
 
 static void ck(const char *w, bool ok) {
     if (ok) printf("  ok   %s\n", w);
@@ -79,11 +80,11 @@ static void line_start() {
 static void reset_chip() {
     top->rst = 1; top->we = 0; top->addr = 0; top->din = 0;
     top->pix_en = 0; top->hpos = 0x1FF; top->line_start = 0;
-    top->quad_a = 0; top->quad_b = 0;
+    top->quad_a = 0; top->quad_b = 0; top->ext_blank = 0;
     // Inside the display window: outside it there is no playfield at
     // all, and every check here is about what the pipeline makes of
     // one. The border has its own section.
-    top->window = 1;
+    top->window = 1; top->ext_blank = 0;
     clk1(); clk1();
     top->rst = 0; clk1();
     line_start();
@@ -237,6 +238,58 @@ int main(int argc, char **argv) {
     for (int a = 0; a < 256; a++) if (rd(a) != 0) answered++;
     printf("       %d of 256 addresses answer non-zero\n", answered);
     ck("only a handful answer", answered > 0 && answered < 6);
+
+    // ---- and which addresses it DRIVES the bus for ---------------------------
+    //
+    // Stronger than the count above, in both directions. `dout_oe` is
+    // what the pad layer turns into a bus driver, so this set is the
+    // set of registers this chip owns a readable copy of -- and CLXDAT
+    // reads zero whenever nothing has collided, which is most of the
+    // time, so the count cannot see it. An address driven that should
+    // not be is a collision with Agnus or Paula on a real chip bus; an
+    // address not driven that should be is a register software reads as
+    // a floating bus.
+    static const int readable[] = {
+        0x00A >> 1,   // JOY0DAT
+        0x00C >> 1,   // JOY1DAT
+        0x00E >> 1,   // CLXDAT
+    };
+    int extra = 0, missing = 0;
+    for (int a = 0; a < 256; a++) {
+        bool want = false;
+        for (unsigned i = 0; i < sizeof readable / sizeof *readable; i++)
+            if (readable[i] == a) want = true;
+        top->addr = a; top->we = 0; top->eval();
+        bool got = top->dout_oe != 0;
+        if (got && !want) { if (!extra) printf("       first extra: $%03x\n", a << 1); extra++; }
+        if (!got && want) { if (!missing) printf("       first missing: $%03x\n", a << 1); missing++; }
+    }
+    ck("it drives the bus for no address it does not own", extra == 0);
+    ck("and for all three it does", missing == 0);
+
+    // The colour registers in particular: an OCS part has no read-back
+    // path, so all 32 of them must leave the bus alone. AGA's Lisa is
+    // the chip that answers there, and a core built as OCS that
+    // answered anyway would break the detection AGA software does.
+    int colour_driven = 0;
+    for (int n = 0; n < 32; n++) {
+        top->addr = (0x180 + 2 * n) >> 1; top->we = 0; top->eval();
+        if (top->dout_oe) colour_driven++;
+    }
+    ck("and never for a colour register", colour_driven == 0);
+
+    // AND THE CASE THAT SEPARATES THE DECODE FROM THE VALUE: a register
+    // of this chip's own that reads zero. After reset the mouse
+    // counters are zero, so JOY1DAT answers $0000 -- and the bus must
+    // still be driven, because the CPU is reading a register that
+    // exists. A core that derived its drive from `dout != 0` would
+    // leave the bus floating there and software would read whatever
+    // Agnus last put on it, which is a mouse that jumps rather than a
+    // mouse that does not move.
+    reset_chip();
+    top->addr = A_JOY1DAT; top->we = 0; top->eval();
+    ck16("JOY1DAT reads zero after reset", top->dout, 0x0000);
+    ck("and the bus is driven anyway", top->dout_oe != 0);
 
     // ---- what the rest of the machine is told ------------------------------
     printf("\nexported state\n");

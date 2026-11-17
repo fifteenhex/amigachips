@@ -63,6 +63,7 @@ module agnus_dma #(
     input  var logic [8:1]   addr,
     input  var logic [15:0]  din,
     output var logic [15:0]  dout,
+    output var logic         dout_oe,    // this block is answering
 
     input  var logic [8:0]   hpos,
     input  var logic         display_window,  // bitplane fetch is allowed
@@ -131,6 +132,8 @@ module agnus_dma #(
         else
             dout = 16'h0000;
     end
+
+    assign dout_oe = sel_conr;
 
     // ---- which slot is this? ------------------------------------------------
     //

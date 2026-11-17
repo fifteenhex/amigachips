@@ -67,6 +67,10 @@ module paula_int (
     input  var logic        we,         // register write strobe
     input  var logic [15:0] din,
     output var logic [15:0] dout,
+    // Whether this block is answering at all, for the pad layer: a
+    // register that reads zero and an address that is not ours look
+    // identical in `dout`, and only one of them may drive the bus.
+    output var logic        dout_oe,
 
     // ---- level-held sources ----
     input  var logic        int2,       // CIA-A /IRQ      -> PORTS
@@ -176,6 +180,8 @@ module paula_int (
         else
             dout = 16'h0000;
     end
+
+    assign dout_oe = sel_intenar | sel_intreqr;
 
     // ---- priority encoder -----------------------------------------------
     //

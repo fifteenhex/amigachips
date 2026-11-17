@@ -1,8 +1,10 @@
 # Buster 5721 — the A2000's Zorro II bus controller
 
-Status: **core done** — 44 checks, 18 mutations, 207 cells / 4 flops.
-Verified in simulation only. `rtl/buster/buster.sv`. **No pin wrapper**:
-see "what needs a document" below.
+Status: **core and pads** — 42 checks, 18 mutations, 207 cells / 4 flops.
+Verified in simulation only. `rtl/buster/buster.sv`.
+
+Pads: `rtl/buster/buster_pins.sv` — the electrical layer; the pin numbering
+is absent. See [pads.md](pads.md).
 
 What Buster is for: letting something other than the CPU drive the bus.
 A Zorro II card — a SCSI controller, an Ethernet card, a framebuffer —
@@ -77,7 +79,7 @@ Somebody has to turn the transceivers round when the bus changes hands.
 ## What needs a document
 
 The arbitration protocol above is solid. These are not, and they are
-why there is no pin wrapper yet:
+why the pad layer carries no pin numbering:
 
 1. **Whether the backplane gives each slot its own /BR and /BG pair**,
    as modelled here, or daisy-chains one pair through the slots. The

@@ -58,6 +58,12 @@ module agnus8367 #(
     input  var logic [8:1]   cpu_addr,
     input  var logic [15:0]  cpu_din,
     output var logic [15:0]  dout,
+    // WHETHER THIS CHIP IS ANSWERING. DMACONR reads zero with DMA off
+    // and VPOSR reads zero in the top field of a short frame, so
+    // `dout` cannot tell "my register, reading zero" from "not my
+    // register" -- and only the first may drive the chip bus. The pad
+    // layer needs the difference; see doc/pads.md.
+    output var logic         dout_oe,
 
     // ---- what Agnus writes to the rest of the chipset ----
     output var logic         rga_we,
@@ -176,12 +182,14 @@ module agnus8367 #(
 
     // ---- the beam ------------------------------------------------------------
     logic [15:0] dout_beam;
+    logic        oe_beam;
     logic        frame_start;
 
     agnus_beam #(.ECS(ECS)) u_beam (
         .clk(clk), .rst(rst), .cck(cck),
         .ntsc(ntsc), .lace(lace),
         .we(reg_we), .addr(reg_addr), .din(reg_din), .dout(dout_beam),
+        .dout_oe(oe_beam),
         .hpos(hpos), .vpos(vpos), .lof(lof), .lol(lol), .pal_mode(pal_mode),
         .line_start(line_start), .frame_start(frame_start),
         .hsync(hsync), .vsync(vsync), .hblank(hblank), .vblank(vblank),
@@ -233,6 +241,7 @@ module agnus8367 #(
     // memory answers, and each client's acknowledgement is its latched
     // grant AND the memory's answer.
     logic [15:0] dout_dma;
+    logic        oe_dma;
     // Only two bits of DMACON are wanted here -- DMAEN and SPREN, for
     // the sprite engine. The allocator owns the register and acts on
     // the rest of it itself; this is a tap, not a second copy.
@@ -308,6 +317,7 @@ module agnus8367 #(
     agnus_dma u_dma (
         .clk(clk), .rst(rst), .cck(cck),
         .we(reg_we), .addr(reg_addr), .din(reg_din), .dout(dout_dma),
+        .dout_oe(oe_dma),
         .hpos(hpos), .display_window(display_window),
         .dsk_req(dsk_req), .aud_req(aud_req), .spr_req(spr_dma_req),
         .bpl_req(bpl_dma_req), .cop_req(cop_dma_req), .blt_req(blt_dma_req),
@@ -459,6 +469,11 @@ module agnus8367 #(
     // rest of its registers are write-only. They answer disjoint
     // addresses, so the OR is a mux.
     assign dout = dout_beam | dout_dma;
+
+    // Three readable registers in the whole chip -- VPOSR, VHPOSR and
+    // DMACONR -- and the enable comes from the same `sel_` wires that
+    // produce their values, one block along.
+    assign dout_oe = oe_beam | oe_dma;
 
 endmodule
 

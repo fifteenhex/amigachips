@@ -49,6 +49,7 @@ module denise_super (
     input  var logic        we,
     input  var logic [15:0] din,
     output var logic [15:0] dout,
+    output var logic        dout_oe,     // this chip is answering
 
     // ---- timing, from Agnus ----
     input  var logic        pix_en,      // one pulse per pixel
@@ -79,7 +80,16 @@ module denise_super (
     // the top nibble of each component, which is what an OCS or ECS
     // part has and what every earlier testbench checks.
     output var logic [23:0] rgb24,
-    output var logic [1:0]  spres        // AGA: the sprite pixel rate
+    output var logic [1:0]  spres,       // AGA: the sprite pixel rate
+
+    // ---- genlock, ECS and later ----
+    //
+    // /ZD is Super Denise's one extra pin and the whole point of
+    // genlock: it tells external video hardware when the Amiga is
+    // showing BACKGROUND, so another picture can be keyed through
+    // there. BPLCON3's three remaining bits say what it carries.
+    output var logic        zd,
+    input  var logic        ext_blank    // an external source's blanking
 );
 
     denise8362 #(.ECS(1)) u_denise (
@@ -89,6 +99,7 @@ module denise_super (
         .we(we),
         .din(din),
         .dout(dout),
+        .dout_oe(dout_oe),
         .pix_en(pix_en),
         .hpos(hpos),
         .line_start(line_start),
@@ -101,7 +112,9 @@ module denise_super (
         .shres(shres),
         .blank(blank),
         .rgb24(rgb24),
-        .spres(spres)
+        .spres(spres),
+        .zd(zd),
+        .ext_blank(ext_blank)
     );
 
 endmodule

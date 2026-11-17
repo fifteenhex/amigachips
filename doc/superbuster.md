@@ -1,9 +1,12 @@
 # Super Buster 390539 — the Zorro III bus controller
 
-Status: **core done** — 49 checks, 20 mutations, 247 cells / 8 flops.
+Status: **core and pads** — 44 checks, 20 mutations, 247 cells / 8 flops.
 Verified in simulation only. `rtl/superbuster/superbuster.sv`. **No pin
 wrapper**, and the cycle timing is a model rather than a specification
 — see "what is known and what is modelled".
+
+Pads: `rtl/superbuster/superbuster_pins.sv` — the electrical layer; the pin
+numbering is absent. See [pads.md](pads.md).
 
 Buster's job on a 32-bit backplane. Two things make it a different chip
 rather than a bigger one.
@@ -75,7 +78,8 @@ machine is the *Zorro III Bus Specification* itself, so:
   not the specified timing. The address phase is one clock here; on the
   real bus its length is a timing specification and a card latches the
   address on /FCS falling.
-* the **pinout** is unknown, hence no pin wrapper.
+* the **pinout** is unknown, so the pad layer carries the drive types
+  and the signal names and no pin numbers.
 * **cycle types** beyond read, write and multiple-transfer — quick
   interrupt cycles, locked cycles, cache-inhibit, the Zorro III
   interrupt acknowledge — are not here at all.

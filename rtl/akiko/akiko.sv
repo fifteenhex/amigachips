@@ -24,19 +24,33 @@
 //   $B80000  the identification register, which reads $C0FFEE00. Yes,
 //            really; it is how software detects a CD32.
 //
-// NOT IMPLEMENTED: the CD-ROM interface and the I2C port. Neither has a
-// public specification -- the CD side was reverse engineered from the
-// CD32's own firmware and is not documented anywhere this project can
-// cite. The address ranges are decoded and read as zero, so software
-// probing them sees a chip with no drive attached rather than a hang.
-// See doc/akiko.md.
+// THE I2C PORT is two bits of a register wired to two open-drain lines;
+// software bit-bangs the protocol, so the chip's part in it is small and
+// is implemented below.
+//
+// NOT IMPLEMENTED: the CD-ROM interface. It has no public specification
+// -- it was reverse engineered from the CD32's own firmware and is not
+// documented anywhere this project can cite. Its address range is
+// decoded and reads as zero, so software probing it sees a chip with no
+// drive attached rather than a hang. See doc/akiko.md.
 //
 // SPDX-License-Identifier: GPL-2.0-only
 // Copyright (C) 2026 amigachips contributors
 
 `default_nettype none
 
-module akiko (
+module akiko #(
+    // WHERE THE I2C REGISTER IS. Akiko's two-wire interface to the
+    // CD32's NVRAM is at a word address inside its block, and nothing
+    // on this machine states which -- so it is a parameter with the
+    // commonly cited offset, and the behaviour below is what matters.
+    // See doc/akiko.md.
+    parameter logic [15:0] I2C_OFFSET = 16'h0030,
+
+    // Which bits of it carry the two wires, likewise.
+    parameter int I2C_SDA_BIT = 7,
+    parameter int I2C_SCL_BIT = 6
+) (
     input  var logic         clk,
     input  var logic         rst,
 
@@ -46,7 +60,20 @@ module akiko (
     input  var logic [15:0]  din,
     output var logic [15:0]  dout,
     output var logic         dout_oe,
-    output var logic         dtack_pull
+    output var logic         dtack_pull,
+
+    // ---- the NVRAM's two wires ----
+    //
+    // I2C is a pair of OPEN-DRAIN lines with pull-ups: a device drives
+    // a line low or lets it go, and nothing ever drives one high. So
+    // these are drive-low enables and not values, and the input is
+    // what the line actually is -- which is how a master reads an
+    // acknowledgement, and how two masters on one bus notice each
+    // other.
+    output var logic         sda_pull,    // drive SDA low
+    output var logic         scl_pull,    // drive SCL low
+    input  var logic         sda_in,      // what SDA actually is
+    input  var logic         scl_in
 );
 
     wire acc = ~as_n;
@@ -110,6 +137,47 @@ module akiko (
     wire [31:0] c2p_long  = plane(rd_idx);
     wire [15:0] c2p_word  = c2p_half ? c2p_long[15:0] : c2p_long[31:16];
 
+    // ---- the NVRAM's two wires -------------------------------------------------
+    //
+    // The CD32 keeps its settings -- and a game's saves -- in a small
+    // serial EEPROM, and Akiko's part in that is two bits of a register
+    // wired to the two lines. The protocol is not in the chip: software
+    // bit-bangs it, which is why this is a register and not a state
+    // machine, and why an implementation can be honest about it without
+    // knowing anything about I2C.
+    //
+    // Writing a ZERO to a bit drives its line low; writing a one lets
+    // it go. Reading gives what the lines ACTUALLY are, which is not
+    // what was last written: a device holding SDA low during its
+    // acknowledgement is the whole point, and a register that read back
+    // its own value would make every write appear to succeed.
+    wire sel_i2c = in_akiko & (addr[15:2] == 14'(I2C_OFFSET >> 2));
+
+    logic sda_drv, scl_drv;      // 0 = drive the line low
+
+    always_ff @(posedge clk) begin
+        if (rst) begin
+            // Released, which is what an idle I2C bus is: both lines
+            // pulled high by the board.
+            sda_drv <= 1'b1;
+            scl_drv <= 1'b1;
+        end else if (acc && !rw && sel_i2c) begin
+            sda_drv <= din[I2C_SDA_BIT];
+            scl_drv <= din[I2C_SCL_BIT];
+        end
+    end
+
+    assign sda_pull = ~sda_drv;
+    assign scl_pull = ~scl_drv;
+
+    logic [15:0] i2c_word;
+
+    always_comb begin
+        i2c_word = 16'h0000;
+        i2c_word[I2C_SDA_BIT] = sda_in;
+        i2c_word[I2C_SCL_BIT] = scl_in;
+    end
+
     // ---- the identification register ------------------------------------------
     //
     // $C0FFEE00. It is a joke, and it is also the documented way to
@@ -129,10 +197,13 @@ module akiko (
         end else if (acc && rw && sel_c2p) begin
             dout    = c2p_word;
             dout_oe = 1'b1;
+        end else if (acc && rw && sel_i2c) begin
+            dout    = i2c_word;
+            dout_oe = 1'b1;
         end else if (acc && rw && in_akiko) begin
-            // The CD and I2C ranges are decoded and read as zero, so a
-            // probe sees a chip with nothing attached rather than a
-            // bus timeout.
+            // The CD range is decoded and reads as zero, so a probe
+            // sees a chip with nothing attached rather than a bus
+            // timeout.
             dout    = 16'h0000;
             dout_oe = 1'b1;
         end

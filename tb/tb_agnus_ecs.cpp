@@ -195,6 +195,15 @@ int main(int argc, char **argv) {
     ckx("an 8372A reports $20 in VPOSR bits 14..8",
         (rd(A_VPOSR) >> 8) & 0x7F, 0x20);
 
+    // THE ANSWER REACHES THE PINS. `dout_oe` is what the pad layer
+    // turns into a bus driver, and it comes from the Agnus inside --
+    // so a wrapper that forgot to connect it would read every register
+    // correctly in simulation and drive nothing in the machine.
+    top->cpu_addr = A_VPOSR; top->cpu_we = 0; top->eval();
+    ck("the bus is driven for VPOSR", top->dout_oe != 0);
+    top->cpu_addr = A_BPLCON0; top->eval();
+    ck("and not for a write-only register", top->dout_oe == 0);
+
     // Bit 12 of the word is NTSC mode. On an ECS part that is not the
     // pin: it is BEAMCON0's PAL bit, which software writes -- an A500+
     // can be switched to 60 Hz from software and the identification

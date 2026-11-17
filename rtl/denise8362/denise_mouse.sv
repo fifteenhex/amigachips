@@ -42,6 +42,7 @@ module denise_mouse (
     input  var logic [8:1]  addr,
     input  var logic [15:0] din,
     output var logic [15:0] dout,
+    output var logic        dout_oe,     // this block is answering
 
     // Quadrature inputs, {port1 V, port1 H, port0 V, port0 H} with each
     // axis a pair: primary line and its quadrature partner.
@@ -97,6 +98,8 @@ module denise_mouse (
         else
             dout = 16'h0000;
     end
+
+    assign dout_oe = sel_joy0 | sel_joy1;
 
 endmodule
 

@@ -166,4 +166,40 @@ s = s.replace("                rga_addr <= A_SPR0POS[8:1] + 8\x27({ack_n, reg_se
               "                rga_addr <= A_SPR0POS[8:1] + 8\x27({3\x27d0, reg_sel});")
 '
 
+# ---- which addresses the chip answers ----------------------------------------
+
+mutate "the chip answers every address" agnus8367/agnus8367.sv '
+s = s.replace("    assign dout_oe = oe_beam | oe_dma;", "    assign dout_oe = 1\x27b1;")
+'
+
+mutate "the chip never answers at all" agnus8367/agnus8367.sv '
+s = s.replace("    assign dout_oe = oe_beam | oe_dma;", "    assign dout_oe = 1\x27b0;")
+'
+
+mutate "the beam counters are left out of the answer" agnus8367/agnus8367.sv '
+s = s.replace("    assign dout_oe = oe_beam | oe_dma;", "    assign dout_oe = oe_dma;")
+'
+
+mutate "DMACONR is left out of the answer" agnus8367/agnus8367.sv '
+s = s.replace("    assign dout_oe = oe_beam | oe_dma;", "    assign dout_oe = oe_beam;")
+'
+
+mutate "the answer is derived from the value, not the decode" agnus8367/agnus8367.sv '
+s = s.replace("    assign dout_oe = oe_beam | oe_dma;",
+              "    assign dout_oe = (dout != 16\x27h0000);")
+'
+
+# Against the addresses and not against `wr_vpos`/`wr_con`, which
+# carry `we`: a read sweep would never see those, and a mutation
+# nothing can see is reported NOT COVERED -- rightly.
+mutate "the beam block answers the write addresses too" agnus8367/agnus_beam.sv '
+s = s.replace("    assign dout_oe = sel_vposr | sel_vhposr;",
+              "    assign dout_oe = sel_vposr | sel_vhposr | (addr == A_VPOS[8:1]);")
+'
+
+mutate "DMACON answers as well as DMACONR" agnus8367/agnus_dma.sv '
+s = s.replace("    assign dout_oe = sel_conr;",
+              "    assign dout_oe = sel_conr | (addr == A_DMACON[8:1]);")
+'
+
 mut_summary

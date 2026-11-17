@@ -16,22 +16,38 @@ is signed off when the machine boots; a replacement has to behave as the
 die behaves, including the parts no software has exercised yet.
 
 So each chip here is built as two layers — a tested synchronous core,
-and a thin pad wrapper carrying the real pinout and the real per-pin
-drive types — and each one gets a testbench that can fail.
+and a thin pad wrapper carrying the bidirectional pads and the real
+per-pin drive types — and each one gets a testbench that can fail.
 
 ## Current state
 
-**Every chip has a core** — all twenty-four of them, OCS through AGA,
-each with a self-checking testbench and a mutation suite in which every
-known bug is put back and has to make the testbench fail.
+**Twenty-one chips, OCS through AGA, each with a core and a pad layer.**
+The core comes with a self-checking testbench and a mutation suite in
+which every known bug is put back and has to make the testbench fail.
+The pad layer carries the bidirectional pads, the drive type of every
+shared line — open drain, tri-state or push-pull — and the bus protocol
+at the pins; it is linted as a top module, which is all the cover a
+tristate can honestly be given. See **[doc/pads.md](doc/pads.md)**.
 
-**Two have a pad layer**: the CIA and Gary. Those are the two whose
-pinouts are in documents that can be read on this machine. A chip is
-only *done* in this project's own terms when it has both — see [the two
-deliverables](doc/roadmap.md#the-two-deliverables-and-what-each-chip-has)
-— so by that definition **2 are done and 22 are cores**, and the pad
-layer for the rest is blocked on pinouts rather than on RTL. A pad layer
-written without one would be a fabrication dressed as a deliverable.
+**Two have the pin numbering as well**: the CIA and Gary, whose pinouts
+are in documents that can be read on this machine. For the rest, the pin
+table would be a fabrication dressed as a deliverable, so each wrapper
+says in its header that the numbering is absent and leaves the mapping
+to a constraints file. A chip is only *done* in this project's own terms
+when it has all three — see [the deliverables](doc/roadmap.md#the-two-deliverables-and-what-each-chip-has)
+— so by that definition **2 are done and 19 are core-plus-pads**.
+
+Building the pad layers changed three cores, which is the sort of thing
+a pad layer is for. Agnus, Denise and Paula each gained a **`dout_oe`**
+— "this chip is answering" — because the chip bus cannot be driven from
+the read value: DMACONR reads zero with DMA off, CLXDAT reads zero when
+nothing collided, and VPOSR reads zero through the top field of a short
+frame, and all three are indistinguishable from "not my register". A
+core that drove the bus whenever its read value was non-zero would have
+worked in every simulation and fought the rest of the chipset in the
+machine. Each of those three now sweeps all 256 register addresses
+against the Hardware Reference Manual's list of readable registers, in
+both directions.
 
 Verified **in simulation only**; nothing here has been on an FPGA or in
 an Amiga yet.
@@ -45,9 +61,9 @@ has to be removed when the gap is closed.
 
 | | |
 |---|---|
-| **OCS** | [CIA 8520](doc/cia8520.md), [Gary 5719](doc/gary5719.md), [Paula 8364](doc/paula8364.md), [Denise 8362](doc/denise8362.md), [Agnus 8367](doc/agnus8367.md), [Fat Agnus 8370](doc/agnus8367.md#fat-agnus--8370--8371), [Buster](doc/buster.md), [Bridgette](doc/bridgette.md), keyboard 6570 |
-| **ECS** | [Fatter Agnus 8372A](doc/agnus_ecs.md), [Super Denise 8373](doc/denise_super.md), Gayle, [Budgie](doc/budgie.md), [Fat Gary](doc/fatgary.md), Ramsey, [Super Buster](doc/superbuster.md), [Amber](doc/amber.md), [DMAC](doc/dmac.md) |
-| **AGA** | [Alice 8374](doc/agnus_alice.md), [Lisa](doc/denise_lisa.md), Akiko |
+| **OCS** | [CIA 8520](doc/cia8520.md), [Gary 5719](doc/gary5719.md), [Paula 8364](doc/paula8364.md), [Denise 8362](doc/denise8362.md), [Agnus 8367](doc/agnus8367.md), [Fat Agnus 8370](doc/agnus8367.md#fat-agnus--8370--8371), [Buster](doc/buster.md), [Bridgette](doc/bridgette.md), [keyboard 6570](doc/kbd6570.md) |
+| **ECS** | [Fatter Agnus 8372A](doc/agnus_ecs.md), [Super Denise 8373](doc/denise_super.md), [Gayle](doc/gayle.md), [Budgie](doc/budgie.md), [Fat Gary](doc/fatgary.md), [Ramsey](doc/ramsey.md), [Super Buster](doc/superbuster.md), [Amber](doc/amber.md), [DMAC](doc/dmac.md) |
+| **AGA** | [Alice 8374](doc/agnus_alice.md), [Lisa](doc/denise_lisa.md), [Akiko](doc/akiko.md) |
 
 ```
 $ make check
@@ -59,11 +75,11 @@ $ make mutants
 mutants-cia8520:          all 16 mutations were caught
 mutants-gary5719:         all 22 mutations were caught
 mutants-paula_floppy:     all 24 mutations were caught
-...                               <- 41 suites, 747 mutations
-mutants-denise_lisa:      all 30 mutations were caught
+...                               <- 41 suites, 804 mutations
+mutants-denise_lisa:      all 43 mutations were caught
 ```
 
-**1559 checks across 41 testbenches, and all 747 mutations caught.**
+**1623 checks across 41 testbenches, and all 804 mutations caught.**
 
 Each chip's doc ends with its open questions — the things that need a
 board, a scope or a document rather than more thought.
@@ -72,7 +88,7 @@ board, a scope or a document rather than more thought.
 
 ```
 make check      every testbench -- this is the one to run
-make lint       Verilator -Wall over every chip and pin wrapper
+make lint       Verilator -Wall over every chip and every pad layer
 make mutants    put known bugs back and require a failure
 make area       yosys cell counts
 ```
@@ -103,6 +119,7 @@ rtl/<chip>/        <chip>.sv        the functional core
                    <chip>_pins.sv   pad layer: pinout and drive types
 tb/                self-checking testbenches and mutation scripts
 doc/<chip>.md      pinout, registers, what is verified, what is not
+doc/pads.md        what a pad layer asserts, and what it does not
 doc/roadmap.md     every chip in the family
 ```
 

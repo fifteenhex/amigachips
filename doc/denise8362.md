@@ -1,21 +1,28 @@
 # 8362 Denise — the display encoder
 
-Status: **all six blocks done and wired together as a chip.** Verified in
+Status: **core and pads** — all six blocks done and wired
+together as a chip. Verified in
 simulation only. OCS Denise; ECS Super Denise (8373) and AGA Lisa are
 separate entries in the roadmap.
+
+Pads: `rtl/denise8362/denise8362_pins.sv` — the electrical layer; the
+pin numbering is absent. See [pads.md](pads.md). An 8362 drives the
+chip bus for exactly three addresses and leaves $07C alone, which is
+what [Super Denise](denise_super.md#the-identification)'s detection
+depends on.
 
 A pixel pipeline. Bitplane data and sprite data arrive from Agnus, and a
 12-bit colour comes out.
 
 | Block | What it is | Status |
 |---|---|---|
-| **Bitplanes** | six shifters, BPLCON1 scroll, playfield assembly | **done** — 38 checks, 8 mutations, 545 cells / 290 flops |
+| **Bitplanes** | six shifters, BPLCON1 scroll, playfield assembly | **done** — 38 checks, 8 mutations, 635 cells / 293 flops |
 | **Sprites** | eight sprites, arming, attach | **done** — 28 checks, 9 mutations, 1316 cells / 380 flops |
-| **Priority** | who is in front: BPLCON2 | **done** — 18 checks, 8 mutations, 163 cells / 7 flops |
+| **Priority** | who is in front: BPLCON2 | **done** — 23 checks, 8 mutations, 214 cells / 8 flops |
 | **Collision** | CLXCON/CLXDAT | **done** — 18 checks, 9 mutations, 143 cells / 31 flops |
-| **Colour table** | 32 colour registers, HAM, EHB | **done** — 17 checks, 8 mutations, 1345 cells / 396 flops |
-| **Mouse** | JOY0DAT/JOY1DAT quadrature counters | **done** — 20 checks, 7 mutations, 301 cells / 52 flops |
-| **the chip** | `denise8362.sv` | **done** — 22 checks, 7 mutations, 3747 cells / 1156 flops |
+| **Colour table** | 32 colour registers, HAM, EHB | **done** — 17 checks, 8 mutations, 1483 cells / 408 flops |
+| **Mouse** | JOY0DAT/JOY1DAT quadrature counters | **done** — 20 checks, 7 mutations, 302 cells / 52 flops |
+| **the chip** | `denise8362.sv` | **done** — 33 checks, 18 mutations, 3998 cells / 1171 flops |
 
 The pipeline is: planes and sprites → priority → a 6-bit colour index →
 the colour table → RGB. Collision watches the same planes and sprites
@@ -26,9 +33,11 @@ pointer — Agnus owns all of those. Denise is told when a pixel is due,
 where the beam is (for the sprite comparison) and when a line starts
 (which resets HAM's hold register).
 
-**No pin wrapper yet.** Denise's interface is the RGA bus plus a shared
-16-bit data bus and the analogue RGB outputs, so it needs Agnus's side
-settled first.
+The pad layer is `rtl/denise8362/denise8362_pins.sv`. Denise's
+interface is the RGA bus plus a shared 16-bit data bus and the twelve
+digital RGB pins -- the DAC is on the board, so nothing here is
+analogue. The chip drives the data bus for exactly three addresses and
+leaves $07C alone, which is what Super Denise's detection depends on.
 
 ## Bitplanes
 

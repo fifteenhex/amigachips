@@ -203,4 +203,16 @@ s = s.replace("            mod_for = ((diw_vstart[0] ^ vpos[0]) != 1\x27b0) ? mo
               "            mod_for = (i % 2 == 0) ? mod1 : mod2;")
 '
 
+# ---- FMODE is one more address this part answers at ---------------------------
+
+mutate "FMODE answers without driving the bus" agnus8367/agnus_alice.sv '
+s = s.replace("    assign dout_oe = agnus_oe | (~cpu_we & (cpu_addr == A_FMODE[8:1]));",
+              "    assign dout_oe = agnus_oe;")
+'
+
+mutate "Alice drives the bus for every address" agnus8367/agnus_alice.sv '
+s = s.replace("    assign dout_oe = agnus_oe | (~cpu_we & (cpu_addr == A_FMODE[8:1]));",
+              "    assign dout_oe = 1\x27b1;")
+'
+
 mut_summary

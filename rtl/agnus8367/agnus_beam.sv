@@ -82,6 +82,11 @@ module agnus_beam #(
     input  var logic [8:1]  addr,
     input  var logic [15:0] din,
     output var logic [15:0] dout,
+    // Whether this block is answering, for the pad layer. VPOSR reads
+    // zero on an OCS part whenever the beam is in a short frame's top
+    // field, which is indistinguishable from an address that is not
+    // ours -- and only one of those may drive the chip bus.
+    output var logic        dout_oe,
 
     output var logic [8:0]  hpos,
     output var logic [10:0] vpos,        // eleven bits: ECS VTOTAL is
@@ -341,6 +346,8 @@ module agnus_beam #(
         else
             dout = 16'h0000;
     end
+
+    assign dout_oe = sel_vposr | sel_vhposr;
 
 endmodule
 

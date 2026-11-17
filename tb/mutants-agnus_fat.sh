@@ -140,4 +140,12 @@ s = s.replace("""        else
             clkdiv <= clkdiv;""")
 '
 
+# ---- the answer reaches the pins ---------------------------------------------
+
+mutate "the read enable is not connected through" agnus8367/agnus_fat.sv '
+s = s.replace("        .dout_oe(dout_oe),", "        .dout_oe(),")
+s = s.replace("    output var logic         dout_oe,    // this chip is answering",
+              "    output var logic         dout_oe = 1\x27b0,  // this chip is answering")
+'
+
 mut_summary

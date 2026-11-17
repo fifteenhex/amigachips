@@ -122,6 +122,47 @@ int main(int argc, char **argv) {
        (rd(A_VPOSR) & 0x07FF) == 0);
     ckx("a write-only register reads zero", rd(A_BPLCON0), 0x0000);
 
+    // ---- and which addresses the chip DRIVES the bus for ---------------------
+    //
+    // `dout_oe` is what the pad layer turns into a bus driver, so this
+    // set is the set of registers Agnus owns a readable copy of. An
+    // address driven that should not be is a collision with Denise or
+    // Paula on a real chip bus; an address not driven that should be is
+    // a register software reads as a floating bus. Neither is visible
+    // in `dout`: DMACONR reads zero with DMA off and VPOSR reads zero
+    // through the top field of a short frame.
+    static const int readable[] = {
+        0x002 >> 1,   // DMACONR
+        0x004 >> 1,   // VPOSR
+        0x006 >> 1,   // VHPOSR
+    };
+    int extra = 0, missing = 0;
+    for (int a = 0; a < 256; a++) {
+        bool want = false;
+        for (unsigned i = 0; i < sizeof readable / sizeof *readable; i++)
+            if (readable[i] == a) want = true;
+        top->cpu_addr = a; top->cpu_we = 0; top->eval();
+        bool got = top->dout_oe != 0;
+        if (got && !want) { if (!extra) printf("       first extra: $%03x\n", a << 1); extra++; }
+        if (!got && want) { if (!missing) printf("       first missing: $%03x\n", a << 1); missing++; }
+    }
+    ck("it drives the bus for no address it does not own", extra == 0);
+    ck("and for all three it does", missing == 0);
+
+    // The case that separates the decode from the value: a register of
+    // this chip's own that reads $0000. After reset the beam is at the
+    // top left, so VHPOSR answers zero -- and the bus must still be
+    // driven, because software is reading a register that exists. A
+    // core that drove the bus from `dout != 0` would leave it floating
+    // there, and a program waiting for a beam position would read
+    // whatever Denise last put on the bus instead. (DMACONR is no good
+    // for this: the blitter's BZERO bit is set after reset, so it
+    // never reads zero.)
+    reset_chip();
+    top->cpu_addr = A_VHPOSR; top->cpu_we = 0; top->eval();
+    ckx("VHPOSR reads zero with the beam at the top left", top->dout, 0x0000);
+    ck("and the bus is driven anyway", top->dout_oe != 0);
+
     printf("\nVERTB comes from the beam\n");
     reset_chip();
     seen_vertb = false;

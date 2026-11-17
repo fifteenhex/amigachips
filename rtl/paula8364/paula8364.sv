@@ -48,6 +48,12 @@ module paula8364 (
     input  var logic        we,
     input  var logic [15:0] din,
     output var logic [15:0] dout,
+    // WHETHER THIS CHIP IS ANSWERING. The read bus below is an OR of
+    // blocks that return zero for an address that is not theirs, so
+    // `dout` alone cannot tell "my register reads zero" from "not my
+    // register" -- and only the first of those may drive the chip bus.
+    // The pad layer needs the difference; see doc/pads.md.
+    output var logic        dout_oe,
 
     // ---- interrupt inputs from elsewhere in the machine ----
     input  var logic        int2,        // CIA-A /IRQ   -> PORTS
@@ -86,6 +92,7 @@ module paula8364 (
 );
 
     logic [15:0] dout_int, dout_audio, dout_floppy, dout_uart, dout_pots;
+    logic        oe_int, oe_audio, oe_floppy, oe_uart, oe_pots;
     logic [14:0] adkcon;
     logic [3:0]  aud_pending;
     logic        rbf_mirror;
@@ -96,6 +103,7 @@ module paula8364 (
     paula_int u_int (
         .clk(clk), .rst(rst),
         .addr(addr), .we(we), .din(din), .dout(dout_int),
+        .dout_oe(oe_int),
         .int2(int2), .int3(int3), .int6(int6),
         .vbl(vbl), .tbe(txint), .rbf(rxint),
         .dskblk(int_dskblk), .dsksyn(int_dsksyn), .aud(aud_int),
@@ -114,11 +122,13 @@ module paula8364 (
     );
 
     assign dout_audio = 16'h0000;   // the audio registers are write-only
+    assign oe_audio   = 1'b0;       // ...so the chip never answers there
 
     // ---- floppy, which also owns ADKCON -----------------------------------
     paula_floppy u_floppy (
         .clk(clk), .rst(rst), .cck(cck),
         .addr(addr), .we(we), .din(din), .dout(dout_floppy),
+        .dout_oe(oe_floppy),
         .rd_data(dsk_rd_data), .wr_data(dsk_wr_data), .wr_gate(dsk_wr_gate),
         .dma_req(dsk_dma_req), .dma_wr(dsk_dma_wr),
         .dma_dout(dsk_dma_dout), .dma_din(dsk_dma_din),
@@ -131,6 +141,7 @@ module paula8364 (
     paula_uart u_uart (
         .clk(clk), .rst(rst), .cck(cck),
         .addr(addr), .we(we), .din(din), .dout(dout_uart),
+        .dout_oe(oe_uart),
         .uartbrk(adkcon[11]), .rbf_mirror(rbf_mirror),
         .txint(txint), .rxint(rxint),
         .txd(txd), .rxd(rxd)
@@ -140,6 +151,7 @@ module paula8364 (
     paula_pots u_pots (
         .clk(clk), .rst(rst),
         .addr(addr), .we(we), .din(din), .dout(dout_pots),
+        .dout_oe(oe_pots),
         .hsync_tick(hsync_tick),
         .pot_in(pot_in), .pot_out(pot_out), .pot_oe(pot_oe)
     );
@@ -151,6 +163,13 @@ module paula8364 (
     // which the integration testbench checks directly rather than
     // assuming.
     assign dout = dout_int | dout_audio | dout_floppy | dout_uart | dout_pots;
+
+    // The same OR over the answers, which is the set of addresses this
+    // chip owns a READABLE register at. It comes from the same `sel_`
+    // wires that produce the values, one block along, so a block that
+    // gains a readable register gains it here too -- a second decode at
+    // this level would drift from the first the moment one changed.
+    assign dout_oe = oe_int | oe_audio | oe_floppy | oe_uart | oe_pots;
 
 endmodule
 

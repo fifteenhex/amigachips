@@ -1,8 +1,10 @@
 # Ramsey 390541 — the A3000/A4000 DRAM controller
 
-Status: **done** — 54 checks, 29 mutations. Verified in simulation only.
-`rtl/ramsey/ramsey.sv`. Pads: see
-[the two deliverables](roadmap.md#the-two-deliverables-and-what-each-chip-has).
+Status: **core and pads** — 54 checks, 29 mutations. Verified in simulation only.
+`rtl/ramsey/ramsey.sv`.
+
+Pads: `rtl/ramsey/ramsey_pins.sv` — the electrical layer; the pin numbering
+is absent. See [pads.md](pads.md).
 
 The memory controller for the 32-bit Amigas: row and column
 multiplexing, refresh on a timer, page mode, and the 68030's burst

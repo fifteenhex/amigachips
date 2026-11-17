@@ -1,7 +1,10 @@
 # Fat Gary 390540 — the A3000/A4000 bus controller
 
-Status: **done** — 62 checks, 31 mutations, 130 cells / 10 flops.
+Status: **core and pads** — 58 checks, 31 mutations, 130 cells / 10 flops.
 Verified in simulation only. `rtl/fatgary/fatgary.sv`.
+
+Pads: `rtl/fatgary/fatgary_pins.sv` — the electrical layer; the pin numbering
+is absent. See [pads.md](pads.md).
 
 Gary's job on a 32-bit machine, which turns out to be a different job.
 On a 68000 every cycle is 16 bits wide and ends with /DTACK; on a 68030
