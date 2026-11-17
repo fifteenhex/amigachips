@@ -1,10 +1,62 @@
 // paula8364_pins.sv - Paula's pads: the chip bus, the three interrupt
 // lines to the 68000, the floppy pins and the four pot pins.
 //
-// Read doc/pads.md first. Pin NUMBERS are absent: no document on this
-// machine gives Paula's pinout.
+// Read doc/pads.md first.
 //
-// Package: 48-pin DIP (8364 in an A500/A2000). Pin numbering: ABSENT.
+// PIN TABLE (DIP-48). Source: the *Amiga Hardware Reference Manual*,
+// Appendix J, "Custom Chip Pin Allocation List" -- the Paula table.
+// Fetched with Daniel's permission; a copy is in
+// /workspace/files/amigachips-refs/pinouts/.
+//
+//   01-07  D8-D2       data bus 8..2        I/O  <- `d[8:2]`
+//   08     VSS         ground
+//   09-10  D1-D0       data bus 1, 0        I/O  <- `d[1:0]`
+//   11     RES*        system reset         I    <- `rst`
+//   12     DMAL        DMA request          O    <- the request lines
+//   13-15  IPL0*-IPL2* interrupt to the CPU O    <- `ipl_n`
+//   16     INT2*       interrupt level 2    I    <- `int2`
+//   17     INT3*       interrupt level 3    I    <- `int3`
+//   18     INT6*       interrupt level 6    I    <- `int6`
+//   19-26  RGA8-RGA1   register address bus I    <- `addr`
+//   27     VCC         +5 V
+//   28     CCK         colour clock         I    <- `cck`
+//   29     CCKQ        colour clock delay   I
+//   30     AUDB        right audio          O    <- `aud_right`, as a DAC
+//   31     AUDA        left audio           O    <- `aud_left`
+//   32     POT0X       pot 0 X              I/O  <- `pot[0]`
+//   33     POT0Y       pot 0 Y              I/O  <- `pot[1]`
+//   34     VSSANA      analogue ground
+//   35     POT1X       pot 1 X              I/O  <- `pot[2]`
+//   36     POT1Y       pot 1 Y              I/O  <- `pot[3]`
+//   37     DKRD*       disk read data       I    <- `dsk_rd_data`
+//   38     DKWD*       disk write data      O    <- `dsk_wr_data`
+//   39     DKWE        disk write enable    O    <- `dsk_wr_gate`
+//   40     TXD         serial transmit      O    <- `txd`
+//   41     RXD         serial receive       I    <- `rxd`
+//   42-48  D15-D9      data bus 15..9       I/O  <- `d[15:9]`
+//
+// THREE THINGS THE TABLE SETTLES.
+//
+// **There is ONE DMAL pin**, not a request per channel: pin 12, "DMA
+// request line", an output. So the four audio requests and the disk
+// request are multiplexed onto one wire, and which channel is asking is
+// implied by the DMA SLOT the request lands in -- Agnus knows whose
+// turn it is. This core has them as separate `aud_dma_req[3:0]` and
+// `dsk_dma_req` lines, which is right for an FPGA and is NOT the real
+// interface. A RECORDED GAP, and the one that matters most for a
+// drop-in replacement: see doc/paula8364.md.
+//
+// **The audio outputs are analogue**: AUDA and AUDB are one pin each,
+// and the real part has current-output DACs behind them. `aud_left` and
+// `aud_right` here are the digital samples that would feed them.
+//
+// **The interrupt inputs are pins.** INT2*, INT3* and INT6* arrive from
+// the CIAs and the blitter, so an Amiga's whole interrupt structure
+// really does funnel through this chip -- which is why /IPL can be
+// push-pull (below).
+//
+// Package: 48-pin DIP (8364). Later machines have it in a 52-pin PLCC
+// (the A600's 8364R7), whose numbering this table does not give.
 //
 // DRIVE TYPES.
 //
@@ -48,14 +100,11 @@
 //   TXD, the floppy write pins, push-pull. RXD and the floppy read
 //             pin are inputs.
 //
-// WHAT THIS LAYER CANNOT SUPPLY. Paula's DMA request lines to Agnus
-// (`aud_dma_req`, `dsk_dma_req` and the data path with them) are real
-// pins on the real chip, but which pins, and what the handshake looks
-// like in clocks rather than in slots, is in the pinout document. They
-// are carried through here as the core's own interface. Likewise the
-// audio outputs: on the real part they are ANALOGUE, two current-output
-// DACs, and `aud_left`/`aud_right` are the digital samples that feed
-// them. See doc/paula8364.md.
+// WHAT THIS LAYER CANNOT SUPPLY. The single DMAL pin, as above: the
+// core's per-channel request lines would have to be multiplexed onto it
+// in the slot order Agnus expects, and what that order is belongs to
+// Agnus's slot table rather than to this chip's pinout. Carried through
+// as the core's own interface, and recorded as a gap.
 //
 // SPDX-License-Identifier: GPL-2.0-only
 // Copyright (C) 2026 amigachips contributors

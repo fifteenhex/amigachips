@@ -1,16 +1,17 @@
 # 8361 / 8367 Agnus — the address generator
 
-Status: **core and pads** — all six blocks done and wired
+Status: **done** — core, pads and the pin numbering — all six blocks done and wired
 together as a chip. Verified in
 simulation only. OCS Agnus (8361 NTSC / 8367 PAL); Fat Agnus, ECS Agnus
 and AGA Alice are separate entries in the roadmap.
 
-Pads: `rtl/agnus8367/agnus8367_pins.sv`, and
-`agnus_fat_pins.sv` for the Fat Agnus below — the electrical layer; the
-pin numbering is absent. See [pads.md](pads.md). The data pins are
-driven three ways here (an RGA register write, a chip RAM write, a read
-of one of Agnus's own three registers) and the wrapper's header says in
-which order and why.
+Pads: `rtl/agnus8367/agnus8367_pins.sv`, and `agnus_fat_pins.sv` for the
+Fat Agnus below — the electrical layer **and the pin numbering**, from
+the Hardware Reference Manual's Appendix J. See [pads.md](pads.md). The
+data pins are driven three ways here (an RGA register write, a chip RAM
+write, a read of one of Agnus's own three registers) and the wrapper's
+header says in which order and why; /HSY and /VSY are **bidirectional**,
+with ERSY deciding which end drives them.
 
 Agnus owns the chip RAM bus and the machine's sense of time. It counts
 the beam, hands out one memory cycle at a time, holds every DMA pointer
@@ -20,7 +21,7 @@ slows down when the display gets wide.
 
 | Block | What it is | Status |
 |---|---|---|
-| **Beam counters** | the two counters, sync, VPOSR/VHPOSR, interlace | **done** — 206 cells / 19 flops |
+| **Beam counters** | the two counters, sync, VPOSR/VHPOSR, interlace, ERSY | **done** — 59 checks, 25 mutations, 248 cells / 22 flops |
 | **DMA allocator** | DMACON and the time-slot arbitration | **done** — the manual's counts and priority order |
 | **Bitplane DMA** | pointers, modulos, the display and fetch windows | **done** |
 | **Pointer DMA** | sprite, audio and disk pointers | **done** |

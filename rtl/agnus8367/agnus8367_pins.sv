@@ -1,9 +1,59 @@
 // agnus8367_pins.sv - Agnus's pads: the chip bus, the RGA bus, and the
 // three-wire arbitration.
 //
-// Read doc/pads.md first. Pin NUMBERS are absent.
+// Read doc/pads.md first.
 //
-// Package: 84-pin PLCC (8367 in an A1000/A2000). Pin numbering: ABSENT.
+// PIN TABLE (DIP-48). Source: the *Amiga Hardware Reference Manual*,
+// Appendix J, "Custom Chip Pin Allocation List" -- the Original Agnus
+// table. Fetched with Daniel's permission; a copy is in
+// /workspace/files/amigachips-refs/pinouts/.
+//
+//   01-09  D8-D0      data bus 8..0         I/O  <- `d[8:0]`
+//   10     VCC        +5 V
+//   11     RES*       system reset          I    <- `rst`
+//   12     INT3*      interrupt level 3     O    <- `int_blit`
+//   13     DMAL       DMA request line      I    <- Paula's requests
+//   14     BLS*       blitter slowdown      I
+//   15     DBR*       data bus request      O    <- the CPU handshake
+//   16     ARW*       Agnus RAM write       O    <- `mem_wr`
+//   17-24  RGA8-RGA1  register address bus  I/O  <- `rga_addr`, `addr`
+//   25     CCK        colour clock          I    <- `cck`
+//   26     CCKQ       colour clock delay    I
+//   27     VSS        ground
+//   28-36  DRA0-DRA8  DRAM address bus      O    RECORDED GAP, below
+//   37     LP*        light pen input       I    RECORDED GAP
+//   38     VSY*       vertical sync         I/O  <- `vsync` / `vsy_n`
+//   39     CSY*       composite sync        O    RECORDED GAP
+//   40     HSY*       horizontal sync       I/O  <- `hsync` / `hsy_n`
+//   41     VSS        ground
+//   42-48  D15-D9     data bus 15..9        I/O  <- `d[15:9]`
+//
+// THE RGA BUS IS I/O ON THIS PART, which is worth stopping at: on Fat
+// Agnus it is an output (pins 26-33, "O"). An 8367 can be a SLAVE on
+// the register bus -- the CPU writes Agnus's own registers through it --
+// where a Fat Agnus has the processor address bus on its own pins and
+// decodes internally. So this wrapper's `addr` input and `rga_addr`
+// output are the same eight pins, and a replacement has to turn them
+// round.
+//
+// /HSY AND /VSY ARE BIDIRECTIONAL, and that is what ERSY is for: Agnus
+// drives them normally and a genlock drives them when BPLCON0's ERSY
+// bit hands the counters over. The pad layer below does exactly that --
+// the output enable is `~ersy` -- which is the only place in this
+// project where a pin's DIRECTION is decided by a register bit. See
+// doc/agnus8367.md#ersy-letting-a-genlock-drive-the-counters.
+//
+// THE DRAM ADDRESS IS A RECORDED GAP. The real 8367 drives a 9-bit
+// multiplexed DRAM address (DRA0-DRA8) and an ARW* write strobe, and
+// the board's logic makes /RAS and /CAS from the colour clock phases.
+// This core has a 20-bit word address and a request/acknowledge pair
+// instead, which is the right interface for an FPGA and is not the
+// chip's. Fat Agnus is the part that absorbed the whole controller --
+// see rtl/agnus8367/agnus_fat_pins.sv, where /RAS and /CAS are real
+// pins -- so the multiplexing exists in this project, just not on this
+// part. doc/agnus8367.md says so.
+//
+// Package: 48-pin DIP.
 //
 // AGNUS IS THE HARD ONE, because it drives TWO buses and shares a third
 // with the CPU:
@@ -27,21 +77,24 @@
 //             and why `rga_data` and the memory data path are the same
 //             sixteen pins on the real part.
 //
-//   the arbitration: /DBR tells Gary the chipset wants the bus and
-//             /BLS asks for a blitter slowdown. On the real part these
-//             are what stop the 68000; here they are the core's
+//   /DBR      push-pull, pin 15: Agnus telling Gary the chipset wants
+//             the bus. /BLS (pin 14) is the blitter slowdown coming
+//             back the other way. Here they are the core's
 //             `cpu_req`/`cpu_ack` pair, which is the same handshake one
-//             level up. See "what this layer cannot supply".
+//             level up.
 //
-// WHAT THIS LAYER CANNOT SUPPLY. Which pins carry the DMA handshakes to
-// Paula, and what /DBR's timing is relative to the colour clock, is in
-// the pinout document. The core's request/acknowledge pairs are carried
-// through unchanged rather than renamed into pins that might not exist.
+//   /HSY,     BIDIRECTIONAL, pins 40 and 38, and the direction is
+//   /VSY      ERSY's: driven by Agnus unless software has handed the
+//             counters to a genlock. Open drain would not do -- the
+//             video slot has them 47 ohm terminated (the A4000/A3000
+//             Hardware Developer Notes §14.2.3), so they are driven
+//             both ways, by one end at a time.
 //
-// An 8367 has NO DRAM CONTROLLER: the memory interface here is a word
-// address and a request, and the RAS/CAS multiplexing is the board's
-// job. Fat Agnus is the part that absorbed it; see
-// rtl/agnus8367/agnus_fat_pins.sv.
+// WHAT THIS LAYER CANNOT SUPPLY. DMAL is ONE pin (13), an input, where
+// this core has `dsk_req`, `aud_req[3:0]` and the acknowledgements as
+// separate lines -- the real interface multiplexes them and the slot
+// decides whose turn it is. Paula's side of the same gap is in
+// rtl/paula8364/paula8364_pins.sv.
 //
 // SPDX-License-Identifier: GPL-2.0-only
 // Copyright (C) 2026 amigachips contributors
@@ -64,8 +117,6 @@ module agnus8367_pins #(
     // are INPUTS -- a genlock drives the Amiga's counters, not the
     // other way round. See doc/agnus8367.md.
     input  var  logic         ersy,
-    input  var  logic         hsy_n,
-    input  var  logic         vsy_n,
 
     // ---- the chip bus ----
     input  var  logic         cpu_we,
@@ -96,6 +147,14 @@ module agnus8367_pins #(
     output wire logic         cpu_ack,
 
     // ---- the beam, to Denise and the video output ----
+    //
+    // /HSY and /VSY are ONE PIN EACH, bidirectional: driven by Agnus
+    // normally and by a genlock under ERSY. `hsync`/`vsync` are the
+    // core's generated sync and are brought out as well, because an
+    // FPGA design wants them without the tri-state.
+    inout  tri   logic        hsy_n,
+    inout  tri   logic        vsy_n,
+
     output wire logic [8:0]   hpos,
     output wire logic [10:0]  vpos,
     output wire logic         line_start,
@@ -118,6 +177,7 @@ module agnus8367_pins #(
 
     logic [15:0] dout, rga_data, mem_dout;
     logic        dout_oe;
+    logic        hsync_core, vsync_core;
 
     agnus8367 #(.ECS(ECS), .AGA(AGA)) u_agnus (
         .clk         (clk),
@@ -126,6 +186,8 @@ module agnus8367_pins #(
         .ntsc        (ntsc),
         .lace        (lace),
         .ersy        (ersy),
+        // THE PINS, not the core's own sync: under ERSY the genlock
+        // drives them and Agnus reads them.
         .hsy_n       (hsy_n),
         .vsy_n       (vsy_n),
         .cpu_we      (cpu_we),
@@ -154,8 +216,8 @@ module agnus8367_pins #(
         .vpos        (vpos),
         .line_start  (line_start),
         .diw_active  (diw_active),
-        .hsync       (hsync),
-        .vsync       (vsync),
+        .hsync       (hsync_core),
+        .vsync       (vsync_core),
         .hblank      (hblank),
         .vblank      (vblank),
         .lof         (lof),
@@ -167,6 +229,18 @@ module agnus8367_pins #(
         .int_vertb   (int_vertb),
         .int_blit    (int_blit)
     );
+
+    // The sync pins: an output unless software has handed the counters
+    // to a genlock, which is ERSY. Note that this is the chip's own
+    // sync inverted onto an active-low pin, and that releasing the pin
+    // is not the same as driving it high -- the board has a 47 ohm
+    // terminator, and two drivers on it would be two 47 ohm sources
+    // fighting.
+    assign hsy_n = ersy ? 1'bz : ~hsync_core;
+    assign vsy_n = ersy ? 1'bz : ~vsync_core;
+
+    assign hsync = hsync_core;
+    assign vsync = vsync_core;
 
     // THE THREE WAYS THIS CHIP DRIVES THE DATA BUS, in priority order:
     //

@@ -29,13 +29,23 @@ shared line — open drain, tri-state or push-pull — and the bus protocol
 at the pins; it is linted as a top module, which is all the cover a
 tristate can honestly be given. See **[doc/pads.md](doc/pads.md)**.
 
-**Two have the pin numbering as well**: the CIA and Gary, whose pinouts
-are in documents that can be read on this machine. For the rest, the pin
-table would be a fabrication dressed as a deliverable, so each wrapper
-says in its header that the numbering is absent and leaves the mapping
-to a constraints file. A chip is only *done* in this project's own terms
-when it has all three — see [the deliverables](doc/roadmap.md#the-two-deliverables-and-what-each-chip-has)
-— so by that definition **2 are done and 19 are core-plus-pads**.
+**Eight have the pin numbering as well**: the CIA and Gary from their
+own datasheets, and Agnus, Fat Agnus, the ECS Agnus, Denise, Super
+Denise and Paula from the *Amiga Hardware Reference Manual*'s Appendix J,
+"Custom Chip Pin Allocation List". Each of those wrappers carries the
+table pin by pin, with the mapping to its own ports and with the three
+places the appendix is itself incomplete named rather than filled in.
+For the other thirteen the pin table would be a fabrication dressed as
+a deliverable, so each wrapper says in its header that the numbering is
+absent and leaves the mapping to a constraints file. A chip is only
+*done* in this project's own terms when it has all three — see
+[the deliverables](doc/roadmap.md#the-two-deliverables-and-what-each-chip-has)
+— so by that definition **8 are done and 13 are core-plus-pads**.
+
+The **Zorro II and III slot** is fully known as well — all 100 pins in
+all four bus modes, and the four drive groups, from the *Zorro III Bus
+Specification* — so a backplane can be built even where the controller
+chip's own package cannot be matched. See [doc/zorro.md](doc/zorro.md).
 
 Building the pad layers changed three cores, which is the sort of thing
 a pad layer is for. Agnus, Denise and Paula each gained a **`dout_oe`**

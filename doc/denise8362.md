@@ -1,12 +1,14 @@
 # 8362 Denise — the display encoder
 
-Status: **core and pads** — all six blocks done and wired
+Status: **done** — core, pads and the pin numbering — all six blocks done and wired
 together as a chip. Verified in
 simulation only. OCS Denise; ECS Super Denise (8373) and AGA Lisa are
 separate entries in the roadmap.
 
-Pads: `rtl/denise8362/denise8362_pins.sv` — the electrical layer; the
-pin numbering is absent. See [pads.md](pads.md). An 8362 drives the
+Pads: `rtl/denise8362/denise8362_pins.sv` — the electrical layer **and
+the pin numbering**, from the Hardware Reference Manual's Appendix J,
+whose mouse pins are incomplete and are flagged there. See
+[pads.md](pads.md). An 8362 drives the
 chip bus for exactly three addresses and leaves $07C alone, which is
 what [Super Denise](denise_super.md#the-identification)'s detection
 depends on.

@@ -1,13 +1,14 @@
 # 8364 Paula — ports, audio, UART, interrupts
 
-Status: **core and pads** — all five blocks done and wired
+Status: **done** — core, pads and the pin numbering — all five blocks done and wired
 together as a chip. Verified
 in simulation only. The floppy block's MFM precompensation and
 word-sync-gated DMA are deliberately not implemented and are recorded
 below; everything else, audio modulation included, is here.
 
-Pads: `rtl/paula8364/paula8364_pins.sv` — the electrical layer; the pin
-numbering is absent. See [pads.md](pads.md).
+Pads: `rtl/paula8364/paula8364_pins.sv` — the electrical layer **and the
+pin numbering**, from the Hardware Reference Manual's Appendix J. See
+[pads.md](pads.md).
 
 | Block | What it is | Status |
 |---|---|---|

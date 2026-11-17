@@ -44,23 +44,42 @@ Three things, and each is a claim about the real chip:
 
 ## What a pad layer does NOT assert
 
-**Pin numbers**, except where a document gives them. Only two chips
-here have one: the CIA, from the 6526/8520 datasheets, and Gary, from
-the Commodore *A500/A2000 Gary Specification*. Those two wrappers carry
-a full pin table, and they are the two chips this project calls
-**done**.
+**Pin numbers**, except where a document gives them. Eight chips here
+have one:
 
-For every other chip the pin table would be a fabrication. A package
-and a pin count can be read off a photograph of a board; which signal
-is on pin 23 cannot, and a replacement built on a guessed pinout is a
-part that shorts a supply into an output the first time it is powered.
-So those wrappers carry the electrical layer and the signal names, say
-in their header that the numbering is absent, and leave the mapping to
-a constraints file written by whoever has the document.
+| | From |
+|---|---|
+| CIA 8520 | the 6526/8520 datasheets |
+| Gary 5719 | the Commodore *A500/A2000 Gary Specification* |
+| Agnus, Fat Agnus, the ECS Agnus | the *Amiga Hardware Reference Manual*, Appendix J |
+| Denise, Super Denise, Paula | the same appendix |
+
+Those wrappers carry the table pin by pin in their header, with the
+mapping to the wrapper's own ports. **Where the document is itself
+incomplete the wrapper says so rather than filling the gap in**: the
+appendix gives Denise four mouse pins where quadrature needs eight, and
+gives Fat Agnus's pin 18 three different signals while omitting six
+others. Reproducing a damaged table honestly is more useful than
+repairing it by inference, because the repair would be indistinguishable
+from the document in a year's time.
+
+For the other thirteen chips the pin table would be a fabrication. A
+package and a pin count can be read off a photograph of a board; which
+signal is on pin 23 cannot, and a replacement built on a guessed pinout
+is a part that shorts a supply into an output the first time it is
+powered. So those wrappers carry the electrical layer and the signal
+names, say in their header that the numbering is absent, and leave the
+mapping to a constraints file written by whoever has the document.
+
+**The expansion bus is a different case.** The Zorro II and III *slot*
+is fully specified — all 100 pins in all four bus modes, with the drive
+type of every one — so [Buster](buster.md) and
+[Super Buster](superbuster.md) have the bus they talk to even though
+their own packages are unmapped. See [zorro.md](zorro.md).
 
 That is why the roadmap has **two** columns rather than one: `pads` for
 the electrical layer, which is here for every chip, and `pinout` for the
-numbering, which is here for two.
+numbering, which is here for eight.
 
 ## How it is verified, and why that is weaker
 

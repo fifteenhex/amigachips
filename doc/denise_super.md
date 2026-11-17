@@ -1,14 +1,15 @@
 # 8373 Super Denise — the ECS display chip
 
-Status: **core and pads** — 45 checks, 32 mutations, 4090 cells / 1177 flops (an
+Status: **done** — core, pads and the pin numbering — 45 checks, 32 mutations, 4090 cells / 1177 flops (an
 8362 is 3866 / 1156, so ECS costs 224 cells and 21 flops). Verified in
 simulation only. `rtl/denise8362/denise_super.sv` is the tie-off; the
 behaviour lives in `denise8362.sv` and `denise_priority.sv` behind an
 `ECS` parameter, and the rest is [Denise](denise8362.md).
 
-Pads: `rtl/denise8362/denise_super_pins.sv` — the electrical layer; the pin
-numbering is absent (pin-compatible with an 8362, whose numbering is also
-absent). See [pads.md](pads.md).
+Pads: `rtl/denise8362/denise_super_pins.sv` — the electrical layer **and
+the pin numbering**: the 8373 is pin-compatible with the 8362, whose
+table is in Appendix J, and pin 34 is the one difference. See
+[pads.md](pads.md).
 
 **Pin-compatible with an 8362** in both its packages, which is why it is
 a drop-in upgrade on an A500 — and why everything it adds had to fit

@@ -65,18 +65,40 @@ only one of them may drive the bus. Each of those chips now sweeps all
 256 register addresses against the Hardware Reference Manual's list of
 readable registers, in both directions.
 
-**Two have pin numbering**: the CIA and Gary, whose pinouts are in
-documents that can be read on this machine (the 6526/8520 datasheets and
-the A500/A2000 Gary Specification). For the rest the pin table would be
-a fabrication, so the wrappers say so in their header and leave the
-mapping to a constraints file. **That makes 2 chips "done" and the rest
-"core+pads" by this file's own definition**, and the README says the
-same.
+**Eight have pin numbering**: the CIA and Gary from their own
+datasheets, and Agnus, Fat Agnus, the ECS Agnus, Denise, Super Denise
+and Paula from the *Amiga Hardware Reference Manual*'s Appendix J,
+"Custom Chip Pin Allocation List", fetched with Daniel's permission. Each
+of those wrappers carries the table in its header, pin by pin, with the
+mapping to its own ports.
 
-What would change that is documents, not RTL: the Amiga Hardware
-Reference Manual's pinout appendix, the Zorro II and III specifications,
-and the A3000/A4000 schematics. Fetching anything needs the user's
-permission, every time, so it is an offer rather than a plan.
+**`✓*` means the appendix is incomplete there and the wrapper says
+where.** Three places:
+
+* **Denise's mouse pins.** The appendix gives four (M0H, M0V, M1H, M1V)
+  where quadrature decoding needs two signals per axis, so eight. Either
+  the table is abbreviated or the second phase arrives elsewhere.
+* **Fat Agnus's pin 18**, which the table gives as DMAL *and* RD1 *and*
+  RST*, and its pins 15, 16, 42, 58, 82 and 83, which are absent
+  (power and ground, presumably).
+* **The ECS Agnus in its 120-pin PQFP** (an A600 or A1200's 8375). The
+  appendix's table is the 84-pin PLCC, which the 8372A and the PLCC 8375
+  share; the PQFP's numbering is not in it.
+
+For the rest the chip's own pin table would still be a fabrication, so
+those wrappers say so and leave the mapping to a constraints file. The
+Zorro **slot** is a different matter and is fully known — see
+[zorro.md](zorro.md) — so a backplane can be built even though Super
+Buster's package cannot be matched.
+
+**That makes 8 chips "done" and 13 "core+pads"** by this file's own
+definition, and the README says the same.
+
+What would still change things is documents, not RTL: a pinout for
+Alice, Lisa, Akiko, Gayle, Budgie, Ramsey, Fat Gary, the two Busters,
+Bridgette, Amber, the DMAC or the keyboard MCU; and the A3000/A4000
+schematics for the places where the appendix is damaged. Fetching
+anything needs the user's permission, every time.
 
 ## OCS — A1000, A500, A2000
 
@@ -84,10 +106,10 @@ permission, every time, so it is an offer rather than a plan.
 |---|---|---|---|---|---|---|
 | **CIA** | 8520 ×2 | keyboard, mouse buttons, parallel + serial handshake, floppy control latch, timers, /INT2 and /INT6 | ✓ | ✓ | ✓ | — |
 | **Gary** | 5719 | bus glue: chip-select decode, /DTACK and /VPA generation, ROM overlay, floppy signal steering, reset | ✓ | ✓ | ✓ | — |
-| **Paula** | 8364 | 4-channel audio DMA with modulation, the disk bit shifter, serial UART, the interrupt controller, paddle inputs | ✓ | ✓ | — | MFM write precompensation (an analogue pin delay) |
-| **Denise** | 8362 | bitplane shifters, 8 sprites, playfield priority, collision detection, HAM, the colour table | ✓ | ✓ | — | — |
-| **Agnus** | 8361/8367 | DMA slots, beam counters, copper, blitter (fill and line), bitplane and sprite DMA, audio and disk pointers, refresh, ERSY external sync | ✓ | ✓ | — | — |
-| **Fat Agnus** | 8370 / 8371 | Agnus plus a DRAM controller and clock generation, 512K chip RAM | ✓ | ✓ | — | — |
+| **Paula** | 8364 | 4-channel audio DMA with modulation, the disk bit shifter, serial UART, the interrupt controller, paddle inputs | ✓ | ✓ | ✓ | MFM write precompensation (an analogue pin delay) |
+| **Denise** | 8362 | bitplane shifters, 8 sprites, playfield priority, collision detection, HAM, the colour table | ✓ | ✓ | ✓ | — |
+| **Agnus** | 8361/8367 | DMA slots, beam counters, copper, blitter (fill and line), bitplane and sprite DMA, audio and disk pointers, refresh, ERSY external sync | ✓ | ✓ | ✓ | — |
+| **Fat Agnus** | 8370 / 8371 | Agnus plus a DRAM controller and clock generation, 512K chip RAM | ✓ | ✓ | ✓ | — |
 | **Buster** | 5721 (?) | Zorro II arbitration and bus buffers | ✓ | ✓ | — | /SLAVEn and XRDY on an A2000, if they pass through here ([why](buster.md#what-needs-a-document)) |
 | **Keyboard MCU** | 6500/1, 6570-036 | the KDAT/KCLK protocol into CIA-A, the handshake and resend, the reset warning | ✓ | ✓ | — | — |
 | **Bridgette** | 8242 (?) | A3000 bus buffer: /UDS and /LDS from SIZ and A0, byte lanes | ✓ | ✓ | — | the 8-bit ports' byte lanes |
@@ -102,8 +124,8 @@ Docs: [cia8520](cia8520.md), [gary5719](gary5719.md),
 
 | Chip | Part | Function | core | pads | pinout | gaps |
 |---|---|---|---|---|---|---|
-| **Fat(ter) Agnus** | 8372A / 8375 | 1 MB or 2 MB chip RAM, the programmable beam, DIWHIGH | ✓ | ✓ | — | BEAMCON0's sync polarities, HCENTER |
-| **Super Denise** | 8373 | border blank, sprites in the border, KILLEHB, super-hires, the genlock bits and /ZD | ✓ | ✓ | — | ZDCTL/ZDBPSEL (a bitplane as the keying source) |
+| **Fat(ter) Agnus** | 8372A / 8375 | 1 MB or 2 MB chip RAM, the programmable beam, DIWHIGH | ✓ | ✓ | ✓* | BEAMCON0's sync polarities, HCENTER |
+| **Super Denise** | 8373 | border blank, sprites in the border, KILLEHB, super-hires, the genlock bits and /ZD | ✓ | ✓ | ✓ | ZDCTL/ZDBPSEL (a bitplane as the keying source) |
 | **Gayle** | 5721 / 391010 (?) | Gary's job on an A600/A1200, plus IDE, PCMCIA and ROM mapping | ✓ | ✓ | — | — |
 | **Budgie** | 390537 (?) | A1200 decode, port sizes, holding the CPU off the chip bus | ✓ | ✓ | — | a bus timeout, if it has one |
 | **Fat Gary** | 390540 | A3000/A4000 32-bit decode, port sizes, the bus timeout, /RAMSLOT and /FPUCS | ✓ | ✓ | — | it cannot see anyone else's /DSACK |
