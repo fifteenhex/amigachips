@@ -98,6 +98,9 @@ module denise_super (
         .addr(addr),
         .we(we),
         .din(din),
+        // An 8373 has sixteen data pins, like the 8362 it replaces.
+        .din_hi(16'd0),
+        .wide(1'b0),
         .dout(dout),
         .dout_oe(dout_oe),
         .pix_en(pix_en),

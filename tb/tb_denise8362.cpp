@@ -78,6 +78,7 @@ static void line_start() {
 }
 
 static void reset_chip() {
+    top->wide = 0; top->din_hi = 0;
     top->rst = 1; top->we = 0; top->addr = 0; top->din = 0;
     top->pix_en = 0; top->hpos = 0x1FF; top->line_start = 0;
     top->quad_a = 0; top->quad_b = 0; top->ext_blank = 0;
@@ -292,6 +293,27 @@ int main(int argc, char **argv) {
     ck("and the bus is driven anyway", top->dout_oe != 0);
 
     // ---- what the rest of the machine is told ------------------------------
+    // ---- the wide bus is Lisa's, not this part's ----------------------------
+    //
+    // An 8362 has sixteen data pins. The core takes `din_hi` and
+    // `wide` because Lisa shares this module, and an OCS build must
+    // ignore both: a part that took the wide path would assemble two
+    // words from a bus that only ever carries one, and every other
+    // pixel would be whatever was left on the upper half.
+    printf("\nthe wide bus is Lisa's, not an 8362's\n");
+    reset_chip();
+    wr(A_BPLCON0, 0x1000);               // one plane
+    wr(A_BPLCON2, 0x0000);
+    wr_color(0, 0x111);
+    wr_color(1, 0xF00);
+    top->wide = 1; top->din_hi = 0xFFFF; top->eval();
+    wr_plane(0, 0x8000);                 // one pixel, at the left
+    ck16("the first pixel is the word's MSB, as always", pixel(), 0xF00);
+    bool rest_blank = true;
+    for (int i = 1; i < 16; i++) if (pixel() != 0x111) rest_blank = false;
+    ck("and the upper half of the bus is ignored", rest_blank);
+    top->wide = 0; top->din_hi = 0; top->eval();
+
     printf("\nexported state\n");
     reset_chip();
     wr(A_BPLCON0, 0x800C);              // HIRES | LPEN | LACE

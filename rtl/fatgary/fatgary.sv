@@ -141,6 +141,42 @@ module fatgary #(
     output var logic [1:0]  dsack_n,      // {DSACK1, DSACK0}
     output var logic        berr_n,
 
+    // ---- the clocks ----
+    //
+    // THE PIN TABLE SAYS THIS CHIP IS A CLOCK DISTRIBUTOR, and that is
+    // not a detail: the A3000 Rev 9 schematic's U110 has CPUCLK (43),
+    // CLKOUT (80), CLK90 (70), XCLK (82), XCLKEN (81), 28M (68), 7M
+    // (67), CCK (65), CCKQ (75), CDAC (66) and ECLK (64). A machine
+    // whose Fat Gary has died has no timing at all, which is why it
+    // looks dead rather than merely confused.
+    //
+    // The divisions are the Amiga's, and they are the same ones Fat
+    // Agnus makes on a 16-bit machine (see
+    // rtl/agnus8367/agnus_fat.sv): 28 MHz in, 7 MHz and the colour
+    // clock out, with CCKQ and CDAC the quarter-cycle-shifted copies
+    // the chipset needs for its two phases. `clk` stands in for the
+    // crystal here, as it does there.
+    //
+    // E IS DIFFERENT and is the one worth care: the 68000's E clock is
+    // "four 7M clocks high, six clocks low" (the A4000/A3000 Hardware
+    // Developer Notes §4.2) -- a ten-clock period that is NOT
+    // symmetrical, because 6800 peripherals want a long low phase to
+    // settle in. A divide-by-ten with a 50% duty cycle would run the
+    // CIAs at the right rate and violate their timing.
+    output var logic        c7m,
+    output var logic        cck,
+    output var logic        cckq,
+    output var logic        cdac,
+    output var logic        eclk,
+
+    // XCLK replaces the crystal when a genlock supplies a line-locked
+    // one; XCLKEN is its enable, active low. This core reports the
+    // selection rather than switching a clock -- an FPGA does that in a
+    // clock manager, not in logic -- so `xclk_sel` says which source
+    // the board should be using.
+    input  var logic        xclken_n,
+    output var logic        xclk_sel,
+
     // ---- the A3000's rekick flag, for whatever reads it ----
     output var logic        coldstart
 );
@@ -262,6 +298,51 @@ module fatgary #(
     end
 
     assign coldstart = coldstart_q;
+
+    // ---- clock generation -------------------------------------------------------
+    //
+    // A two-bit divider gives 7M and the colour clock; the shifted
+    // copies are the same counter read half a step later, which is what
+    // "trails by 90 degrees" means at this resolution.
+    logic [1:0] clkdiv;
+
+    always_ff @(posedge clk) begin
+        if (rst) clkdiv <= 2'd0;
+        else     clkdiv <= clkdiv + 2'd1;
+    end
+
+    assign c7m  = clkdiv[0];
+    assign cck  = clkdiv[1];
+    assign cdac = ~clkdiv[0];            // 7M shifted by half its period
+    assign cckq = clkdiv[1] ^ clkdiv[0]; // the colour clock, quarter late
+
+    assign xclk_sel = ~xclken_n;
+
+    // E: ten 7M clocks, FOUR HIGH AND SIX LOW. Counted on the rising
+    // edge of 7M, which is the only edge the 68000 specifies it
+    // against.
+    logic [3:0] ecount;
+    logic       eclk_q;
+    logic       c7m_q;
+
+    always_ff @(posedge clk) begin
+        if (rst) begin
+            ecount <= 4'd0;
+            eclk_q <= 1'b0;
+            c7m_q  <= 1'b0;
+        end else begin
+            c7m_q <= c7m;
+            if (c7m & ~c7m_q) begin      // a rising edge of 7M
+                ecount <= (ecount == 4'd9) ? 4'd0 : ecount + 4'd1;
+                // High for FOUR of the ten and low for six: the count
+                // is the phase, and the threshold is six rather than
+                // five because the low phase is the long one.
+                eclk_q <= (ecount >= 4'd6);
+            end
+        end
+    end
+
+    assign eclk = eclk_q;
 
     always_comb begin
         if (sel_toenb)          dout = {toenb, 7'b0000000};

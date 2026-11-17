@@ -291,4 +291,45 @@ s = s.replace("    assign dout_oe = (AGA != 0) & ~we & sel;",
               "    assign dout_oe = (AGA != 0) & sel;")
 '
 
+# ---- the 32-bit data bus -----------------------------------------------------
+#
+# Lisa has D0-D31 where Denise has sixteen, so a 64-bit fetch is two
+# writes. The equivalence check in the testbench -- the same 64 pixels
+# both ways -- is what these mutate against.
+
+mutate "the wide bus is ignored" denise8362/denise_bitplanes.sv '
+s = s.replace("    wire [2:0] step = wide ? 3\x27d2 : 3\x27d1;",
+              "    wire [2:0] step = 3\x27d1;")
+s = s.replace("""                latch[p]  <= wide ? SW\x27({latch[p], din_hi, din})
+                                  : SW\x27({latch[p], din});""",
+"""                latch[p]  <= SW\x27({latch[p], din});""")
+'
+
+mutate "the halves of a long word are swapped" denise8362/denise_bitplanes.sv '
+s = s.replace("latch[p]  <= wide ? SW\x27({latch[p], din_hi, din})",
+              "latch[p]  <= wide ? SW\x27({latch[p], din, din_hi})")
+s = s.replace("        wire [SW-1:0] fresh = wide ? SW\x27({latch[p], din_hi, din})",
+              "        wire [SW-1:0] fresh = wide ? SW\x27({latch[p], din, din_hi})")
+'
+
+mutate "a wide write counts as one word" denise8362/denise_bitplanes.sv '
+s = s.replace("                wcount[p] <= (wcount[p] == words - step) ? 3\x27d0\n                                                         : wcount[p] + step;",
+              "                wcount[p] <= (wcount[p] == words - step) ? 3\x27d0\n                                                         : wcount[p] + 3\x27d1;")
+'
+
+# (A mutation that removed the AGA gate on `wide` would do nothing
+# here, where AGA is 1. It lives in mutants-denise8362.sh, against an
+# OCS part that must ignore the pin.)
+
+mutate "the load still waits for four narrow words" denise8362/denise_bitplanes.sv '
+s = s.replace("              & (wcount[0] == words - step);",
+              "              & (wcount[0] == words - 3\x27d1);")
+'
+
+mutate "only the fresh word knows the bus is wide" denise8362/denise_bitplanes.sv '
+s = s.replace("""                latch[p]  <= wide ? SW\x27({latch[p], din_hi, din})
+                                  : SW\x27({latch[p], din});""",
+"""                latch[p]  <= SW\x27({latch[p], din});""")
+'
+
 mut_summary

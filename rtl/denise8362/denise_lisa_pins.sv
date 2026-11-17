@@ -109,7 +109,13 @@ module denise_lisa_pins (
     // ---- the chip bus ----
     input  var  logic [8:1]  addr,
     input  var  logic        we,
+    // D0-D31, pins 2-8, 59-82 and 84. The low half carries a register
+    // write as on every other chip here; both halves carry a bitplane
+    // fetch, which is what makes AGA's wide fetch two writes rather
+    // than four.
     inout  tri   logic [15:0] d,          // tri-state
+    input  var  logic [15:0]  d_hi,       // D31-D16
+    input  var  logic         wide,       // pin 11: the bus is 32 bits
 
     // ---- timing, from Alice ----
     input  var  logic        pix_en,
@@ -148,6 +154,8 @@ module denise_lisa_pins (
         .addr        (addr),
         .we          (we),
         .din         (d),
+        .din_hi      (d_hi),
+        .wide        (wide),
         .dout        (dout),
         .dout_oe     (dout_oe),
         .pix_en      (pix_en),

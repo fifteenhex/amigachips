@@ -105,6 +105,7 @@ static void reset_chip() {
     top->rst = 1;
     top->a = 0; top->as_n = 1; top->rw = 1; top->bgack_n = 1;
     top->din = 0; top->ovl = 0; top->fc = 1;   // user data space
+    top->xclken_n = 1;
     clk1(); clk1();
     top->rst = 0; clk1();
 }
@@ -396,6 +397,99 @@ int main(int argc, char **argv) {
     top->fc = 7;
     no_cycle();
     ck("and not while no cycle is happening", top->fpucs_n);
+
+    // ---- the clocks ---------------------------------------------------------
+    //
+    // The A3000 Rev 9 schematic's U110 has eleven clock pins, which is
+    // the fact that makes this chip load-bearing: a machine whose Fat
+    // Gary has died has no timing at all. `clk` stands in for the
+    // 28 MHz crystal, as it does in Fat Agnus.
+    printf("\nthe clocks this chip distributes\n");
+    reset_chip();
+
+    // Count edges over a long run: 7M is the crystal over two and the
+    // colour clock is the crystal over four.
+    int c7m_edges = 0, cck_edges = 0, cdac_edges = 0, cckq_edges = 0;
+    int prev7 = top->c7m, prevc = top->cck, prevd = top->cdac, prevq = top->cckq;
+    for (int i = 0; i < 400; i++) {
+        clk1();
+        if (top->c7m && !prev7) c7m_edges++;
+        if (top->cck && !prevc) cck_edges++;
+        if (top->cdac && !prevd) cdac_edges++;
+        if (top->cckq && !prevq) cckq_edges++;
+        prev7 = top->c7m; prevc = top->cck;
+        prevd = top->cdac; prevq = top->cckq;
+    }
+    printf("       in 400 crystal clocks: 7M %d, CCK %d, CDAC %d, CCKQ %d\n",
+           c7m_edges, cck_edges, cdac_edges, cckq_edges);
+    ckx("7M is the crystal divided by two", c7m_edges, 200);
+    ckx("the colour clock is the crystal divided by four", cck_edges, 100);
+    ckx("CDAC runs at 7M's rate", cdac_edges, 200);
+    ckx("and CCKQ at the colour clock's", cckq_edges, 100);
+
+    // CDAC is 7M inverted -- a half-period shift at this resolution --
+    // so the two are never high together on the same crystal clock.
+    bool ever_same = false;
+    for (int i = 0; i < 64; i++) {
+        clk1();
+        if (top->c7m == top->cdac) ever_same = true;
+    }
+    ck("CDAC is 7M shifted, never in phase with it", !ever_same);
+
+    // E: FOUR 7M CLOCKS HIGH AND SIX LOW, which is the 68000's spec and
+    // not a symmetrical divide by ten. A 50% duty cycle would clock the
+    // CIAs at the right RATE and violate their timing, which is the
+    // kind of fault that works on the bench and fails on a cold
+    // morning.
+    printf("\nE is four clocks high and six low, not five and five\n");
+    reset_chip();
+    // Find an edge of E to start from.
+    int prev_e = top->eclk, prev_7 = top->c7m;
+    int highs = 0, lows = 0, counted = 0;
+    bool started = false;
+    for (int i = 0; i < 4000 && counted < 40; i++) {
+        clk1();
+        bool rise7 = top->c7m && !prev_7;
+        if (rise7) {
+            if (!started && top->eclk && !prev_e) started = true;
+            if (started) {
+                if (top->eclk) highs++; else lows++;
+                counted++;
+            }
+            prev_e = top->eclk;
+        }
+        prev_7 = top->c7m;
+    }
+    printf("       over %d E phases: %d high, %d low\n", counted, highs, lows);
+    ckx("four 7M clocks in ten are high", highs, counted * 4 / 10);
+    ckx("and six are low", lows, counted * 6 / 10);
+
+    // AND THE RATE, which the shape alone does not pin: a counter that
+    // advanced on every crystal clock instead of every 7M edge would
+    // still be high for four tenths of the time and would run E at
+    // twice the frequency -- a CIA clocked at 1.4 MHz instead of
+    // 709 kHz, which is every timer in the machine running fast.
+    reset_chip();
+    int e_edges = 0, prev_eclk = top->eclk;
+    for (int i = 0; i < 800; i++) {
+        clk1();
+        if (top->eclk && !prev_eclk) e_edges++;
+        prev_eclk = top->eclk;
+    }
+    printf("       %d E periods in 800 crystal clocks\n", e_edges);
+    ckx("E's period is ten 7M clocks -- twenty of the crystal's",
+        e_edges, 800 / 20);
+
+    // XCLKEN picks the genlock's clock instead of the crystal. This
+    // core reports the selection rather than switching a clock -- an
+    // FPGA does that in a clock manager -- and the report is what a
+    // board needs to drive its multiplexer.
+    printf("\nXCLKEN reports which clock the board should use\n");
+    top->xclken_n = 1; top->eval();
+    ck("the crystal, with XCLKEN released", !top->xclk_sel);
+    top->xclken_n = 0; top->eval();
+    ck("and the external one when it is asserted", top->xclk_sel);
+    top->xclken_n = 1; top->eval();
 
     printf("\n%s: %d failure(s)\n", fails ? "FAILED" : "passed", fails);
     delete top;

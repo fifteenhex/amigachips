@@ -246,4 +246,51 @@ s = s.replace("    localparam logic [2:0] CPID_FPU        = 3\x27d1;",
               "    localparam logic [2:0] CPID_FPU        = 3\x27d2;")
 '
 
+# ---- the clocks ---------------------------------------------------------------
+#
+# The pin table says this chip distributes the machine's timing, so
+# these are mutations of a dead machine rather than a wrong answer. The
+# E clock is the one with a SHAPE: four 7M clocks high and six low, and
+# a symmetrical divide by ten clocks the CIAs at the right rate while
+# violating their timing.
+
+mutate "E is a symmetrical divide by ten" fatgary/fatgary.sv '
+s = s.replace("                eclk_q <= (ecount >= 4\x27d6);",
+              "                eclk_q <= (ecount >= 4\x27d5);")
+'
+
+mutate "E is high for six and low for four" fatgary/fatgary.sv '
+s = s.replace("                eclk_q <= (ecount >= 4\x27d6);",
+              "                eclk_q <= (ecount < 4\x27d6);")
+'
+
+mutate "E counts crystal clocks, not 7M ones" fatgary/fatgary.sv '
+s = s.replace("            if (c7m & ~c7m_q) begin      // a rising edge of 7M",
+              "            if (1\x27b1) begin")
+'
+
+mutate "E never wraps" fatgary/fatgary.sv '
+s = s.replace("                ecount <= (ecount == 4\x27d9) ? 4\x27d0 : ecount + 4\x27d1;",
+              "                ecount <= ecount + 4\x27d1;")
+'
+
+mutate "7M and the colour clock are swapped" fatgary/fatgary.sv '
+s = s.replace("    assign c7m  = clkdiv[0];\n    assign cck  = clkdiv[1];",
+              "    assign c7m  = clkdiv[1];\n    assign cck  = clkdiv[0];")
+'
+
+mutate "CDAC is 7M itself, not shifted" fatgary/fatgary.sv '
+s = s.replace("    assign cdac = ~clkdiv[0];            // 7M shifted by half its period",
+              "    assign cdac = clkdiv[0];")
+'
+
+mutate "CCKQ runs at 7M rather than the colour clock" fatgary/fatgary.sv '
+s = s.replace("    assign cckq = clkdiv[1] ^ clkdiv[0]; // the colour clock, quarter late",
+              "    assign cckq = clkdiv[0];")
+'
+
+mutate "XCLKEN is read the wrong way round" fatgary/fatgary.sv '
+s = s.replace("    assign xclk_sel = ~xclken_n;", "    assign xclk_sel = xclken_n;")
+'
+
 mut_summary

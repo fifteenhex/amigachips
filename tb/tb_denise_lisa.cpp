@@ -32,6 +32,7 @@
 #include "verilated.h"
 #include <cstdio>
 #include <cstdint>
+#include <vector>
 
 static Vdenise_lisa *top;
 static int fails;
@@ -100,6 +101,7 @@ static void line_start() {
 
 static void reset_chip() {
     top->rst = 1; top->we = 0; top->addr = 0; top->din = 0;
+    top->din_hi = 0; top->wide = 0;
     top->pix_en = 0; top->hpos = 0x1FF; top->line_start = 0;
     top->quad_a = 0; top->quad_b = 0; top->window = 1;
     clk1(); clk1();
@@ -493,6 +495,69 @@ int main(int argc, char **argv) {
     // The fetch is 64 pixels long: a fifth word would be the next
     // fetch, and until it arrives there is nothing left to show.
     ck24("and the fetch is 64 pixels, not 16", pixel24(), 0x000000);
+
+    // ---- the 32-bit data bus -----------------------------------------------
+    //
+    // Lisa's data bus is D0-D31 (the A4000 Rev B schematic's sheet 10),
+    // so AGA's wide fetch is a wider PATH and not only more cycles per
+    // slot: a 64-bit fetch is TWO writes to BPLxDAT on the real part
+    // where a 16-bit bus needs four. `wide` is pin 11, WIDE.
+    //
+    // The check is an EQUIVALENCE: the same 64 pixels, fetched both
+    // ways, must come out identically. That is stronger than checking
+    // the wide path alone, because it pins the half-order -- the high
+    // half of a long word is the EARLIER sixteen pixels, as the 68000
+    // sees memory -- and a swap would still produce 64 plausible
+    // pixels.
+    printf("\nthe 32-bit bus: two writes where sixteen bits needs four\n");
+
+    auto fetch64 = [&](bool wide, uint16_t w0, uint16_t w1,
+                       uint16_t w2, uint16_t w3) {
+        reset_chip();
+        set_bank(0);
+        wr_color(0, 0x0000);
+        wr_color(1, 0x0F00);
+        wr(A_BPLCON2, 0x0004);
+        wr(A_BPLCON0, 0x1000);               // one plane
+        wrb(0x1FC, 0x0003);                  // FMODE 3: 64 bits
+        top->wide = wide ? 1 : 0; top->eval();
+        if (wide) {
+            // Two long words: the high half is the earlier pixels.
+            top->din_hi = w0; wr_plane(0, w1);
+            top->din_hi = w2; wr_plane(0, w3);
+            top->din_hi = 0; top->eval();
+        } else {
+            wr_plane(0, w0); wr_plane(0, w1);
+            wr_plane(0, w2); wr_plane(0, w3);
+        }
+        std::vector<uint32_t> px;
+        for (int i = 0; i < 64; i++) px.push_back(pixel24());
+        top->wide = 0; top->eval();
+        return px;
+    };
+
+    auto narrow = fetch64(false, 0x8001, 0x4002, 0x2004, 0x1008);
+    auto wide   = fetch64(true,  0x8001, 0x4002, 0x2004, 0x1008);
+    int differ = 0, lit = 0;
+    for (int i = 0; i < 64; i++) {
+        if (narrow[i] != wide[i]) differ++;
+        if (narrow[i] != 0) lit++;
+    }
+    printf("       %d of 64 pixels lit, %d differ between the two buses\n",
+           lit, differ);
+    ck("the pattern has pixels in it at all", lit == 8);
+    ck("and 32 bits at a time gives exactly the same 64 pixels",
+       differ == 0);
+
+    // ...and the halves are not interchangeable: swapping them changes
+    // the picture, which is what makes the equivalence above a real
+    // check rather than a tautology.
+    auto swapped = fetch64(true, 0x4002, 0x8001, 0x1008, 0x2004);
+    int swap_differ = 0;
+    for (int i = 0; i < 64; i++) if (narrow[i] != swapped[i]) swap_differ++;
+    printf("       with the halves swapped, %d pixels differ\n", swap_differ);
+    ck("swapping the halves of each long word changes the picture",
+       swap_differ > 0);
 
     // FMODE 1 and 2 are both 32-bit as far as the bitplanes go.
     reset_chip();

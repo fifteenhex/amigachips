@@ -51,6 +51,9 @@ module denise_lisa (
     input  var logic [8:1]  addr,
     input  var logic        we,
     input  var logic [15:0] din,
+    // Lisa's data bus is 32 bits: D0-D31 on pins 2-8, 59-82 and 84.
+    input  var logic [15:0] din_hi,
+    input  var logic        wide,
     output var logic [15:0] dout,
     output var logic        dout_oe,     // this chip is answering
 
@@ -101,6 +104,8 @@ module denise_lisa (
         .addr(addr),
         .we(we),
         .din(din),
+        .din_hi(din_hi),
+        .wide(wide),
         .dout(dout),
         .dout_oe(dout_oe),
         .pix_en(pix_en),

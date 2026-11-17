@@ -126,6 +126,9 @@ module denise8362_pins (
         .addr        (addr),
         .we          (we),
         .din         (d),
+        // Sixteen data pins on an 8362; the wide bus is Lisa's.
+        .din_hi      (16'd0),
+        .wide        (1'b0),
         .dout        (dout),
         .dout_oe     (dout_oe),
         .pix_en      (pix_en),

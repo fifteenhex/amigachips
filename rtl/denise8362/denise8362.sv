@@ -52,6 +52,11 @@ module denise8362 #(
     input  var logic [8:1]  addr,
     input  var logic        we,
     input  var logic [15:0] din,
+    // The upper half of a 32-bit write and the pin that says the bus
+    // is that wide. Lisa's only; an 8362 and an 8373 have sixteen data
+    // pins and `wide` is tied low for them.
+    input  var logic [15:0] din_hi,
+    input  var logic        wide,
     output var logic [15:0] dout,
     // WHETHER THIS CHIP IS ANSWERING. The read bus is an OR of blocks
     // that return zero for an address that is not theirs, and CLXDAT
@@ -117,6 +122,7 @@ module denise8362 #(
     logic        killehb;
 
     denise_bitplanes #(.PLANES(PLANES)) u_bpl (
+        .wide(wide & (AGA != 0)), .din_hi(din_hi),
         .clk(clk), .rst(rst),
         .addr(addr), .we(we), .din(din),
         .pix_en(pix_en),

@@ -45,6 +45,19 @@ module denise_bitplanes #(
     input  var logic [8:1]  addr,
     input  var logic [15:0] din,
 
+    // THE UPPER HALF OF A 32-BIT WRITE, and whether this part has one.
+    // Lisa's data bus is D0-D31 -- the A4000 Rev B schematic's sheet 10
+    // gives it 32 data pins where Denise has 16 -- so AGA's wide fetch
+    // is a wider PATH and not only more cycles per slot: a 64-bit FMODE
+    // fetch is TWO writes to BPLxDAT on the real part where a 16-bit
+    // bus needs four.
+    //
+    // `wide` is Lisa's WIDE pin (11). With it clear the part behaves
+    // exactly as a 16-bit one, which is what an A1200 with a 16-bit
+    // chip bus wants and what every OCS and ECS build is.
+    input  var logic        wide,
+    input  var logic [15:0] din_hi,
+
     input  var logic        pix_en,      // one pulse per pixel
 
     output var logic [PLANES-1:0] planes, // one bit per plane, this pixel
@@ -158,11 +171,17 @@ module denise_bitplanes #(
     // Per plane and not one shared counter, because Agnus writes the
     // planes one after another and a shared counter would be reset by
     // whichever plane was written last.
+    //
+    // A WIDE WRITE DELIVERS TWO OF THEM, which is the whole of what the
+    // 32-bit bus changes here: the count is in 16-bit words either way,
+    // so FMODE's arithmetic is untouched and only the step differs.
     logic [2:0] wcount [PLANES];
+
+    wire [2:0] step = wide ? 3'd2 : 3'd1;
 
     // The load happens on the last word of plane 1's fetch.
     wire load = wr_bpldat & (bpldat_n == 3'd0)
-              & (wcount[0] == words - 3'd1);
+              & (wcount[0] == words - step);
 
     // Left-aligning shift: with one word the word goes to the top of
     // the shifter, with four it fills it. Written against SW and not
@@ -183,17 +202,23 @@ module denise_bitplanes #(
                 // The newest word goes in at the bottom and the earlier
                 // ones move up, so the FIRST word written ends up
                 // furthest left -- which is where the leftmost pixels
-                // belong.
-                latch[p]  <= SW'({latch[p], din});
-                wcount[p] <= (wcount[p] == words - 3'd1) ? 3'd0
-                                                        : wcount[p] + 3'd1;
+                // belong. A wide write brings two at once and the HIGH
+                // half is the earlier of them, because that is how the
+                // 68000 and everything after it sees a long word in
+                // memory: shift the high half in first and the low one
+                // after it, in the same clock.
+                latch[p]  <= wide ? SW'({latch[p], din_hi, din})
+                                  : SW'({latch[p], din});
+                wcount[p] <= (wcount[p] == words - step) ? 3'd0
+                                                         : wcount[p] + step;
             end
         end
 
         // What plane 1 has, including the word arriving on this clock:
         // the load is triggered by that write, so the latch itself has
         // not caught up yet.
-        wire [SW-1:0] fresh = SW'({latch[p], din});
+        wire [SW-1:0] fresh = wide ? SW'({latch[p], din_hi, din})
+                                   : SW'({latch[p], din});
 
         always_ff @(posedge clk) begin
             if (rst)

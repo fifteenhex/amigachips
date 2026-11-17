@@ -1,7 +1,7 @@
 # Fat Gary 390540 — the A3000/A4000 bus controller
 
-Status: **done** — core, pads and the pin numbering — 70 checks, 39
-mutations, 143 cells / 10 flops.
+Status: **done** — core, pads and the pin numbering — 84 checks, 47
+mutations.
 Verified in simulation only. `rtl/fatgary/fatgary.sv`.
 
 Pads: `rtl/fatgary/fatgary_pins.sv` — the electrical layer **and the pin
@@ -164,18 +164,48 @@ FC = 7 and the ID would answer an interrupt acknowledge — a machine that
 hangs on its first interrupt with an FPU fitted and works perfectly
 without one. There is a check and a mutation for exactly that.
 
+## The clocks, which are half of what this chip is
+
+The A3000 Rev 9 schematic's symbol (sheet 3, U110) has **eleven clock
+pins**, and that is the fact that makes Fat Gary load-bearing: a
+machine whose Fat Gary has died has no timing at all, which is why it
+looks dead rather than merely confused.
+
+They are generated here now, divided from the crystal that `clk` stands
+in for — the same arrangement Fat Agnus has on a 16-bit machine:
+
+| | |
+|---|---|
+| 7M | the crystal over two |
+| CCK | over four |
+| CDAC | 7M shifted by half its period |
+| CCKQ | the colour clock, a quarter late |
+| E | **four 7M clocks high and six low** |
+
+**E is the one with a shape rather than a rate.** The 68000's E clock
+is "four 7M clocks high, six clocks low" (the *A4000/A3000 Hardware
+Developer Notes* §4.2) — a ten-clock period that is deliberately
+asymmetrical, because 6800-family peripherals want the long low phase
+to settle in. A symmetrical divide by ten clocks the CIAs at the right
+*rate* and violates their timing, which is the kind of fault that works
+on the bench and fails on a cold morning. There is a mutation for it,
+and another for the counter advancing on the crystal instead of on 7M
+— which keeps the 4:6 shape and doubles the frequency, so the shape
+alone does not pin it and the rate is checked separately.
+
+**XCLK and XCLKEN** are the genlock's replacement clock and its enable.
+This core reports the *selection* (`xclk_sel`) rather than switching a
+clock, because on an FPGA that is a clock manager's job and not
+logic's.
+
 ## What the pin table adds
 
-The A3000 Rev 9 schematic's symbol (sheet 3, U110) gives all 84 pins,
-and three of them change what a replacement would have to be:
+Two more things change what a replacement would have to be:
 
 * **there is ONE data pin**, D0 at 71. Fat Gary's registers are single
   bits on D0, where this core has an 8-bit port.
 * **four byte strobes** — LLDS, LMDS, UMDS, UUDS (76-79) — which is how
   a 32-bit bus addresses bytes. This core emits none.
-* **the clocks**: CPUCLK, CLKOUT, CLK90, XCLK, XCLKEN, 28M, 7M, CCK,
-  CCKQ, CDAC and ECLK. Fat Gary distributes the machine's timing, and
-  this core generates none of it.
 
 It also confirms `/RAMSLOT` (49) and `/FPU` (48) as real pins, which is
 what this core calls `ramslot_n` and `fpucs_n` — added from the

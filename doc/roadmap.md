@@ -101,10 +101,10 @@ recorded in the wrapper rather than resolved, and the schematic repairs
 the appendix's damage at pin 18 and its six missing pins.
 
 `tools/README.md` says what is left and what makes each one harder:
-Fat Gary's symbol has two interleaved number columns, Super Buster's
-pins are spread across sheets, Alice and Lisa need the A4000 schematic
-(published as scans, so there is no text to read), and Buster, Gayle,
-Budgie, Akiko and the keyboard MCU want documents that are not here.
+Budgie's and Akiko's symbols are spread across sheets and only some of
+the fragments have been located, Bridgette's are on the A4000 rather
+than the A3000, and the keyboard MCU's package is inside the keyboard,
+which no computer schematic shows.
 
 **`✓*` means the appendix is incomplete there and the wrapper says
 where.** Three places:
@@ -129,11 +129,11 @@ Buster's package cannot be matched.
 definition — counting the two marked ✓\*, whose missing pins are supply
 positions the drawings omit. The README says the same.
 
-What would still change things is documents, not RTL: a pinout for
-Alice, Lisa, Akiko, Gayle, Budgie, Ramsey, Fat Gary, the two Busters,
-Bridgette, Amber, the DMAC or the keyboard MCU; and the A3000/A4000
-schematics for the places where the appendix is damaged. Fetching
-anything needs the user's permission, every time.
+What would still change things is documents, not RTL: the rest of
+Budgie's, Akiko's and Bridgette's symbols -- which are in schematics
+already on this machine, in fragments not yet located -- and a 6500/1
+datasheet for the keyboard MCU, which is not. Fetching anything needs
+the user's permission, every time.
 
 ## OCS — A1000, A500, A2000
 
@@ -163,7 +163,7 @@ Docs: [cia8520](cia8520.md), [gary5719](gary5719.md),
 | **Super Denise** | 8373 | border blank, sprites in the border, KILLEHB, super-hires, the genlock bits and /ZD | ✓ | ✓ | ✓ | ZDCTL/ZDBPSEL (a bitplane as the keying source) |
 | **Gayle** | 5721 / 391010 (?) | Gary's job on an A600/A1200, plus IDE, PCMCIA and ROM mapping, /DSACK and /DTACK | ✓ | ✓ | ✓* | the PCMCIA card-status pins, the IDE strobes |
 | **Budgie** | 391425 | A1200 decode, port sizes, holding the CPU off the chip bus | ✓ | ✓ | ◐ | **the chip RAM controller and the 32-bit data path**, which the pin table shows this chip also is |
-| **Fat Gary** | 390540 | A3000/A4000 32-bit decode, port sizes, the bus timeout, /RAMSLOT and /FPUCS | ✓ | ✓ | ✓ | the clocks, the four byte strobes, the single data pin |
+| **Fat Gary** | 390540 | A3000/A4000 32-bit decode, port sizes, the bus timeout, /RAMSLOT and /FPUCS, the clocks | ✓ | ✓ | ✓ | the four byte strobes, the single data pin |
 | **Ramsey** | 390541 | A3000/A4000 DRAM controller: page mode, refresh, 68030 burst cycles, /STERM and /WAIT, four banks, four byte lanes | ✓ | ✓ | ✓ | the DMA counter /DMAEN turns on |
 | **Super Buster** | 390539 | Zorro III: the multiplexed cycle, multiple transfers, the bus collision, Zorro II timing, registration | ✓ | ✓ | ✓ | quick interrupts, bus locking, /CIIN and /WAIT, the buffer control set |
 | **Amber** | 390538 | the A3000's line doubler | ✓ | ✓ | ✓ | the two external line buffers, FIELD0-2, field weaving |
@@ -180,7 +180,7 @@ expansion bus itself, which Buster and Super Buster share.
 | Chip | Part | Function | core | pads | pinout | gaps |
 |---|---|---|---|---|---|---|
 | **Alice** | 8374 | the AGA Agnus: eight bitplanes, FMODE's wide fetch, 2 MB chip RAM | ✓ | ✓ | ✓ | the sprite fetch width, BPAGEM |
-| **Lisa** | 391227 (?) | the AGA Denise: eight bitplanes, 64-bit shifters, 256 colours of 24 bits, HAM8, BPLAM, PF2OF, sprite palettes | ✓ | ✓ | ✓ | the 32-bit data bus, /BURST, WIDE, MDAT, /MLD |
+| **Lisa** | 391227 (?) | the AGA Denise: eight bitplanes, 64-bit shifters, 256 colours of 24 bits, HAM8, BPLAM, PF2OF, sprite palettes, the 32-bit data bus | ✓ | ✓ | ✓ | /BURST, MDAT, /MLD |
 | **Akiko** | 391563 | CD32 only: chunky-to-planar, the two wires to the NVRAM, the chip identification | ✓ | ✓ | ◐ | the CD interface ([why](akiko.md#what-is-not-implemented)), and the CD32's joystick, keyboard, LED and audio-mute pins |
 
 Docs: [agnus_alice](agnus_alice.md), [denise_lisa](denise_lisa.md),

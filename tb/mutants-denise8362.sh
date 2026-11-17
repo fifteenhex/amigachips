@@ -123,4 +123,11 @@ s = s.replace("    assign dout_oe = (AGA != 0) & ~we & sel;",
               "    assign dout_oe = ~we & sel;")
 '
 
+# ---- the wide bus is AGA's alone ---------------------------------------------
+
+mutate "an OCS part takes the wide path too" denise8362/denise8362.sv '
+s = s.replace("        .wide(wide & (AGA != 0)), .din_hi(din_hi),",
+              "        .wide(wide), .din_hi(din_hi),")
+'
+
 mut_summary

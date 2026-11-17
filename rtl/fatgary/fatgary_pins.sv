@@ -110,6 +110,13 @@
 //
 //   COLDSTART push-pull. A flag read by software, not a bus line.
 //
+//   the clocks  push-pull, all of them: 7M (67), CCK (65), CCKQ (75),
+//             CDAC (66) and E (64). A clock with two drivers is not a
+//             clock. CPUCLK (43), CLKOUT (80), CLK90 (70) and 28M (68)
+//             are the same family and are not brought out here --
+//             `clk` IS the crystal in this core, so re-emitting it
+//             would be a wire with a new name.
+//
 // SPDX-License-Identifier: GPL-2.0-only
 // Copyright (C) 2026 amigachips contributors
 
@@ -158,6 +165,18 @@ module fatgary_pins #(
     output wire logic [1:0]  dsack_n,    // open drain
     output wire logic        berr_n,     // open drain
 
+    // ---- the clocks this chip distributes ----
+    //
+    // Pins 43, 80, 70, 68, 67, 65, 75, 66 and 64. All push-pull: a
+    // clock with two drivers is not a clock.
+    output wire logic        c7m,        // 7M, pin 67
+    output wire logic        cck,        // pin 65
+    output wire logic        cckq,       // pin 75
+    output wire logic        cdac,       // pin 66
+    output wire logic        eclk,       // pin 64
+    input  var  logic        xclken_n,   // pin 81
+    output wire logic        xclk_sel,
+
     output wire logic        coldstart
 );
 
@@ -199,6 +218,13 @@ module fatgary_pins #(
         .fc         (fc),
         .dsack_n    (dsack_core_n),
         .berr_n     (berr_core_n),
+        .c7m        (c7m),
+        .cck        (cck),
+        .cckq       (cckq),
+        .cdac       (cdac),
+        .eclk       (eclk),
+        .xclken_n   (xclken_n),
+        .xclk_sel   (xclk_sel),
         .coldstart  (coldstart)
     );
 
