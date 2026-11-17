@@ -37,7 +37,18 @@
 
 `default_nettype none
 
-module paula8364 (
+module paula8364 #(
+    // WHERE PAULA'S DMA SLOTS ARE on a scanline, which it has to know
+    // in order to drive DMAL -- see the note at that output. These
+    // MUST MATCH the same parameters in rtl/agnus8367/agnus_dma.sv:
+    // the two chips are counting the same line and the positions are
+    // the chipset's, not either chip's. Agnus's copy explains why they
+    // are parameters at all (the manual gives the positions only in a
+    // figure, and published numbers disagree about where the counter
+    // starts).
+    parameter int SLOT_DISK  = 8,    // 3 slots: 8, 10, 12
+    parameter int SLOT_AUDIO = 14    // 4 slots: 14, 16, 18, 20
+) (
     input  var logic        clk,
     input  var logic        rst,
     input  var logic        cck,         // colour clock enable
@@ -70,6 +81,28 @@ module paula8364 (
     output var logic signed [15:0] aud_left,
     output var logic signed [15:0] aud_right,
     input  var logic        strhor,      // horizontal strobe
+
+    // DMAL: ONE PIN, pin 12, and the Hardware Reference Manual's
+    // Appendix J calls it "DMA request line", an output. The five
+    // requests above -- four audio channels and the disk -- are
+    // multiplexed onto it, which is the real interface and is why this
+    // output exists alongside them.
+    //
+    // HOW THE MULTIPLEXING WORKS IS INFERRED, and the reasoning is
+    // worth writing down because the alternative is tempting and
+    // wrong. Agnus services a fixed slot per channel; it samples one
+    // wire; so Paula has to present THAT CHANNEL's request during THAT
+    // channel's slot. A simple OR of the five would have Agnus fetch
+    // for channel 0 when channel 3 was the one asking -- and because
+    // the four channels have different periods, the symptom is not
+    // silence but one channel playing another's samples at the wrong
+    // rate.
+    //
+    // Which means Paula must count the line, and it can: STRHOR marks
+    // its start and CCK is the colour clock. That is the only reason
+    // this chip needs a horizontal strobe at all beyond the pot
+    // counters.
+    output var logic        dmal,
 
     // ---- the floppy drive ----
     input  var logic        dsk_rd_data,
@@ -154,6 +187,22 @@ module paula8364 (
         .dout_oe(oe_pots),
         .hsync_tick(hsync_tick),
         .pot_in(pot_in), .pot_out(pot_out), .pot_oe(pot_oe)
+    );
+
+    // ---- DMAL ------------------------------------------------------------------
+    //
+    // The five requests on one pin, in the slot each belongs to. Its
+    // own block, because the slot alignment can be driven exhaustively
+    // there and cannot be from here: an audio channel asks once per
+    // line and the disk once per word, so a chip-level test can reach
+    // one case of each and the block's can reach all five.
+    paula_dmal #(
+        .SLOT_DISK  (SLOT_DISK),
+        .SLOT_AUDIO (SLOT_AUDIO)
+    ) u_dmal (
+        .clk(clk), .rst(rst), .cck(cck), .strhor(strhor),
+        .aud_req(aud_dma_req), .dsk_req(dsk_dma_req),
+        .dmal(dmal), .hcount()
     );
 
     // ---- the read bus --------------------------------------------------------

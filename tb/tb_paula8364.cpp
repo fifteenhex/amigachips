@@ -24,6 +24,7 @@
 #include "verilated.h"
 #include <cstdio>
 #include <cstdint>
+#include <vector>
 
 static Vpaula8364 *top;
 static int fails;
@@ -321,6 +322,55 @@ int main(int argc, char **argv) {
     ck16("and clears INTENA", rd(A_INTENAR), 0x0000);
     ck16("and ADKCON", rd(A_ADKCONR), 0x0000);
     ck("and releases every pot pin", top->pot_oe == 0);
+
+    // ---- DMAL is wired to the blocks that ask ---------------------------------
+    //
+    // The slot multiplexing is paula_dmal's and is driven exhaustively
+    // in tb_paula_dmal.cpp -- at this level an audio channel asks once
+    // per line and the disk once per word, so what is checked here is
+    // the WIRING: that a running channel's request reaches the pin, in
+    // its own slot, through the block the chip instantiates.
+    printf("\nDMAL carries a channel's request in its own slot\n");
+    reset_chip();
+    wr(0x0C4 >> 1, 4);                      // AUD2LEN
+    wr(0x0C6 >> 1, 4);                      // AUD2PER -- short, so it
+    wr(0x0C8 >> 1, 64);                     // AUD2VOL    asks often
+    top->aud_dmaena = 0x4;                  // channel 2 only
+    colour(2);
+
+    // No STRHOR: the line counter has been running from reset, so
+    // colour clock N after reset is slot N -- and the channel's request
+    // is left standing, which is the state STRHOR would clear.
+    std::vector<int> slots;
+    for (int c = 2; c < 40; c++) {
+        // Sampled with the colour clock high and before the edge,
+        // which is where Agnus samples it: the request is a
+        // combinational pulse qualified by cck.
+        top->cck = 1; top->eval();
+        if (top->dmal) slots.push_back(c);
+        top->clk = 0; top->eval();
+        top->clk = 1; top->eval();
+        top->cck = 0; top->eval();
+    }
+    printf("       DMAL was asserted in colour clocks:");
+    for (int c : slots) printf(" %d", c);
+    printf("\n");
+    ck("a running channel reaches the pin", !slots.empty());
+    // ONE colour clock in the line and no more, and an even one: which
+    // of the seven slots it is belongs to paula_dmal's testbench, which
+    // can drive all five requests directly. What this level can say is
+    // that the request arrives through the multiplexer and not around
+    // it -- a chip that wired `dmal` straight to the OR of its requests
+    // would assert it on every clock of the line.
+    ck16("on exactly one colour clock of the line",
+         (uint16_t)slots.size(), 1);
+    // The absolute slot number is not asserted here on purpose: this
+    // loop counts its own colour clocks and the chip's line counter has
+    // been running since reset, so the two differ by however many
+    // colour clocks the setup took. Which slot it is belongs to the
+    // block's testbench, where the counter is brought out and the
+    // number means something.
+    top->aud_dmaena = 0;
 
     printf("\n%s: %d failure(s)\n", fails ? "FAILED" : "passed", fails);
     delete top;

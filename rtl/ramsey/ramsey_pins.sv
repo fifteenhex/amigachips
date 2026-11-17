@@ -109,10 +109,12 @@
 //            and reruns the cycle with /HALT and /BERR if it missed.
 //            An open-drain /STERM could not be taken over that way.
 //
-//   /RAS, /CAS, /WE, RA[10:0], and the refresh flag: push-pull. These
-//            go to the DRAM and to nothing else, and Ramsey is their
-//            only driver -- that is the whole point of a DRAM
-//            controller.
+//   /RAS[3:0],  push-pull. These go to the DRAM and to nothing else,
+//   /CAS[3:0],  and Ramsey is their only driver -- that is the whole
+//   RRW,        point of a DRAM controller. /RAS is per BANK and /CAS
+//   MA[9:0]     is per BYTE LANE; a refresh strobes all four banks,
+//               because the alternative is three quarters of memory
+//               quietly decaying.
 //
 // WHAT THIS LAYER CANNOT SUPPLY. The core takes its memory accesses as
 // a `mem_req`/`mem_ack` pair, and the real chip does not have those
@@ -145,6 +147,7 @@ module ramsey_pins #(
     input  var  logic        mem_req,
     input  var  logic        mem_wr,
     input  var  logic [23:2] mem_addr,
+    input  var  logic [3:0]  mem_be,     // which bytes, for the lanes
     output wire logic        mem_ack,
 
     // ---- the 68030's burst handshake and termination ----
@@ -154,16 +157,20 @@ module ramsey_pins #(
     input  var  logic        wait_n,      // a cache is claiming the cycle
 
     // ---- the DRAM ----
-    output wire logic        ras_n,
-    output wire logic        cas_n,
-    output wire logic        we_n,
-    output wire logic [10:0] ra,
+    //
+    // The real part's pins: four /RAS (banks) and four /CAS (byte
+    // lanes), ten multiplexed address lines, and RRW for the write.
+    output wire logic [3:0]  ras_n,      // _RAS0.._RAS3, pins 68,69,71,72
+    output wire logic [3:0]  cas_n,      // _CASLL.._CASHH, pins 64-67
+    output wire logic        we_n,       // RRW
+    output wire logic [9:0]  ma,         // MA0-MA9, pins 74-83
     output wire logic        refresh_cyc
 );
 
-    logic [7:0] dout;
-    logic       dout_oe;
-    logic       cback_core_n, sterm_core_n, term_oe;
+    logic [7:0]  dout;
+    logic        dout_oe;
+    logic        cback_core_n, sterm_core_n, term_oe;
+    logic [10:0] dram_addr;
 
     ramsey #(
         .VERSION   (VERSION),
@@ -188,16 +195,31 @@ module ramsey_pins #(
         .wait_n      (wait_n),
         .sterm_n     (sterm_core_n),
         .term_oe     (term_oe),
-        .ras_n       (ras_n),
-        .cas_n       (cas_n),
+        .mem_be      (mem_be),
+        // The single pair is the TIMING and is not brought out: the
+        // real part has only the four of each. Left unconnected on
+        // purpose -- a pin that does not exist should not appear in a
+        // pad layer.
+        .ras_n       (),
+        .cas_n       (),
+        .ras_bank_n  (ras_n),
+        .cas_lane_n  (cas_n),
         .we_n        (we_n),
-        .dram_addr   (ra),
+        .dram_addr   (dram_addr),
         .refresh_cyc (refresh_cyc)
     );
 
     // The data bus, driven only while answering a read of one of this
     // chip's own registers -- which is what `dout_oe` means.
     assign d = dout_oe ? dout : 8'bz;
+
+    // MA0-MA9 ARE TEN PINS and the core computes eleven bits, because
+    // RAMWIDTH's wider configuration needs the eleventh. The A3000 is
+    // fitted with 1M x 4 parts, which use ten, so the top bit has
+    // nowhere to go on this package -- a 4M x 4 build needs a part with
+    // the pin, which this one is not. The bit is dropped here rather
+    // than inside the core, where it is still correct.
+    assign ma = dram_addr[9:0];
 
     // Driven both ways while this chip owns them, released while a
     // cache does. Not open drain: see the note above.

@@ -36,6 +36,7 @@ COMMON := rtl/common/ac_edge.sv
 
 BLOCKS := cia8520 cia8520_bus gary5719 \
           paula_int paula_audio paula_pots paula_uart paula_floppy \
+          paula_dmal \
           paula8364 \
           denise_bitplanes denise_sprites denise_priority \
           denise_collision denise_colortable denise_mouse denise8362 \
@@ -120,14 +121,17 @@ SRC_denise8362 := rtl/denise8362/denise8362.sv \
 SRC_denise_super := rtl/denise8362/denise_super.sv $(SRC_denise8362)
 SRC_denise_lisa  := rtl/denise8362/denise_lisa.sv $(SRC_denise8362)
 
-# The whole chip: the five blocks wired together.
+SRC_paula_dmal  := rtl/paula8364/paula_dmal.sv
+
+# The whole chip: the six blocks wired together.
 SRC_paula8364   := rtl/paula8364/paula8364.sv \
                    rtl/paula8364/paula_int.sv \
                    rtl/paula8364/paula_audio.sv \
                    rtl/paula8364/paula_audio_channel.sv \
                    rtl/paula8364/paula_floppy.sv \
                    rtl/paula8364/paula_uart.sv \
-                   rtl/paula8364/paula_pots.sv
+                   rtl/paula8364/paula_pots.sv \
+                   rtl/paula8364/paula_dmal.sv
 
 # ---- the pad layers ----------------------------------------------------
 #

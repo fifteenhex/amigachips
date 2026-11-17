@@ -221,3 +221,10 @@ lint_off -rule UNOPTFLAT -file "*/dmac_pins.sv"
 // it. A buffer that could drive both ways at once would be a short
 // circuit, which is why the core emits a direction and not two enables.
 lint_off -rule UNOPTFLAT -file "*/bridgette_pins.sv"
+
+// Ramsey computes an eleven-bit multiplexed DRAM address because
+// RAMWIDTH's 4M x 4 configuration needs eleven; the real part has ten
+// pins (MA0-MA9, pins 74-83 of the A3000 Rev 9 schematic's U890), so
+// the pad layer drops the top bit. Not dead logic: it is a bit this
+// package cannot carry, named where it is lost.
+lint_off -rule UNUSEDSIGNAL -file "*/ramsey_pins.sv" -match "*'dram_addr'[10]*"

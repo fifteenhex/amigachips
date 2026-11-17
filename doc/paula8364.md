@@ -1,7 +1,7 @@
 # 8364 Paula — ports, audio, UART, interrupts
 
-Status: **done** — core, pads and the pin numbering — all five blocks done and wired
-together as a chip. Verified
+Status: **done** — core, pads and the pin numbering — all six blocks
+done and wired together as a chip. Verified
 in simulation only. The floppy block's MFM precompensation and
 word-sync-gated DMA are deliberately not implemented and are recorded
 below; everything else, audio modulation included, is here.
@@ -12,12 +12,54 @@ pin numbering**, from the Hardware Reference Manual's Appendix J. See
 
 | Block | What it is | Status |
 |---|---|---|
-| **Interrupt controller** | the whole machine's interrupt system: 14 sources, INTENA/INTREQ, the priority encoder, /IPL0–2 | **done** — 46 checks, 19 mutations, 215 cells / 33 flops |
-| **Audio** | four DMA channels: the HRM state machine, period, length, volume, the mixer | **done** — 43 checks, 19 mutations, 2885 cells / 448 flops |
-| **Floppy** | the bit shifter, the sync comparator, the DMA engine, ADKCON | **done** — 51 checks, 24 mutations, 463 cells / 102 flops |
+| **Interrupt controller** | the whole machine's interrupt system: 14 sources, INTENA/INTREQ, the priority encoder, /IPL0–2 | **done** — 50 checks, 20 mutations, 222 cells / 33 flops |
+| **Audio** | four DMA channels: the HRM state machine, period, length, volume, the mixer | **done** — 58 checks, 29 mutations, 2958 cells / 451 flops |
+| **Floppy** | the bit shifter, the sync comparator, the DMA engine, ADKCON | **done** — 51 checks, 24 mutations, 482 cells / 102 flops |
 | **UART** | SERDAT/SERDATR/SERPER, the serial port | **done** — 29 checks, 18 mutations, 592 cells / 112 flops |
-| **Pots** | POTGO, the paddle counters, the extra button inputs | **done** — 35 checks, 11 mutations, 197 cells / 44 flops |
-| **the chip** | `paula8364.sv`: the five wired together | **done** — 29 checks, 14 mutations, 4429 cells / 739 flops |
+| **Pots** | POTGO, the paddle counters, the extra button inputs | **done** — 35 checks, 11 mutations, 198 cells / 44 flops |
+| **DMAL** | the five DMA requests multiplexed onto one pin, by slot | **done** — 21 checks, 12 mutations, 47 cells / 9 flops |
+| **the chip** | `paula8364.sv`: the six wired together | **done** — 37 checks, 22 mutations, 4480 cells / 751 flops |
+
+## DMAL: five requests on one pin
+
+Appendix J gives Paula **one** DMA request pin — 12, "DMA request line",
+an output — and Paula has five things that ask for DMA: four audio
+channels and the disk. So they are multiplexed, and
+`rtl/paula8364/paula_dmal.sv` is the multiplexer.
+
+**How is inferred, and the reasoning matters more than the result**,
+because the obvious implementation is wrong. Agnus services a *fixed
+slot per channel* — audio channel 2 is fetched in channel 2's slot and
+nowhere else — and it samples *one wire*. So Paula has to present that
+channel's request during that channel's slot. An OR of the five would
+have Agnus fetch for channel 0 when channel 3 was the one asking; and
+because the four channels have different periods, the symptom is not
+silence but one channel playing another's samples at the wrong rate,
+intermittently, depending on which periods coincide.
+
+Which means Paula counts the line, and it can: **STRHOR** marks the end
+of one and CCK is the colour clock. That is the only reason this chip
+needs a horizontal strobe beyond the pot counters — and it is why STRHOR
+also *clears* each audio channel's request. One request per channel per
+line, one slot per channel per line.
+
+| | Slots |
+|---|---|
+| the disk | 8, 10, 12 |
+| audio channels 0..3 | 14, 16, 18, 20 |
+
+**The positions are parameters and must match Agnus's.** They are the
+chipset's numbers rather than either chip's, and
+[agnus8367.md](agnus8367.md#dma-time-slots) explains why they cannot be
+pinned down from the manual: the positions are given only in Figure 6-9,
+which is an image, and published numbers disagree about where the
+horizontal counter starts. Every dedicated slot is on an **even** colour
+clock, which is what leaves the odd ones for the 68000.
+
+It is a block of its own because the slot alignment can be driven
+exhaustively there — all five requests at once, which is the case an OR
+passes — and cannot be from the chip level, where an audio channel asks
+once per line and the disk once per word.
 
 ## Audio modulation
 

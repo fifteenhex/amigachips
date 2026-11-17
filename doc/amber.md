@@ -1,10 +1,12 @@
 # Amber 390538 — the A3000's display enhancer
 
-Status: **core and pads** — 31 checks, 22 mutations. Verified in simulation only.
+Status: **done** — core, pads and the pin numbering — 31 checks, 22
+mutations. Verified in simulation only.
 `rtl/amber/amber.sv`.
 
-Pads: `rtl/amber/amber_pins.sv` — the electrical layer; the pin numbering
-is absent. See [pads.md](pads.md).
+Pads: `rtl/amber/amber_pins.sv` — the electrical layer **and the pin
+numbering** (68 pins, from the A3000 Rev 9 schematic). See
+[pads.md](pads.md).
 
 A line doubler. The Amiga's native video is 15.75 kHz, which is
 television timing, and no VGA monitor will take it; Amber shows every
@@ -110,6 +112,20 @@ remove is gone either way, which may be why nobody wrote it down.
 **Scaling, filtering or line interpolation.** Each output line is an
 exact copy of an input line.
 
+## The line buffers are external, and there are two
+
+The pin table settles something this doc used to call "a static RAM for
+the line store": pins 20-31 are `R_D3..B_D0` and 32-43 are
+`R_C3..B_C0` — twelve bits of buffer **D** and twelve of buffer **C** —
+with three reset strobes at 13-15 (`N_RSTR_L`, `N_RSTW_C`,
+`N_RSTW_D`: reset-read, reset-write-C, reset-write-D).
+
+So the real chip drives **two external 12-bit line stores**, writing one
+while it reads the other, which is the arrangement this core uses
+internally. Keeping them inside is right for an FPGA — they are a block
+RAM each — and it is a **recorded gap** against the part: a replacement
+has to drive the board's two buffers instead, and the strobes say how.
+
 ## What the video slot gives it, and expects back
 
 Amber sits between Denise and the video output, so the *A4000/A3000
@@ -156,16 +172,22 @@ a PAL line). A build that only needs lores can halve the buffers.
 1. **Whether the real Amber weaves interlaced fields together** or
    doubles each field as this does. A field buffer is a lot of memory
    for 1990 and the A3000's board does not obviously have it, which
-   suggests doubling — but that is an inference, not a source.
+   suggests doubling — but that is an inference, not a source. The pin
+   table does show **three field signals** (FIELD0-2), which is more
+   than "which field is this" needs, so they are the place to look.
 2. **What the real chip does with the pixels under the inserted sync
    pulse.** This core keeps presenting the buffer; a monitor ignores
    them, so it may not matter at all.
-3. **Whether bypass is a pin, a jumper or automatic** on a real A3000.
-   The decision has to be made somewhere, because the productivity
-   modes must not be doubled.
+3. ~~**Whether bypass is a pin, a jumper or automatic**~~ — **answered**:
+   it is pin 65, `N_BYPASS`, active low. What drives it on the board is
+   still open, and the productivity modes must not be doubled, so
+   something has to decide.
 4. **The A3000's "deinterlace" jumper**, and whether it reaches Amber or
    something else on the board.
-5. **Whether Amber passes /PIXELSW and the colourburst through** or the
+5. **What MEM_SEL and N_SCNDBL_N_CSYNC do** (pins 66 and 67). The
+   second has two names on one pin, which usually means a function that
+   changed between revisions.
+6. **Whether Amber passes /PIXELSW and the colourburst through** or the
    board routes them around it. The video slot has both and a doubler
    has nothing useful to do to either, but a doubled line's /PIXELSW
    would have to be doubled with it to stay useful to a genlock.

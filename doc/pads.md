@@ -51,8 +51,12 @@ have one:
 |---|---|
 | CIA 8520 | the 6526/8520 datasheets |
 | Gary 5719 | the Commodore *A500/A2000 Gary Specification* |
-| Agnus, Fat Agnus, the ECS Agnus | the *Amiga Hardware Reference Manual*, Appendix J |
-| Denise, Super Denise, Paula | the same appendix |
+| Agnus, Denise, Super Denise, Paula | the *Amiga Hardware Reference Manual*, Appendix J |
+| Fat Agnus, the ECS Agnus, Ramsey, Amber, the DMAC | the Amiga 3000 Rev 9 schematic, read off the symbols with `tools/sym_pins.py` |
+
+Fat Agnus is in **both**, and the two disagree in three places — which
+is the strongest argument for keeping a document's own words: a single
+source would have been believed.
 
 Those wrappers carry the table pin by pin in their header, with the
 mapping to the wrapper's own ports. **Where the document is itself
@@ -63,7 +67,7 @@ others. Reproducing a damaged table honestly is more useful than
 repairing it by inference, because the repair would be indistinguishable
 from the document in a year's time.
 
-For the other thirteen chips the pin table would be a fabrication. A
+For the other ten chips the pin table would be a fabrication. A
 package and a pin count can be read off a photograph of a board; which
 signal is on pin 23 cannot, and a replacement built on a guessed pinout
 is a part that shorts a supply into an output the first time it is
@@ -79,7 +83,7 @@ their own packages are unmapped. See [zorro.md](zorro.md).
 
 That is why the roadmap has **two** columns rather than one: `pads` for
 the electrical layer, which is here for every chip, and `pinout` for the
-numbering, which is here for eight.
+numbering, which is here for eleven.
 
 ## How it is verified, and why that is weaker
 

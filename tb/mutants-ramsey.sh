@@ -250,4 +250,46 @@ mutate "/WAIT blocks the registers too" ramsey/ramsey.sv '
 s = s.replace("    wire acc      = ~as_n;", "    wire acc      = ~as_n & wait_n;")
 '
 
+# ---- the four banks and the four byte lanes ----------------------------------
+#
+# From the A3000 Rev 9 schematic's pin table. The first one is the
+# frightening one: a refresh that reaches one bank leaves three quarters
+# of memory decaying, which is a machine that works for a few seconds
+# after a cold boot and then corrupts whatever it is not touching.
+
+mutate "a refresh reaches only the addressed bank" ramsey/ramsey.sv '
+s = s.replace("        assign ras_bank_n[b] = ras_n | ~(refresh_cyc | (bank == 2\x27(b)));",
+              "        assign ras_bank_n[b] = ras_n | ~(bank == 2\x27(b));")
+'
+
+mutate "every access strobes every bank" ramsey/ramsey.sv '
+s = s.replace("        assign ras_bank_n[b] = ras_n | ~(refresh_cyc | (bank == 2\x27(b)));",
+              "        assign ras_bank_n[b] = ras_n;")
+'
+
+mutate "the bank comes from the wrong address bits" ramsey/ramsey.sv '
+s = s.replace("    wire [1:0] bank = mem_addr[BANK_BIT+1 -: 2];",
+              "    wire [1:0] bank = mem_addr[BANK_BIT+3 -: 2];")
+'
+
+mutate "a byte write strobes every lane" ramsey/ramsey.sv '
+s = s.replace("    wire [3:0] lanes = mem_wr ? mem_be : 4\x27b1111;",
+              "    wire [3:0] lanes = 4\x27b1111;")
+'
+
+mutate "a read strobes only the lanes it asked for" ramsey/ramsey.sv '
+s = s.replace("    wire [3:0] lanes = mem_wr ? mem_be : 4\x27b1111;",
+              "    wire [3:0] lanes = mem_be;")
+'
+
+mutate "the byte enables are inverted" ramsey/ramsey.sv '
+s = s.replace("    wire [3:0] lanes = mem_wr ? mem_be : 4\x27b1111;",
+              "    wire [3:0] lanes = mem_wr ? ~mem_be : 4\x27b1111;")
+'
+
+mutate "a refresh strobes the byte lanes too" ramsey/ramsey.sv '
+s = s.replace("        assign cas_lane_n[l] = cas_n | ~lanes[l];",
+              "        assign cas_lane_n[l] = refresh_cyc ? ras_n : (cas_n | ~lanes[l]);")
+'
+
 mut_summary

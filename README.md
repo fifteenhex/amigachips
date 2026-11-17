@@ -29,25 +29,27 @@ shared line — open drain, tri-state or push-pull — and the bus protocol
 at the pins; it is linted as a top module, which is all the cover a
 tristate can honestly be given. See **[doc/pads.md](doc/pads.md)**.
 
-**Nine have the pin numbering as well**: the CIA and Gary from their own
-datasheets; Agnus, Fat Agnus, the ECS Agnus, Denise, Super Denise and
-Paula from the *Amiga Hardware Reference Manual*'s Appendix J, "Custom
-Chip Pin Allocation List"; and Ramsey from the Amiga 3000 Rev 9
-schematic. Each of those wrappers carries the table pin by pin, with the
-mapping to its own ports — and where the document is itself incomplete,
-the wrapper says where rather than filling the gap in by inference.
+**Eleven have the pin numbering as well**: the CIA and Gary from their
+own datasheets; Agnus, Denise, Super Denise and Paula from the *Amiga
+Hardware Reference Manual*'s Appendix J, "Custom Chip Pin Allocation
+List"; and Fat Agnus, the ECS Agnus, Ramsey, Amber and the DMAC from the
+Amiga 3000 Rev 9 schematic. Each of those wrappers carries the table pin
+by pin, with the mapping to its own ports — and where a document is
+itself incomplete, the wrapper says where rather than filling the gap in
+by inference. Fat Agnus has two sources that **disagree** in three
+places, and all three are recorded rather than resolved.
 
 The pin tables are **extracted, not transcribed**: `tools/sym_pins.py`
 reads a symbol off a schematic page and reports which pins it could not
 find, because a table typed out by hand cannot be checked and a wrong
 pin number is the one mistake here that destroys hardware.
 
-For the other twelve chips the pin table would be a fabrication dressed
-as a deliverable, so each wrapper says in its header that the numbering
-is absent and leaves the mapping to a constraints file. A chip is only
+For the other ten chips the pin table would be a fabrication dressed as
+a deliverable, so each wrapper says in its header that the numbering is
+absent and leaves the mapping to a constraints file. A chip is only
 *done* in this project's own terms when it has all three — see
 [the deliverables](doc/roadmap.md#the-two-deliverables-and-what-each-chip-has)
-— so by that definition **9 are done and 12 are core-plus-pads**.
+— so by that definition **11 are done and 10 are core-plus-pads**.
 
 The **Zorro II and III slot** is fully known as well — all 100 pins in
 all four bus modes, and the four drive groups, from the *Zorro III Bus

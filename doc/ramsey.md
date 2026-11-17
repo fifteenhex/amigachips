@@ -1,7 +1,7 @@
 # Ramsey 390541 — the A3000/A4000 DRAM controller
 
-Status: **done** — core, pads and the pin numbering — 64 checks, 37
-mutations. Verified in simulation only.
+Status: **done** — core, pads and the pin numbering — 75 checks, 44
+mutations, 375 cells / 69 flops. Verified in simulation only.
 `rtl/ramsey/ramsey.sv`.
 
 Pads: `rtl/ramsey/ramsey_pins.sv` — the electrical layer **and the pin
@@ -157,9 +157,24 @@ decision about what the core's interface should be:
 
 * **four /CAS pins and four /RAS pins** — `_CASLL`, `_CASLH`, `_CASHL`,
   `_CASHH` are the four byte lanes of a 32-bit word, and `_RAS0..3` are
-  four banks. This core has one of each.
-* **ten multiplexed address pins**, MA0-MA9, where this core emits
-  eleven. Ten addresses the 1M × 4 DRAM an A3000 is fitted with.
+  four banks. **Both are implemented now**: the single `ras_n`/`cas_n`
+  pair is the *timing* — one sequencer — and the four of each are that
+  timing fanned out to the bank the address picks and the lanes the
+  access wants, which keeps the decode and the state machine separately
+  mutable.
+
+  Two rules in that fan-out are worth knowing. **A refresh reaches every
+  bank**, because the DRAM's own counter supplies the row and a refresh
+  that strobed one bank would leave three quarters of memory decaying —
+  a machine that works for a few seconds after a cold boot and then
+  corrupts whatever it is not touching. And **a write strobes only the
+  byte lanes the CPU asked for** while a read strobes all four, which is
+  what makes a byte write a byte write; the byte enables are a new input
+  (`mem_be`), because a controller without them cannot do one at all.
+* **ten multiplexed address pins**, MA0-MA9, where this core computes
+  eleven — RAMWIDTH's 4M × 4 configuration needs the eleventh. Ten
+  addresses the 1M × 4 DRAM an A3000 is fitted with, so the pad layer
+  drops the top bit and says where it went.
 * **the data connection is D31-D24.** Ramsey's registers are byte-wide,
   and a byte register on a 32-bit bus appears on the top byte — so this
   core's 8-bit port is the *high* byte of the CPU's bus.
@@ -172,8 +187,12 @@ sheet), `_DMAEN`, `_BUFEN` and `CLK90`, plus FC0-FC2.
 
 Nothing in the register set. What is outside it:
 
-**The four byte lanes, the four banks and the tenth address pin**, as
-above.
+**The DMA counter** that `/DMAEN` turns on, which the Developer Notes
+§12.8 lists as an A4000 local bus slot signal and marks "Reserved".
+What it counts is not stated anywhere found.
+
+**Five pins with no equivalent here**: `_PWRUP`, `RSPEED`, `_DMAEN`,
+`_BUFEN` and `CLK90`, plus FC0-FC2.
 
 **The DMA counter** that `/DMAEN` turns on, which the Developer Notes
 §12.8 lists as an A4000 local bus slot signal and marks "Reserved".

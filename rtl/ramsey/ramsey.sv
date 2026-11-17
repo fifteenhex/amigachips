@@ -52,7 +52,16 @@ module ramsey #(
     // Clocks between refreshes, selected by the rate field.
     parameter int REFRESH_0 = 154,
     parameter int REFRESH_1 = 238,
-    parameter int REFRESH_2 = 380
+    parameter int REFRESH_2 = 380,
+
+    // WHICH ADDRESS BITS PICK THE BANK. With the 1M x 4 parts an A3000
+    // is fitted with, a bank is 1M long words -- 4 MB -- so the two
+    // bits above a bank's worth of address are A23 and A22. With 4M x 4
+    // parts a bank is 16 MB and the bits move up, which is what the
+    // board's RAM size jumper (J852 on the Rev 9 schematic) is about.
+    // UNVERIFIED: that the real part takes them from the address at all
+    // rather than from a decode somewhere else.
+    parameter int BANK_BIT = 22
 ) (
     input  var logic         clk,
     input  var logic         rst,
@@ -69,6 +78,12 @@ module ramsey #(
     input  var logic         mem_req,
     input  var logic         mem_wr,
     input  var logic [23:2]  mem_addr,
+    // WHICH BYTES OF THE LONG WORD, from the CPU's SIZ and A1-A0. The
+    // real part has four /CAS pins for them -- see the four byte lanes
+    // below -- and a controller without this input cannot do a byte
+    // write at all: it would strobe all four lanes and write three
+    // bytes of whatever the bus happened to be holding.
+    input  var logic [3:0]   mem_be,
     output var logic         mem_ack,
 
     // ---- the 68030's burst handshake ----
@@ -121,8 +136,21 @@ module ramsey #(
     output var logic         term_oe,
 
     // ---- the DRAM ----
-    output var logic         ras_n,
+    // ---- the DRAM ----
+    //
+    // FOUR /RAS AND FOUR /CAS, which is what the A3000 Rev 9 schematic
+    // shows on the real part: _RAS0.._RAS3 are four banks and
+    // _CASLL/_CASLH/_CASHL/_CASHH are the four byte lanes of a 32-bit
+    // word. The single `ras_n` and `cas_n` below are the TIMING -- the
+    // state machine's decision about when a strobe falls -- and the
+    // four of each are that timing fanned out to the bank and the lanes
+    // the access wants. Keeping the two apart is deliberate: there is
+    // one sequencer and the fan-out is a decode, so a mutation in
+    // either is visible on its own.
+    output var logic         ras_n,       // the timing, for a 1-bank build
     output var logic         cas_n,
+    output var logic [3:0]   ras_bank_n,  // _RAS0.._RAS3
+    output var logic [3:0]   cas_lane_n,  // _CASLL.._CASHH
     output var logic         we_n,
     output var logic [10:0]  dram_addr,   // the multiplexed half
     output var logic         refresh_cyc  // this is a refresh, not an access
@@ -245,6 +273,31 @@ module ramsey #(
     logic [1:0] burst_cnt;
     logic [2:0] burst_left;    // transfers still to come in this burst
     logic       bursting;
+
+    // ---- the four banks and the four byte lanes ------------------------------
+    //
+    // A refresh must reach EVERY BANK. The DRAM's internal counter
+    // supplies the row and each chip refreshes the row it is told to,
+    // so a refresh that strobed one bank's /RAS would leave three
+    // quarters of memory decaying -- which is a machine that works for
+    // a few seconds after a cold boot and then corrupts whatever it is
+    // not actively touching. That is the one bug in this file worth
+    // being frightened of, and it is a mutation.
+    wire [1:0] bank = mem_addr[BANK_BIT+1 -: 2];
+
+    for (genvar b = 0; b < 4; b++) begin : g_bank
+        assign ras_bank_n[b] = ras_n | ~(refresh_cyc | (bank == 2'(b)));
+    end
+
+    // The byte lanes: on a WRITE only the bytes the CPU asked for, and
+    // on a READ all four, because a DRAM read is harmless and the
+    // 68030 takes the bytes it wants off the bus. A refresh strobes no
+    // /CAS at all -- it is a /RAS-only cycle.
+    wire [3:0] lanes = mem_wr ? mem_be : 4'b1111;
+
+    for (genvar l = 0; l < 4; l++) begin : g_lane
+        assign cas_lane_n[l] = cas_n | ~lanes[l];
+    end
 
     assign cback_n = ~(burst & ~cbreq_n);
 

@@ -3,56 +3,79 @@
 //
 // Read doc/pads.md first.
 //
-// PIN TABLE (PLCC-84). Source: the *Amiga Hardware Reference Manual*,
-// Appendix J, "Custom Chip Pin Allocation List" -- the Fat Agnus table.
-// Fetched with Daniel's permission; a copy is in
-// /workspace/files/amigachips-refs/pinouts/.
+// PIN TABLE (PLCC-84). TWO SOURCES, and they disagree -- which is the
+// most useful thing about having both.
 //
-//   01-14  RD15-RD2   register bus 15..2    I/O  <- `d[15:2]`
-//   17     INT3*      blitter ready         O    <- `int_blit`
-//   18     DMAL       audio/disk DMA request I   (see the note below)
-//   18     RD1        register bus line 1   I/O
-//   18     RST*       reset                 I
-//   19     BLS*       blitter slowdown      I
-//   20     DBR*       data bus request      O
-//   21     RRW        DRAM write/read       O    <- `dram_we_n`
-//   22     PRW        processor write/read  I
-//   23     RGEN*      RG enable             I
-//   24     AS*        address strobe        I
-//   25     RAMEN*     RAM enable            I
-//   26-33  RGA8-RGA1  register address bus  O    <- `rga_addr`
-//   34     28MHZ      master clock          I
-//   35     XCLK       alternate master clock I
-//   36     XCLKEN*    master clock enable   I
-//   37     CDAC*      inverted shifted 7 MHz O
-//   38     7MHZ       28 MHz divided by four O   <- `clk_cpu`
-//   39     CCKQ       colour clock delay    O
-//   40     CCK        colour clock          O    <- `clk_cck`
-//   41     TEST       access registers      I    (old Fat Agnus)
-//          NTSC/PAL   select video environment I (ECS Fat Agnus)
-//   43-51  MA0-MA8    multiplexed DRAM addr O    <- `ra`
-//   52     LDS*       lower data strobe     I
-//   53     UDS*       upper data strobe     I
-//   54     CASL*      column strobe, lower  O    <- `cas_n`, low byte
-//   55     CASU*      column strobe, upper  O    <- `cas_n`, high byte
-//   56     RAS1*      row address strobe 1  O    <- `ras_n`, bank 1
-//   57     RAS0*      row address strobe 0  O    <- `ras_n`, bank 0
-//   59-77  A19-A1     processor address bus I
-//   78     LP*        light pen             O
-//   79     VSY*       vertical sync         I/O
-//   80     CSY*       composite sync        O
-//   81     HSY*       horizontal sync       I/O
-//   84     RD0        register bus line 0   I/O
+// The table below is the **Amiga 3000 Rev 9 schematic**, sheet 5, U205
+// ("8372 Fat Agnus, 2 MEG CHIP"), read off the symbol with
+// tools/sym_pins.py: 84 of 84 pins, each exactly once.
 //
-// THE APPENDIX IS DAMAGED AT PIN 18, and this is reproduced rather than
-// repaired: the table gives DMAL, RD1 and RST* all at pin 18, which
-// cannot be right, and pins 15, 16, 42, 58, 82 and 83 are absent (power
-// and ground, presumably). A replacement needs a schematic to settle
-// those six; the rest of the table is unambiguous. Same treatment as
-// Gary's /DKWE, which the Gary Specification lists active-high in spite
-// of its name -- see doc/gary5719.md.
+//     1 DRD13       2 DRD12       3 DRD11
+//     4 DRD10       5 DRD9        6 DRD8
+//     7 DRD7        8 DRD6        9 DRD5
+//    10 DRD4       11 DRD3       12 DRD2
+//    13 DRD1       14 DRD0       15 VCC
+//    16 _RESET     17 _INTR      18 DMAL
+//    19 _BLISS     20 _BLIT      21 _WE
+//    22 R/W        23 _REGEN     24 _AS
+//    25 _RAMEN     26 RGA8       27 RGA7
+//    28 RGA6       29 RGA5       30 RGA4
+//    31 RGA3       32 RGA2       33 RGA1
+//    34 28MHz      35 A20        36 _XCLKEN
+//    37 _CDAC      38 7MHz       39 CCKQ
+//    40 CCK        41 TEST       42 VSS1
+//    43 DRA0       44 DRA1       45 DRA2
+//    46 DRA3       47 DRA4       48 DRA5
+//    49 DRA6       50 DRA7       51 DRA8
+//    52 _LDS       53 _UDS       54 _CASL
+//    55 _CASU      56 DRA9       57 _RAS
+//    58 VSS2       59 A19        60 A1
+//    61 A2         62 A3         63 A4
+//    64 A5         65 A6         66 A7
+//    67 A8         68 A9         69 A10
+//    70 A11        71 A12        72 A13
+//    73 A14        74 A15        75 A16
+//    76 A17        77 A18        78 _LPEN
+//    79 _VSYNC     80 _CSYNC     81 _HSYNC
+//    82 VSS3       83 DRD15      84 DRD14
 //
-// FOUR THINGS THE TABLE SETTLES, and each changes what a replacement
+// The other source is the *Amiga Hardware Reference Manual*'s Appendix
+// J, "Custom Chip Pin Allocation List". It is **damaged**: it gives pin
+// 18 as DMAL *and* RD1 *and* RST*, and omits pins 15, 16, 42, 58, 82
+// and 83 entirely. The schematic repairs exactly those:
+//
+//   18 = DMAL      (the appendix's RD1 and RST* entries are the damage)
+//   16 = _RESET    (which is where RST* belongs)
+//   15 = VCC,  42 = VSS1,  58 = VSS2,  82 = VSS3
+//   83 = DRD15, 84 = DRD14
+//
+// AND THEY DISAGREE IN THREE PLACES, none of which can be resolved from
+// here, so all three are recorded rather than chosen:
+//
+//   * **pin 35.** The appendix says XCLK, the schematic says A20. Both
+//     are plausible -- XCLKEN* is at 36 in both -- and a part that took
+//     an alternate clock on a pin the A3000 uses as an address line
+//     would be two different chips with one number.
+//   * **pins 56 and 57.** The appendix has RAS1* and RAS0*, two banks;
+//     the schematic has DRA9 and a single _RAS. That is consistent with
+//     what the two documents are *for*: a 2 MB chip RAM needs a ninth
+//     DRAM address line, and getting it by giving up the second /RAS
+//     is exactly the trade an 8372 would make over an 8371.
+//   * **pins 1-14.** The appendix calls them RD15-RD2; the schematic
+//     has DRD13 down to DRD0, with DRD15 and DRD14 at 83 and 84. The
+//     appendix's range is off by two, or its numbering runs the other
+//     way.
+//
+// Where the two agree, they agree exactly: /LDS and /UDS at 52 and 53,
+// /CASL and /CASU at 54 and 55, RGA8-RGA1 at 26-33, 28MHz at 34, CDAC*
+// at 37, 7MHz at 38, CCKQ at 39, CCK at 40, TEST at 41, and the address
+// bus from 59 to 77.
+//
+// THE ADDRESS BUS ORDER IS WORTH NOTING: 59 is A19 and then 60-77 are
+// A1 up to A18. The appendix's "59-77 A19-A1" reads as a descending
+// run and the schematic shows it is not.
+//
+// FOUR THINGS THE TABLE SETTLES, and each changes what a replacement// FOUR THINGS THE TABLE SETTLES, and each changes what a replacement
 // would have to do:
 //
 //   * **the RGA bus is an OUTPUT here** where the 8367's is I/O. A Fat

@@ -1,11 +1,15 @@
 # DMAC 390563 / 8727 — SCSI DMA
 
-Status: **core and pads** — 80 checks (61 + 19), 35 mutations (29 + 6),
+Status: **done** — core, pads and the A3000 part's pin numbering — 80
+checks (61 + 19), 35 mutations (29 + 6),
 1450 cells / 403 flops. Verified in simulation only. `rtl/dmac/dmac.sv`,
 with `dmac_a3000.sv` for the A3000's wiring.
 
-Pads: `rtl/dmac/dmac_pins.sv` — the electrical layer; the pin numbering is
-absent (one wrapper covers both variants). See [pads.md](pads.md).
+Pads: `rtl/dmac/dmac_pins.sv` — the electrical layer, and the **A3000
+part's** pin numbering (PLCC-84, from the A3000 Rev 9 schematic). One
+wrapper covers both variants; the A590/A2091's 8727 has a 68000 bus
+where the A3000's has a 68030's, and its numbering is not in any
+document here. See [pads.md](pads.md).
 
 Commodore's DMA controller, sitting between a WD33C93 SCSI chip and the
 Amiga bus. The SCSI chip hands over one byte at a time on request; the

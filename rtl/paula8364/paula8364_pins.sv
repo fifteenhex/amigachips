@@ -41,10 +41,8 @@
 // request line", an output. So the four audio requests and the disk
 // request are multiplexed onto one wire, and which channel is asking is
 // implied by the DMA SLOT the request lands in -- Agnus knows whose
-// turn it is. This core has them as separate `aud_dma_req[3:0]` and
-// `dsk_dma_req` lines, which is right for an FPGA and is NOT the real
-// interface. A RECORDED GAP, and the one that matters most for a
-// drop-in replacement: see doc/paula8364.md.
+// turn it is, and Paula has to answer in the right one. That is
+// `paula_dmal.sv`, and the pin is here.
 //
 // **The audio outputs are analogue**: AUDA and AUDB are one pin each,
 // and the real part has current-output DACs behind them. `aud_left` and
@@ -100,11 +98,13 @@
 //   TXD, the floppy write pins, push-pull. RXD and the floppy read
 //             pin are inputs.
 //
-// WHAT THIS LAYER CANNOT SUPPLY. The single DMAL pin, as above: the
-// core's per-channel request lines would have to be multiplexed onto it
-// in the slot order Agnus expects, and what that order is belongs to
-// Agnus's slot table rather than to this chip's pinout. Carried through
-// as the core's own interface, and recorded as a gap.
+// DMAL IS IMPLEMENTED, in `rtl/paula8364/paula_dmal.sv`: the five
+// requests multiplexed into the slot each belongs to, because Agnus
+// services a fixed slot per channel and samples one wire. The slot
+// positions are parameters shared with Agnus -- they are the chipset's
+// numbers, not either chip's -- and the mechanism is inferred, with the
+// reasoning written out in that file. The per-channel lines are brought
+// out here as well, for an FPGA design that would rather have them.
 //
 // SPDX-License-Identifier: GPL-2.0-only
 // Copyright (C) 2026 amigachips contributors
@@ -132,6 +132,12 @@ module paula8364_pins (
     output wire logic [2:0]  ipl_n,       // push-pull; see above
 
     // ---- Agnus's side of the DMA ----
+    //
+    // DMAL is pin 12 and is the real interface: one request line, with
+    // the five requests multiplexed into the slot each belongs to. The
+    // per-channel lines are brought out as well because an FPGA design
+    // wants them without the slot alignment, but DMAL is the pin.
+    output wire logic        dmal,
     input  var  logic [3:0]  aud_dmaena,
     output wire logic [3:0]  aud_dma_req,
     output wire logic [3:0]  aud_dma_special,
@@ -178,6 +184,7 @@ module paula8364_pins (
         .int6            (int6),
         .vbl             (vbl),
         .ipl_n           (ipl_n),
+        .dmal            (dmal),
         .aud_dmaena      (aud_dmaena),
         .aud_dma_req     (aud_dma_req),
         .aud_dma_special (aud_dma_special),

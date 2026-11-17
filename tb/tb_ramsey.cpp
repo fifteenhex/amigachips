@@ -86,7 +86,7 @@ static uint8_t rd_reg(uint32_t byte_addr) {
 
 static void reset_chip() {
     top->rst = 1; top->as_n = 1; top->rw = 1; top->addr = 0; top->din = 0;
-    top->mem_req = 0; top->mem_wr = 0; top->mem_addr = 0;
+    top->mem_req = 0; top->mem_wr = 0; top->mem_addr = 0; top->mem_be = 0xF;
     top->cbreq_n = 1;
     top->wait_n = 1;
     clear_counts(); prev_ras_low = false; prev_cas_low = false;
@@ -500,6 +500,82 @@ int main(int argc, char **argv) {
            sterms, acks);
     ck("every transfer of a burst is terminated", sterms == acks && acks == 4);
     top->cbreq_n = 1; top->eval();
+
+    // ---- four banks and four byte lanes ----------------------------------------
+    //
+    // The A3000 Rev 9 schematic gives the real part four /RAS pins
+    // (_RAS0.._RAS3, four banks) and four /CAS (_CASLL.._CASHH, the
+    // byte lanes of a 32-bit word). The single pair this core sequences
+    // is the TIMING; these are that timing fanned out.
+    printf("\nfour banks, four byte lanes\n");
+    reset_chip();
+    wr_reg(0xDE0003, 0x00);               // page mode off, no burst
+
+    // An access in bank 0 strobes bank 0 and nobody else.
+    auto banks_seen = [&](uint32_t long_addr) {
+        int seen = 0;
+        top->mem_addr = long_addr; top->mem_wr = 0; top->mem_req = 1;
+        for (int i = 0; i < 60; i++) {
+            clk1();
+            seen |= (~top->ras_bank_n) & 0xF;
+            if (top->mem_ack) { top->mem_req = 0; top->eval(); break; }
+        }
+        top->mem_req = 0; top->eval();
+        run(4);
+        return seen;
+    };
+    ckx("an access in bank 0 strobes /RAS0 alone", banks_seen(0x000100), 0x1);
+    // BANK_BIT is 22, so bit 22 of the byte address is the low bank bit
+    // -- which is bit 20 of a long-word address.
+    ckx("bank 1", banks_seen(0x100100 >> 0 | (1u << 20)), 0x2);
+    ckx("bank 2", banks_seen(2u << 20), 0x4);
+    ckx("bank 3", banks_seen(3u << 20), 0x8);
+
+    // AND A REFRESH REACHES EVERY BANK. The DRAM's own counter supplies
+    // the row and each chip refreshes the row it is told to, so a
+    // refresh that strobed one bank would leave three quarters of
+    // memory decaying -- a machine that works for a few seconds after a
+    // cold boot and then corrupts whatever it is not touching.
+    reset_chip();
+    wr_reg(0xDE0003, 0x00);
+    clear_counts();
+    int refresh_banks = 0, refresh_cas = 0;
+    for (int i = 0; i < 1200; i++) {
+        clk1();
+        if (top->refresh_cyc) {
+            refresh_banks |= (~top->ras_bank_n) & 0xF;
+            refresh_cas   |= (~top->cas_lane_n) & 0xF;
+        }
+    }
+    printf("       a refresh strobed banks %x and lanes %x\n",
+           refresh_banks, refresh_cas);
+    ckx("a refresh strobes all four banks", refresh_banks, 0xF);
+    ckx("and no byte lane -- it is a /RAS-only cycle", refresh_cas, 0x0);
+
+    // The byte lanes. A write asserts only the bytes the CPU asked for;
+    // a read asserts all four, because a DRAM read is harmless and the
+    // CPU takes the bytes it wants off the bus.
+    reset_chip();
+    wr_reg(0xDE0003, 0x00);
+    auto lanes_seen = [&](bool write, int be) {
+        int seen = 0;
+        top->mem_be = be;
+        top->mem_addr = 0x200; top->mem_wr = write; top->mem_req = 1;
+        for (int i = 0; i < 60; i++) {
+            clk1();
+            seen |= (~top->cas_lane_n) & 0xF;
+            if (top->mem_ack) { top->mem_req = 0; top->eval(); break; }
+        }
+        top->mem_req = 0; top->mem_be = 0xF; top->eval();
+        run(4);
+        return seen;
+    };
+    ckx("a byte write strobes one lane", lanes_seen(true, 0x1), 0x1);
+    ckx("the other byte", lanes_seen(true, 0x8), 0x8);
+    ckx("a word write strobes two", lanes_seen(true, 0x3), 0x3);
+    ckx("a long word write strobes four", lanes_seen(true, 0xF), 0xF);
+    ckx("and a read strobes all four whatever it asked for",
+        lanes_seen(false, 0x1), 0xF);
 
     printf("\n%s: %d failure(s)\n", fails ? "FAILED" : "passed", fails);
     delete top;
