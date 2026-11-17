@@ -52,7 +52,7 @@ have one:
 | CIA 8520 | the 6526/8520 datasheets |
 | Gary 5719 | the Commodore *A500/A2000 Gary Specification* |
 | Agnus, Denise, Super Denise, Paula | the *Amiga Hardware Reference Manual*, Appendix J |
-| Fat Agnus, the ECS Agnus, Ramsey, Amber, the DMAC | the Amiga 3000 Rev 9 schematic, read off the symbols with `tools/sym_pins.py` |
+| Fat Agnus, the ECS Agnus, Ramsey, Amber, the DMAC, Super Buster | the Amiga 3000 Rev 9 schematic, read off the symbols with `tools/sym_pins.py` |
 
 Fat Agnus is in **both**, and the two disagree in three places — which
 is the strongest argument for keeping a document's own words: a single
@@ -67,7 +67,7 @@ others. Reproducing a damaged table honestly is more useful than
 repairing it by inference, because the repair would be indistinguishable
 from the document in a year's time.
 
-For the other ten chips the pin table would be a fabrication. A
+For the other nine chips the pin table would be a fabrication. A
 package and a pin count can be read off a photograph of a board; which
 signal is on pin 23 cannot, and a replacement built on a guessed pinout
 is a part that shorts a supply into an output the first time it is
@@ -78,12 +78,12 @@ mapping to a constraints file written by whoever has the document.
 **The expansion bus is a different case.** The Zorro II and III *slot*
 is fully specified — all 100 pins in all four bus modes, with the drive
 type of every one — so [Buster](buster.md) and
-[Super Buster](superbuster.md) have the bus they talk to even though
-their own packages are unmapped. See [zorro.md](zorro.md).
+[Super Buster](superbuster.md) have the bus they talk to as well as
+(for Super Buster) their own package. See [zorro.md](zorro.md).
 
 That is why the roadmap has **two** columns rather than one: `pads` for
 the electrical layer, which is here for every chip, and `pinout` for the
-numbering, which is here for eleven.
+numbering, which is here for twelve.
 
 ## How it is verified, and why that is weaker
 

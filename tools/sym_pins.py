@@ -57,13 +57,55 @@ for side, nx, mx in cols:
         # Numbers in a row at y = nx, rotated names at y = mx. Paired by
         # x: a rotated name sits under (or over) its own number.
         nums = [w for w in inrange if abs(w[1] - nx) < TOL and w[4].isdigit()]
+        # Rotated names are matched on the edge FACING the numbers: a
+        # top edge has them starting at a common y and a bottom edge has
+        # them ENDING at one, because they are bottom-aligned against
+        # the box and vary in length. Matching the wrong edge finds only
+        # the names that happen to be the same length.
         names = [w for w in inrange
-                 if abs(w[1] - mx) < TOL and not w[4].isdigit()
+                 if abs((w[1] if side == 'T' else w[3]) - mx) < TOL
+                 and not w[4].isdigit()
                  and (w[3] - w[1]) > (w[2] - w[0])]       # rotated
+        # THE NUMBER IS OFFSET FROM ITS NAME BY A CONSTANT, and the
+        # sign of it differs between sheets: on the A3000's Super Buster
+        # the number sits about four units right of the rotated name, on
+        # its Fat Agnus about three units LEFT. So the offset is FITTED:
+        # every observed (number.x - name.x) is a candidate, and the one
+        # that lines up the most pins wins, ties going to the smallest.
+        #
+        # Voting on the offsets by frequency is not enough and that was
+        # the bug: on a row of evenly spaced pins, "every number against
+        # the name one place along" is as common as the true offset and
+        # can beat it. Counting how many pins an offset actually places
+        # cannot be fooled that way.
+        cands = sorted({x - nx2
+                        for x, ya, xe, yb, t in nums
+                        for nx2, nya, nxe, nyb, nt in names
+                        if abs(x - nx2) < 12},
+                       key=abs)
+        best_off, best_score = None, 0
+        for d in cands:
+            score = sum(1 for x, ya, xe, yb, t in nums
+                        if any(abs(x - (nx2 + d)) < 1.0
+                               for nx2, nya, nxe, nyb, nt in names))
+            if score > best_score:
+                best_off, best_score = d, score
+        if best_off is None:
+            continue
         for x, ya, xe, yb, t in nums:
-            best, bestd = None, YTOL
+            best, bestd = None, 1.5
             for nx2, nya, nxe, nyb, nt in names:
-                d = abs(nx2 - x)
+                d = abs(x - (nx2 + best_off))
+                if d < bestd:
+                    best, bestd = nt, d
+            if best is not None:
+                add(int(t), best)
+        continue
+        off = votes.most_common(1)[0][0]
+        for x, ya, xe, yb, t in nums:
+            best, bestd = None, 2.5
+            for nx2, nya, nxe, nyb, nt in names:
+                d = abs(x - (nx2 + off))
                 if d < bestd:
                     best, bestd = nt, d
             if best is not None:

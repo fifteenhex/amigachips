@@ -29,11 +29,11 @@ shared line — open drain, tri-state or push-pull — and the bus protocol
 at the pins; it is linted as a top module, which is all the cover a
 tristate can honestly be given. See **[doc/pads.md](doc/pads.md)**.
 
-**Eleven have the pin numbering as well**: the CIA and Gary from their
+**Twelve have the pin numbering as well**: the CIA and Gary from their
 own datasheets; Agnus, Denise, Super Denise and Paula from the *Amiga
 Hardware Reference Manual*'s Appendix J, "Custom Chip Pin Allocation
-List"; and Fat Agnus, the ECS Agnus, Ramsey, Amber and the DMAC from the
-Amiga 3000 Rev 9 schematic. Each of those wrappers carries the table pin
+List"; and Fat Agnus, the ECS Agnus, Ramsey, Amber, the DMAC and Super Buster
+from the Amiga 3000 Rev 9 schematic. Each of those wrappers carries the table pin
 by pin, with the mapping to its own ports — and where a document is
 itself incomplete, the wrapper says where rather than filling the gap in
 by inference. Fat Agnus has two sources that **disagree** in three
@@ -44,12 +44,12 @@ reads a symbol off a schematic page and reports which pins it could not
 find, because a table typed out by hand cannot be checked and a wrong
 pin number is the one mistake here that destroys hardware.
 
-For the other ten chips the pin table would be a fabrication dressed as
+For the other nine chips the pin table would be a fabrication dressed as
 a deliverable, so each wrapper says in its header that the numbering is
 absent and leaves the mapping to a constraints file. A chip is only
 *done* in this project's own terms when it has all three — see
 [the deliverables](doc/roadmap.md#the-two-deliverables-and-what-each-chip-has)
-— so by that definition **11 are done and 10 are core-plus-pads**.
+— so by that definition **12 are done and 9 are core-plus-pads**.
 
 The **Zorro II and III slot** is fully known as well — all 100 pins in
 all four bus modes, and the four drive groups, from the *Zorro III Bus
@@ -88,17 +88,17 @@ has to be removed when the gap is closed.
 $ make check
 lint: clean
 ...
-amigachips: all checks passed     <- 41 testbenches
+amigachips: all checks passed     <- 42 testbenches
 
 $ make mutants
 mutants-cia8520:          all 16 mutations were caught
 mutants-gary5719:         all 22 mutations were caught
 mutants-paula_floppy:     all 24 mutations were caught
-...                               <- 41 suites, 854 mutations
+...                               <- 42 suites, 873 mutations
 mutants-denise_lisa:      all 43 mutations were caught
 ```
 
-**1720 checks across 41 testbenches, and all 854 mutations caught.**
+**1754 checks across 42 testbenches, and all 873 mutations caught.**
 
 Each chip's doc ends with its open questions — the things that need a
 board, a scope or a document rather than more thought.

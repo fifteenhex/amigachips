@@ -6,9 +6,86 @@
 // types below are the Zorro III Bus Specification's §6.1 and not a
 // reading of anything. The slot's 100 pins are in doc/zorro.md too.
 //
-// Package: 160-pin PQFP on the A3000 and A4000 (from photographs). Pin
-// numbering: ABSENT -- which pin of this package carries each slot
-// signal is not in that document.
+// PIN TABLE (PLCC-84). Source: the Amiga 3000 Rev 9 schematic, sheet 14
+// (U700, "FAT BUSTER"), read off the symbol with tools/sym_pins.py: 84
+// of 84 pins, each exactly once.
+//
+//     1 _FCS        2 _CCS        3 A2
+//     4 A1          5 A0          6 RW
+//     7 SIZ0        8 SIZ1        9 _AS
+//    10 _DS        11 _DSACK0    12 _DSACK1
+//    13 _STERM     14 GND1       15 _RMC
+//    16 _SBR       17 _SBG       18 _CIIN
+//    19 _MTACK     20 _DTACK     21 DOE
+//    22 _WAIT      23 _BR        24 _BG
+//    25 _BGACK     26 _HLT       27 _BERR
+//    28 GND2       29 _RESET     30 CPUCLK
+//    31 C7M        32 _CDAC      33 _D2P
+//    34 _DBOE1     35 _DBOE0     36 _DB16
+//    37 DBLT       38 READ       39 _EDS2
+//    40 _EDS3      41 EA1        42 VCC1
+//    43 _ABOE2     44 _ABOE0     45 MS2
+//    46 _MTCR      47 _CACHE     48 A3
+//    49 _CBREQ     50 _CBACK     51 _IOZ2
+//    52 _MEMZ2     53 _ADDRZ3    54 MS1
+//    55 _OWN       56 GND3       57 _EBGACK
+//    58 CLK90      59 _SLAVE4    60 EA2
+//    61 EA3        62 _EDS0      63 _EBCLR
+//    64 _SLAVE3    65 _SLAVE2    66 _SLAVE1
+//    67 _SLAVE0    68 _BIGZ      69 _EBG4
+//    70 GND4       71 _EBG3      72 _EBG2
+//    73 _EBG1      74 _EBG0      75 _ABOE1
+//    76 _EBR4      77 _EBR3      78 _EBR2
+//    79 _EBR1      80 _EBR0      81 MS0
+//    82 _BINT      83 _EDS1      84 VCC2
+//
+// WHAT THE TABLE CONFIRMS, which is the part worth having:
+//
+//   * **/MTCR is an output and /MTACK an input.** This core had them
+//     the other way round until the Zorro III specification was read,
+//     and the schematic agrees with the specification: pin 46 is
+//     _MTCR and pin 19 is _MTACK, so for a CPU cycle the controller
+//     really is the master's agent. Two independent documents on the
+//     one correction that mattered most.
+//
+//   * **/SLAVEn is per slot and there are FIVE** -- _SLAVE0.._SLAVE4
+//     (59, 64-67) -- with _EBR0..4 (76-80) and _EBG0..4 (69, 71-74) to
+//     match. Which settles two things: the per-slot vector this core
+//     takes is right (a bussed /SLAVE could not detect a bus
+//     collision), and an A3000 has five slots where an A2000 has
+//     seven. `SLOTS` is the parameter.
+//
+//   * /FCS (1), /CCS (2), DOE (21), READ (38), /OWN (55), /DTACK (20),
+//     /BERR, /HLT, /RESET, /BR, /BG, /BGACK -- all present, all as
+//     modelled.
+//
+//   * **/EDS0../EDS3** (62, 83, 39, 40) are the four data strobes this
+//     core calls `ds_n`, and the numbering says the "E" is for
+//     expansion: the CPU's own /DS is pin 10.
+//
+// AND WHAT IT ADDS, each a RECORDED GAP:
+//
+//   * **_CIIN (18)**, cache inhibit in. doc/superbuster.md lists /CINH
+//     as not implemented; this is the pin it would arrive on.
+//   * **_WAIT (22)**, the same cache hold-off the A4000/A3000 Hardware
+//     Developer Notes §11.1 describes for Ramsey -- "Asserting this
+//     signal will disable... Zorro II/III bus accesses by the BUSTER
+//     chip". Implemented in Ramsey, not here.
+//   * **the buffer control set**: _DBOE0/1 (34, 35), _ABOE0..2 (43,
+//     44, 75), _D2P (33), _DB16 (36), DBLT (37). This core emits one
+//     DOE and one direction; the real part drives the address and data
+//     transceivers separately and in groups, which is what a
+//     multiplexed 32-bit bus needs.
+//   * **the space decodes**: _IOZ2 (51), _MEMZ2 (52), _ADDRZ3 (53),
+//     _BIGZ (68). This core takes `z3_cycle` and `local_cycle` as
+//     inputs, which is the same information arriving pre-decoded.
+//   * **MS0..MS2** (81, 54, 45), _CACHE (47), _CBREQ/_CBACK (49, 50),
+//     _RMC (15), _SBR/_SBG (16, 17), _EBCLR (63), _EBGACK (57),
+//     _BINT (82), _D2P. The burst pair and the 68030's /RMC are the
+//     CPU side of cycles this core does not run.
+//
+// Package: PLCC-84 by the symbol's pin count -- not the 160-pin PQFP
+// this file used to guess at from photographs.
 //
 // Super Buster has no registers and no data bus of its own: the Zorro
 // III data path goes through transceivers that it *controls* rather

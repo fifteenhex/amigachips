@@ -1,10 +1,11 @@
 # Super Buster 390539 — the Zorro III bus controller
 
-Status: **core and pads** — 88 checks, 42 mutations, 605 cells / 51
+Status: **done** — core, pads and the pin numbering — 88 checks, 42 mutations, 605 cells / 51
 flops. Verified in simulation only. `rtl/superbuster/superbuster.sv`.
 
-Pads: `rtl/superbuster/superbuster_pins.sv` — the electrical layer; the
-pin numbering is absent. See [pads.md](pads.md).
+Pads: `rtl/superbuster/superbuster_pins.sv` — the electrical layer **and
+the pin numbering** (PLCC-84, all 84 read off the A3000 Rev 9
+schematic's sheet 14). See [pads.md](pads.md).
 
 Buster's job on a 32-bit backplane. Two things make it a different chip
 rather than a bigger one, and both of them are now **specified** rather
@@ -200,7 +201,19 @@ master multiple consecutive full cycles. This core grants one cycle at
 a time.
 
 **/CINH** (§3.2.2), the per-cycle cache inhibit a slave asserts at slave
-time. It is an input to whatever caches, not to the controller.
+time. It is an input to whatever caches, not to the controller — and the
+schematic names the pin it arrives on, `_CIIN` (18).
+
+**/WAIT** (pin 22), the cache hold-off the *A4000/A3000 Hardware
+Developer Notes* §11.1 describes: "Asserting this signal will disable
+address decoding of onboard Fast RAM by the RAMSEY chip and Zorro II/III
+bus accesses by the BUSTER chip." It is implemented in
+[Ramsey](ramsey.md#sterm-and-the-caches-hold-off-on-wait) and not here.
+
+**The buffer control set**: `_DBOE0/1`, `_ABOE0..2`, `_D2P`, `_DB16`,
+`DBLT`. This core emits one DOE and one direction; the real part drives
+the address and data transceivers separately and in groups, which is
+what a multiplexed 32-bit bus needs.
 
 **Autoconfig** (§8), which is a daisy chain of /CFGINn and /CFGOUTn
 between slots. Fat Gary decodes the `$E8xxxx` window; who drives the
@@ -216,7 +229,11 @@ signals."
 
 ## Open questions
 
-1. **Whether /FCS is generated here or by the CPU side.** Treated as an
+1. **What MS0..MS2 are** (pins 81, 54, 45). "Memory space", on a chip
+   whose cycles are typed by address, is the obvious reading; the
+   specification's memory space codes arrive on FC0-FC2 at the slot,
+   which these are not.
+2. **Whether /FCS is generated here or by the CPU side.** Treated as an
    input, with the decode (`z3_cycle`, `local_cycle`) likewise, which is
    the arrangement that makes sense if the address decode belongs to Fat
    Gary. §3.1.2 has the *master* asserting /FCS, and for a CPU cycle the
