@@ -1,14 +1,65 @@
 // budgie_pins.sv - Budgie's pads: the selects, and the two wired-OR
 // lines that end a cycle.
 //
-// Read doc/pads.md first. Pin NUMBERS are absent.
+// Read doc/pads.md first.
 //
-// Package: 160-pin PQFP on the A1200 (from photographs). Pin numbering:
-// ABSENT.
+// PIN TABLE: **PARTIAL, 87 of 128 pins.** Source: the Amiga 1200 Rev 2
+// schematic, U20 ("BUDGIE", part 391425), sheet 4, read off the symbol
+// with tools/sym_pins.py. The symbol's highest pin is 127, so the part
+// is a 128-pin package; the forty-odd not listed are on a fragment of
+// the symbol that has not been located -- sheet 12 carries a "BUS PART"
+// note for the same U20 and its area is crowded with buffers.
 //
-// Budgie is a decoder: no registers, no data bus. Its pads are
-// therefore nearly all point-to-point selects, with the cycle
-// termination as the exception -- and the exception is the whole risk.
+// Listed anyway, with the count stated, because a partial table that
+// says so is useful and a completed one would be a fabrication:
+//
+//     2 D(7)        3 D(6)        4 D(5)
+//     5 D(4)        6 D(3)        7 D(2)
+//     8 D(1)        9 D(0)       11 UDS_
+//    12 LDS_       13 DS_        14 A(1)
+//    15 A(0)       16 SIZE_1     17 SIZE_0
+//    18 R_W        19 CAS_XX_    20 CAS_LL_
+//    21 CAS_LM_    22 CAS_UM_    23 CAS_UU_
+//    24 CAS_       26 RAS_0_     27 RAS_1_
+//    28 RAS_       29 DRA(0)     30 BWE_
+//    31 WE_        34 DBR_       37 DRD(0)
+//    38 DRD(1)     39 DRD(2)     40 DRD(3)
+//    41 DRD(4)     42 DRD(5)     43 DRD(6)
+//    44 DRD(7)     46 DRD(8)     47 DRD(9)
+//    48 DRD(10)    49 DRD(11)    50 DRD(12)
+//    51 DRD(13)    52 DRD(14)    53 DRD(15)
+//    55 DRD(16)    56 DRD(17)    57 DRD(18)
+//    58 DRD(19)    59 DRD(20)    60 DRD(21)
+//    61 DRD(22)    62 DRD(23)    63 DRD(24)
+//    64 DRD(25)    66 DRD(26)    67 DRD(27)
+//    68 DRD(28)    69 DRD(29)    70 DRD(30)
+//    71 DRD(31)    93 RESET_    101 OEB_
+//   102 D(31)     103 D(30)     104 D(29)
+//   105 D(28)     106 D(27)     108 D(26)
+//   109 D(25)     110 D(24)     111 D(23)
+//   112 D(22)     113 D(21)     114 D(20)
+//   115 D(19)     116 D(18)     117 D(17)
+//   118 D(16)     120 D(15)     121 D(14)
+//   122 D(13)     123 D(12)     124 D(11)
+//   125 D(10)     126 D(9)      127 D(8)
+//
+// Package: 128 pins by the symbol's numbering.
+//
+// BUDGIE IS NOT WHAT THIS FILE THOUGHT IT WAS, and the pin table is
+// what says so. It was described here as "a decoder: no registers, no
+// data bus". The symbol has **D(0)-D(31)** and **DRD(0)-DRD(31)** --
+// two 32-bit data buses -- plus **CAS_LL_, CAS_LM_, CAS_UM_, CAS_UU_**,
+// **RAS_0_, RAS_1_**, DRA(0), BWE_ and WE_. So Budgie is the A1200's
+// chip RAM controller and its data path between the 68EC020 and the
+// 16-bit chipset: Ramsey's job and Bridgette's, in one part, for a
+// machine with neither.
+//
+// This core models the DECODE and nothing else, which is a much larger
+// recorded gap than the file previously claimed. See doc/budgie.md.
+//
+// What is here is therefore the decode's pads: point-to-point selects,
+// with the cycle termination as the exception -- and the exception is
+// the whole risk.
 //
 // DRIVE TYPES.
 //

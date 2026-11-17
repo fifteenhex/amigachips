@@ -29,12 +29,14 @@ shared line — open drain, tri-state or push-pull — and the bus protocol
 at the pins; it is linted as a top module, which is all the cover a
 tristate can honestly be given. See **[doc/pads.md](doc/pads.md)**.
 
-**Fifteen have the pin numbering as well**: the CIA and Gary from their
+**Seventeen have the pin numbering as well**: the CIA and Gary from their
 own datasheets; Agnus, Denise, Super Denise and Paula from the *Amiga
 Hardware Reference Manual*'s Appendix J, "Custom Chip Pin Allocation
 List"; Fat Agnus, the ECS Agnus, Ramsey, Amber, the DMAC, Super Buster and Fat
-Gary from the Amiga 3000 Rev 9 schematic; and Alice and Lisa from the
-Amiga 4000 Rev B one. Each of those wrappers carries the table pin
+Gary from the Amiga 3000 Rev 9 schematic; Alice and Lisa from the Amiga
+4000 Rev B one; Buster from the A2000's; and Gayle from the A1200's,
+merged from three fragments of its symbol. Budgie's and Akiko's tables
+are partial and say so. Each of those wrappers carries the table pin
 by pin, with the mapping to its own ports — and where a document is
 itself incomplete, the wrapper says where rather than filling the gap in
 by inference. Fat Agnus has two sources that **disagree** in three
@@ -45,12 +47,12 @@ reads a symbol off a schematic page and reports which pins it could not
 find, because a table typed out by hand cannot be checked and a wrong
 pin number is the one mistake here that destroys hardware.
 
-For the other six chips the pin table would be a fabrication dressed as
-a deliverable, so each wrapper says in its header that the numbering is
-absent and leaves the mapping to a constraints file. A chip is only
-*done* in this project's own terms when it has all three — see
+Two chips have no numbering at all: the keyboard MCU, whose package is
+inside the keyboard, and Bridgette, which is not on the A3000 board any
+schematic here covers. A chip is only *done* in this project's own terms
+when it has all three — see
 [the deliverables](doc/roadmap.md#the-two-deliverables-and-what-each-chip-has)
-— so by that definition **15 are done and 6 are core-plus-pads**.
+— so by that definition **17 are done and 4 are core-plus-pads**.
 
 The **Zorro II and III slot** is fully known as well — all 100 pins in
 all four bus modes, and the four drive groups, from the *Zorro III Bus

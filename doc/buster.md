@@ -1,10 +1,17 @@
 # Buster 5721 — the A2000's Zorro II bus controller
 
-Status: **core and pads** — 42 checks, 18 mutations, 207 cells / 4 flops.
+Status: **done** — core, pads and the pin numbering — 42 checks, 18
+mutations, 207 cells / 4 flops.
 Verified in simulation only. `rtl/buster/buster.sv`.
 
-Pads: `rtl/buster/buster_pins.sv` — the electrical layer; the pin numbering
-is absent. See [pads.md](pads.md).
+Pads: `rtl/buster/buster_pins.sv` — the electrical layer **and the pin
+numbering**: 44 pins of a DIP-48 from the A2000 Rev 6 schematic, the
+four not drawn being the supply positions. See [pads.md](pads.md).
+
+It settles the slot count: **five**, not seven — `_BR1.._BR5`,
+`_BG1.._BG5` and `_SLAVE1.._SLAVE5`, which is what an A2000's backplane
+has and what the A3000's Super Buster has too. `SLOTS` is the
+parameter.
 
 What Buster is for: letting something other than the CPU drive the bus.
 A Zorro II card — a SCSI controller, an Ethernet card, a framebuffer —

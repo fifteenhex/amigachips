@@ -1,10 +1,50 @@
 // akiko_pins.sv - Akiko's pads: the chip bus, /DTACK, and the two
 // open-drain wires to the NVRAM.
 //
-// Read doc/pads.md first. Pin NUMBERS are absent.
+// Read doc/pads.md first.
 //
-// Package: 160-pin PQFP in the CD32 (from photographs). Pin numbering:
-// ABSENT.
+// PIN TABLE: **PARTIAL, 49 of 160 pins.** Source: the CD32 Rev 4
+// schematic, U5 ("AKIKO"), sheet 3, read off the symbol with
+// tools/sym_pins.py. The symbol's highest pin is 159, so the part is a
+// 160-pin package, and it is drawn across five sheets (2, 3, 4, 7 and
+// 11) -- only sheet 3's fragment has been read. Fetched with Daniel's
+// permission; the schematic is in
+// /workspace/files/amigachips-refs/schematics/CD32_R4.pdf.
+//
+//    58 _SCANEN      61 CPUCLK       73 _ROMEN
+//    84 _INT2        85 _INT3        86 _INT6
+//    92 _LED         93 _MUTE        95 _FIRE_0
+//    96 _FIRE_1      97 _KB_CLOCK    98 _KB_DATA
+//   101 _BR         102 _BG         104 _BEER
+//   105 _AS         106 _DS         107 R_W
+//   108 SIZE_0      109 SIZE_1      110 _DSACK0
+//   111 _DSACK1     113 A(23)       114 A(22)
+//   115 A(21)       116 A(20)       117 A(19)
+//   118 A(18)       119 A(17)       120 A(16)
+//   122 _PUNT       123 A(15)       124 A(14)
+//   125 A(13)       126 A(12)       127 A(11)
+//   128 A(10)       129 A(9)        130 A(8)
+//   132 A(7)        133 A(6)        134 A(5)
+//   135 A(4)        136 A(3)        137 A(2)
+//   138 A(1)        139 A(0)        158 _CPU
+//   159 _RESET
+//
+// Even this much is worth having, and it says something this project
+// did not know: **Akiko is also the CD32's I/O chip.** _FIRE_0 and
+// _FIRE_1 (95, 96), _KB_CLOCK and _KB_DATA (97, 98), _LED (92), _MUTE
+// (93) and the three interrupt lines _INT2, _INT3, _INT6 (84-86) are
+// all on it, alongside the 68020 bus (A(0)-A(23), SIZE_0/1, _DSACK0/1,
+// _AS, _DS, R_W, _BR, _BG, _BEER) and _ROMEN, _PUNT, _CPU and
+// _SCANEN. So a CD32 without Akiko has no joystick buttons and no
+// keyboard either, not merely no CD and no chunky-to-planar.
+//
+// None of that is modelled: this core is the C2P converter, the two
+// NVRAM wires and the identification. The CD interface still has no
+// public specification (see doc/akiko.md) -- a pinout is not a
+// protocol -- but it is the first evidence of what the protocol is
+// made of.
+//
+// Package: 160 pins by the symbol's numbering.
 //
 // DRIVE TYPES.
 //

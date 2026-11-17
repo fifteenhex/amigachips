@@ -8,8 +8,14 @@ destroys hardware.
 ```
 python3 tools/pdf_words.py <schematic.pdf> <page> words.json
 python3 tools/sym_pins.py words.json <y0> <y1> L:<num_x>,<name_x> R:<num_x>,<name_end_x>
+python3 tools/sym_merge.py <total_pins> < specs      # one line per fragment
 python3 tools/pdf_crop.py <schematic.pdf> <page> x0,y0,x1,y1 out.png [zoom]
 ```
+
+`sym_merge.py` is for a part drawn across several sheets: give it a
+line per fragment and it runs the extractor over each, reports any pin
+two fragments disagree about, and says which of the package's pins are
+still missing.
 
 `pdf_words.py` dumps every word on a page with its bounding box (it
 needs PyMuPDF; run it from outside the directory the PDF is in, and
@@ -89,6 +95,15 @@ layer and are no use here):
 | Alice 8374 | 5, U211 | 84 of 84 | `rtl/agnus8367/agnus_alice_pins.sv` |
 | Lisa | 10 | 84 of 84 | `rtl/denise8362/denise_lisa_pins.sv` |
 
+And from the A2000 Rev 6, A1200 Rev 2 and CD32 Rev 4 schematics:
+
+| Chip | Where | Pins | Note |
+|---|---|---|---|
+| Buster | A2000 sheet 9, U800 | 44 of 48 | the supply pins are not drawn |
+| Gayle | A1200 sheets 3, 9, 12, U5 | 78 of 84 | merged with `sym_merge.py` |
+| Budgie | A1200 sheet 4, U20 | 87 of 128 | partial |
+| Akiko | CD32 sheet 3, U5 | 49 of 160 | partial, one of five fragments |
+
 Lisa's bottom edge has **two** number bands: the one against the box is
 the pin number and the one below it is the bus bit index (RGA1 is pin
 19, and the `1` under it is the 1 in RGA1). Same trap as Fat Gary's two
@@ -118,9 +133,19 @@ its six missing pins.
   steps.
 * ~~**Alice and Lisa**~~ — done, from the A4000 Rev B vector schematic
   rather than the scanned edition.
-* **Buster, Gayle, Budgie, Akiko and the keyboard MCU** are not in any
-  document on this machine: they want the A2000, A1200, CD32 and
-  keyboard schematics respectively.
+* ~~**Buster and Gayle**~~ — done, from the A2000 Rev 6 and A1200 Rev 2
+  schematics. Buster's symbol does not draw its supply pins (44 of 48);
+  Gayle's is split across three sheets and `sym_merge.py` puts them
+  together (78 of 84, no conflicts).
+* **Budgie** (A1200 U20, 87 of 128) and **Akiko** (CD32 U5, 49 of 160)
+  are partial. Both are drawn across sheets and the fragments that are
+  left have not been located — Budgie's sheet 12 carries a "BUS PART"
+  note for the same designator, in an area crowded with buffers.
+  Partial tables are kept, with the count stated, because a partial
+  table that says so is useful and a completed one would be a
+  fabrication.
+* **The keyboard MCU** is a package inside the keyboard; no computer
+  schematic shows more than the connector.
 * **Bridgette** is not on the A3000 Rev 9 board at all, as far as this
   schematic shows: there is no symbol with that name, and the
   `BRIDGE_DIR` and `_BRIDGE` nets on sheets 5 and 6 drive discrete

@@ -1,10 +1,19 @@
 # Gayle 391010 — Gary's job, plus IDE and PCMCIA
 
-Status: **core and pads** — 57 checks, 19 mutations, 91 cells /
+Status: **done** — core, pads and the pin numbering — 57 checks, 19
+mutations, 91 cells /
 8 flops. Verified in simulation only. `rtl/gayle/gayle.sv`.
 
-Pads: `rtl/gayle/gayle_pins.sv` — the electrical layer; the pin
-numbering is absent. See [pads.md](pads.md).
+Pads: `rtl/gayle/gayle_pins.sv` — the electrical layer **and the pin
+numbering**: 78 of 84 pins, merged from three fragments of the symbol
+in the A1200 Rev 2 schematic (the six missing are not on those
+fragments and are most likely supplies). See [pads.md](pads.md).
+
+Two things the table settles: Gayle answers with **/DSACK0 and
+/DSACK1**, not /DTACK — the A1200's 68EC020 takes a port size, where
+this core emits `dtack_pull` — and the PCMCIA slot is most of the chip,
+with the card-detect pair, the write-protect, the battery-voltage pair
+and the busy line all pins this core does not have.
 
 Gayle replaces Gary in the A600 and A1200 and adds the two things those
 machines have that an A500 does not: an IDE interface and a PCMCIA

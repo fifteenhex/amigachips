@@ -1,11 +1,83 @@
 // gayle_pins.sv - Gayle's pads: the chip bus, /DTACK, /INT2, and the
 // IDE strobes.
 //
-// Read doc/pads.md first. Pin NUMBERS are absent: no document on this
-// machine gives Gayle's pinout.
+// Read doc/pads.md first.
 //
-// Package: 144-pin PQFP on the A600 and A1200 (from photographs). Pin
-// numbering: ABSENT.
+// PIN TABLE (84 pins). Source: the Amiga 1200 Rev 2 schematic, U5
+// ("AA_GAYLE", part 4145f023a), read off three fragments of the symbol
+// -- sheets 3, 9 and 12 -- with tools/sym_pins.py and merged with
+// tools/sym_merge.py: 78 of 84, no conflicts. Fetched with Daniel's
+// permission; the schematic is in
+// /workspace/files/amigachips-refs/schematics/A1200_R2.pdf.
+//
+//     1 PE12           2 PE5            4 NOISE
+//     5 CC_RESET       6 _CC_ENA        7 _REG
+//     8 _WE            9 _OE           10 E
+//    11 _FLASH        12 _IDE_IRQ      13 _IDE_CS(1)
+//    14 _ID_CS(2)     15 _SPARE_CS     16 _NET_CS
+//    17 _RTC_CS       18 _IOWR         19 _IORD
+//    21 _ROMEN        22 C14M          23 CCK
+//    25 XRDY          26 _OVR          27 CC_A0
+//    28 _OEB          29 _DBR          30 _BLS
+//    31 _REGEN        32 _RAMEN        33 _AS
+//    34 _DS           35 _DSACK1       36 R_W
+//    37 _DSACK0       38 _BG           39 _HLT
+//    40 _RST          41 A12           42 A13
+//    43 A14           44 A15           46 A16
+//    47 A17           48 A18           49 A19
+//    50 A20           51 A21           52 A22
+//    53 A23           54 D15           55 D14
+//    56 D13           57 D12           58 D11
+//    59 D10           60 D9            61 D8
+//    63 _KBRESET      64 _SENSE        65 _FPU_CS
+//    67 _MTRON        68 _WIDE         69 FC1
+//    70 FC0           71 _MTR          72 _SEL
+//    73 _ODD_CIA      74 _EVEN_CIA     75 _CC_CD(1)
+//    76 _CC_CD(2)     77 _CC_BVD(1)    78 _CC_BVD(2)
+//    79 _CC_WP        80 _CC_BUSY      81 _WAIT
+//    82 _BEER         83 _INT6         84 _INT2
+//
+// SIX PINS ARE NOT ACCOUNTED FOR -- 3, 20, 24, 45, 62 and 66 -- and
+// they are not on the three fragments found. Supplies, most likely,
+// given where they fall; left out rather than assumed.
+//
+// WHAT THE TABLE SETTLES:
+//
+//   * **the IDE interface**: _IDE_CS(1) at 13 and _ID_CS(2) at 14 (the
+//     second is the draughtsman's typo), _IDE_IRQ at 12, _IOWR and
+//     _IORD at 18 and 19. So this core's `ide_cs1_n`, `ide_cs2_n` and
+//     `ide_intrq` are real pins, and the IO strobes are Gayle's too --
+//     which this core does not generate. RECORDED GAP.
+//
+//   * **the PCMCIA slot is most of the chip**: CC_RESET, _CC_ENA,
+//     _REG, CC_A0, _CC_CD(1), _CC_CD(2), _CC_BVD(1), _CC_BVD(2),
+//     _CC_WP, _CC_BUSY, PE12, PE5. This core decodes the two windows
+//     and reports a card's presence; the card-detect pair, the
+//     write-protect, the battery-voltage pair and the busy line are
+//     all RECORDED GAPS.
+//
+//   * **/DSACK0 and /DSACK1 (37, 35), not /DTACK.** The A1200's
+//     68EC020 takes a port size, and Gayle answers with it -- where
+//     this core emits `dtack_pull`, which is the 68000's protocol.
+//     A RECORDED GAP and a real one for a replacement.
+//
+//   * the selects this core has: _ROMEN (21), _RAMEN (32), _REGEN
+//     (31), plus _ODD_CIA (73) and _EVEN_CIA (74) where this core
+//     emits `vpa_n` for the CIAs. And _FPU_CS (65), _RTC_CS (17),
+//     _NET_CS (16), _SPARE_CS (15), _FLASH (11), which it does not.
+//
+//   * the floppy signals _MTR (71), _SEL (72) and _MTRON (67), which
+//     are Gary's job on an A500 and Gayle's here.
+//
+//   * E (10), C14M (22) and CCK (23) come in; _DBR (29) and _BLS (30)
+//     are Alice's pair; XRDY (25) and _OVR (26) are the expansion
+//     signals Gary also has; _INT2 (84) and _INT6 (83) go to Paula.
+//
+//   * the data bus is **D8-D15** (54-61): the top byte, where this
+//     core has a 16-bit port.
+//
+// Package: 84 pins by the symbol's numbering, not the 144-pin PQFP
+// this file guessed from photographs.
 //
 // Gayle is Gary's job plus IDE, PCMCIA and ROM mapping, so its pad
 // layer is Gary's with a data bus added -- and the data bus is the

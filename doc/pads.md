@@ -54,6 +54,9 @@ have one:
 | Agnus, Denise, Super Denise, Paula | the *Amiga Hardware Reference Manual*, Appendix J |
 | Fat Agnus, the ECS Agnus, Ramsey, Amber, the DMAC, Super Buster, Fat Gary | the Amiga 3000 Rev 9 schematic, read off the symbols with `tools/sym_pins.py` |
 | Alice, Lisa | the Amiga 4000 Rev B schematic, likewise |
+| Buster | the Amiga 2000 Rev 6 schematic |
+| Gayle | the Amiga 1200 Rev 2 schematic, merged from three fragments |
+| Budgie, Akiko | partial tables from the same A1200 schematic and the CD32 Rev 4 |
 
 Fat Agnus is in **both**, and the two disagree in three places — which
 is the strongest argument for keeping a document's own words: a single
@@ -68,7 +71,9 @@ others. Reproducing a damaged table honestly is more useful than
 repairing it by inference, because the repair would be indistinguishable
 from the document in a year's time.
 
-For the other six chips the pin table would be a fabrication. A
+For the keyboard MCU and Bridgette the pin table would be a
+fabrication: the first is a package inside a keyboard, and the second is
+not on any board these schematics cover. A
 package and a pin count can be read off a photograph of a board; which
 signal is on pin 23 cannot, and a replacement built on a guessed pinout
 is a part that shorts a supply into an output the first time it is
@@ -84,7 +89,7 @@ type of every one — so [Buster](buster.md) and
 
 That is why the roadmap has **two** columns rather than one: `pads` for
 the electrical layer, which is here for every chip, and `pinout` for the
-numbering, which is here for fifteen.
+numbering, which is here for seventeen.
 
 ## How it is verified, and why that is weaker
 

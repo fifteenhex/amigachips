@@ -3,8 +3,15 @@
 Status: **core and pads** — 24 checks, 22 mutations, 762 cells / 265 flops. Verified
 in simulation only. `rtl/akiko/akiko.sv`.
 
-Pads: `rtl/akiko/akiko_pins.sv` — the electrical layer; the pin numbering
-is absent. See [pads.md](pads.md).
+Pads: `rtl/akiko/akiko_pins.sv` — the electrical layer, and **49 of the
+160 pins** from the CD32 Rev 4 schematic (the symbol is drawn across
+five sheets and one has been read). See [pads.md](pads.md).
+
+**Akiko is also the CD32's I/O chip**, which the pin table makes plain
+and nothing else here had said: `_FIRE_0`, `_FIRE_1`, `_KB_CLOCK`,
+`_KB_DATA`, `_LED`, `_MUTE` and the three interrupt lines are all on
+it, alongside the 68020 bus. A CD32 without Akiko has no joystick
+buttons and no keyboard, not merely no CD and no chunky-to-planar.
 
 The CD32 is an A1200 with a CD drive and this chip. Akiko does three
 jobs: it converts chunky pixels to bitplanes, it runs the CD-ROM drive,

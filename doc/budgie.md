@@ -3,8 +3,16 @@
 Status: **core and pads** — 53 checks, 27 mutations, 84 cells / 0 flops.
 Verified in simulation only. `rtl/budgie/budgie.sv`.
 
-Pads: `rtl/budgie/budgie_pins.sv` — the electrical layer; the pin numbering
-is absent. See [pads.md](pads.md).
+Pads: `rtl/budgie/budgie_pins.sv` — the electrical layer, and **87 of
+the 128 pins** from the A1200 Rev 2 schematic. See [pads.md](pads.md).
+
+**The pin table says this chip is more than this core models.** It has
+two 32-bit data buses (`D(0:31)` to the CPU and `DRD(0:31)` to memory),
+four `CAS_` strobes, two `RAS_`, `DRA(0)`, `BWE_` and `WE_`: Budgie is
+the A1200's **chip RAM controller and data path** as well as its
+decoder — Ramsey's job and Bridgette's, in one part, for a machine with
+neither. This core is the decode alone, which is a much larger recorded
+gap than this doc used to claim.
 
 The A1200 has a 32-bit CPU (a 68EC020), a 16-bit chipset, no Zorro bus,
 and [Gayle](../rtl/gayle/gayle.sv) for its IDE and PCMCIA. What is left
