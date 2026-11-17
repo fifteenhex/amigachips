@@ -78,20 +78,46 @@ for side, nx, mx in cols:
         # the name one place along" is as common as the true offset and
         # can beat it. Counting how many pins an offset actually places
         # cannot be fooled that way.
-        cands = sorted({x - nx2
-                        for x, ya, xe, yb, t in nums
-                        for nx2, nya, nxe, nyb, nt in names
-                        if abs(x - nx2) < 12},
-                       key=abs)
-        best_off, best_score = None, 0
-        for d in cands:
-            score = sum(1 for x, ya, xe, yb, t in nums
-                        if any(abs(x - (nx2 + d)) < 1.0
-                               for nx2, nya, nxe, nyb, nt in names))
-            if score > best_score:
-                best_off, best_score = d, score
-        if best_off is None:
-            continue
+        # Fit, match, and fit again for whatever is left: a staggered
+        # label can use a second offset -- Fat Gary's TEST pin sits
+        # 6.7 units from its number where the supply pins beside it sit
+        # 3.3 -- and one fit leaves those unplaced rather than
+        # mispairing them, which is the right failure but not the right
+        # answer.
+        left = list(nums)
+        for _ in range(3):
+            if not left:
+                break
+            cands = sorted({x - nx2
+                            for x, ya, xe, yb, t in left
+                            for nx2, nya, nxe, nyb, nt in names
+                            if abs(x - nx2) < 12},
+                           key=abs)
+            best_off, best_score = None, 0
+            for d in cands:
+                score = sum(1 for x, ya, xe, yb, t in left
+                            if any(abs(x - (nx2 + d)) < 1.0
+                                   for nx2, nya, nxe, nyb, nt in names))
+                if score > best_score:
+                    best_off, best_score = d, score
+            if best_off is None:
+                break
+            still = []
+            for num in left:
+                x, ya, xe, yb, t = num
+                best, bestd = None, 1.5
+                for nx2, nya, nxe, nyb, nt in names:
+                    d = abs(x - (nx2 + best_off))
+                    if d < bestd:
+                        best, bestd = nt, d
+                if best is None:
+                    still.append(num)
+                else:
+                    add(int(t), best)
+            if len(still) == len(left):
+                break
+            left = still
+        continue
         for x, ya, xe, yb, t in nums:
             best, bestd = None, 1.5
             for nx2, nya, nxe, nyb, nt in names:

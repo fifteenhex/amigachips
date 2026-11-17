@@ -1,10 +1,12 @@
 # Fat Gary 390540 — the A3000/A4000 bus controller
 
-Status: **core and pads** — 58 checks, 31 mutations, 130 cells / 10 flops.
+Status: **done** — core, pads and the pin numbering — 70 checks, 39
+mutations, 143 cells / 10 flops.
 Verified in simulation only. `rtl/fatgary/fatgary.sv`.
 
-Pads: `rtl/fatgary/fatgary_pins.sv` — the electrical layer; the pin numbering
-is absent. See [pads.md](pads.md).
+Pads: `rtl/fatgary/fatgary_pins.sv` — the electrical layer **and the pin
+numbering** (PLCC-84, all 84 read off the A3000 Rev 9 schematic's sheet
+3). See [pads.md](pads.md).
 
 Gary's job on a 32-bit machine, which turns out to be a different job.
 On a 68000 every cycle is 16 bits wide and ends with /DTACK; on a 68030
@@ -161,6 +163,23 @@ acknowledge cycles live (type `$F`), so an FPU select that only matched
 FC = 7 and the ID would answer an interrupt acknowledge — a machine that
 hangs on its first interrupt with an FPU fitted and works perfectly
 without one. There is a check and a mutation for exactly that.
+
+## What the pin table adds
+
+The A3000 Rev 9 schematic's symbol (sheet 3, U110) gives all 84 pins,
+and three of them change what a replacement would have to be:
+
+* **there is ONE data pin**, D0 at 71. Fat Gary's registers are single
+  bits on D0, where this core has an 8-bit port.
+* **four byte strobes** — LLDS, LMDS, UMDS, UUDS (76-79) — which is how
+  a 32-bit bus addresses bytes. This core emits none.
+* **the clocks**: CPUCLK, CLKOUT, CLK90, XCLK, XCLKEN, 28M, 7M, CCK,
+  CCKQ, CDAC and ECLK. Fat Gary distributes the machine's timing, and
+  this core generates none of it.
+
+It also confirms `/RAMSLOT` (49) and `/FPU` (48) as real pins, which is
+what this core calls `ramslot_n` and `fpucs_n` — added from the
+Developer Notes and now seen on a board.
 
 ## What is not implemented
 

@@ -4,8 +4,81 @@
 // Read doc/pads.md first. Pin NUMBERS are absent: Fat Gary's pinout is
 // not in any document on this machine.
 //
-// Package: 160-pin PQFP (from photographs of A3000 and A4000 boards).
-// Pin numbering: ABSENT.
+// PIN TABLE (PLCC-84). Source: the Amiga 3000 Rev 9 schematic, sheet 3
+// (U110, "GARY"), read off the symbol with tools/sym_pins.py: 84 of 84
+// pins, each exactly once.
+//
+//     1 GND1          2 A31           3 A30
+//     4 A29           5 A28           6 A27
+//     7 A26           8 INTENA        9 A25
+//    10 A24          11 A23          12 A22
+//    13 A21          14 A20          15 A19
+//    16 A18          17 GND2         18 A17
+//    19 A16          20 A1           21 A0
+//    22 FC2          23 FC1          24 FC0
+//    25 AS           26 R_W          27 SIZE0
+//    28 SIZE1        29 DSACK0       30 DSACK1
+//    31 A13          32 A14          33 OVL
+//    34 GND3         35 A15          36 RESET
+//    37 ROMJP0       38 ROMJP1       39 AVEC
+//    40 BERR         41 CIIN         42 VCC1
+//    43 CPUCLK       44 KBCLK        45 SCSI
+//    46 CIA1         47 CIA0         48 FPU
+//    49 RAMSLOT      50 RTCWR        51 GND4
+//    52 RTCRD        53 ROM          54 OECD
+//    55 LATCHCD      56 POWERUP      57 A12
+//    58 UDS          59 LDS          60 DBR
+//    61 BLIS         62 REGEN        63 RAMEN
+//    64 ECLK         65 CCK          66 CDAC
+//    67 7M           68 28M          69 TEST
+//    70 CLK90        71 D0           72 LATCH_ADR
+//    73 STERM        74 DS           75 CCKQ
+//    76 LLDS         77 LMDS         78 UMDS
+//    79 UUDS         80 CLKOUT       81 XCLKEN
+//    82 XCLK         83 BIGZ         84 VCC2
+//
+// THE SYMBOL HAS TWO NUMBER COLUMNS on its left side and the extraction
+// refused to guess between them: the A31 row carries `31` outside and
+// `2` inside. Rendering the drawing settled it -- the INNER number is
+// the pin and the outer one is the BUS BIT INDEX, drawn against the
+// address bus line, which is why A31's outer number is 31 and A15's is
+// 15. Every pin in the table above was then checked against the
+// rendered symbol by eye: A25 = 9, A15 = 35, A14 = 32, A13 = 31,
+// TEST = 69, the four grounds at 1, 17, 34, 51 and the two supplies at
+// 42 and 84.
+//
+// WHAT THE TABLE CONFIRMS:
+//
+//   * **/RAMSLOT (49) and /FPU (48) are real pins**, which is this
+//     core's `ramslot_n` and `fpucs_n` -- added from the A4000/A3000
+//     Hardware Developer Notes and now confirmed by the board.
+//   * the select set: /SCSI (45), /CIA0 (47), /CIA1 (46), /ROM (53),
+//     /RTCRD (52), /RTCWR (50), /REGEN (62), /RAMEN (63), /BIGZ (83).
+//   * /DSACK0 and /DSACK1 (29, 30), /BERR (40), /STERM (73), /AVEC
+//     (39), /DS (74), /AS (25), SIZE0/1 (27, 28), FC0-2 (24, 23, 22),
+//     R/W (26) -- the 68030 interface this core models.
+//   * OVL (33) and RESET (36), as modelled.
+//
+// AND WHAT IT ADDS, each a RECORDED GAP:
+//
+//   * **ONE DATA PIN.** D0 is pin 71 and there is no D1-D7. So Fat
+//     Gary's registers are single bits on D0, where this core has an
+//     8-bit port -- which is the kind of thing only a pinout tells
+//     you, and it changes what a replacement has to drive.
+//   * **the four byte strobes** LLDS, LMDS, UMDS, UUDS (76-79), which
+//     is how a 32-bit bus addresses bytes; this core emits none.
+//   * **the clocks.** CPUCLK (43), CLKOUT (80), CLK90 (70), XCLK (82),
+//     XCLKEN (81), 28M (68), 7M (67), CCK (65), CCKQ (75), CDAC (66),
+//     ECLK (64). Fat Gary distributes the machine's clocks and this
+//     core generates none -- the same substitution every chip here
+//     makes, and a large one for a replacement.
+//   * KBCLK (44), the keyboard clock; LATCH_ADR (72), the address
+//     latch strobe; OECD (54) and LATCHCD (55), the chip-bus buffer
+//     controls; POWERUP (56); ROMJP0/1 (37, 38), the ROM jumpers;
+//     INTENA (8); BLIS (61) and DBR (60), Agnus's pair.
+//
+// Package: PLCC-84 by the symbol's pin count, not the 160-pin PQFP
+// this file previously guessed from photographs.
 //
 // DRIVE TYPES.
 //

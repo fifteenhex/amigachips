@@ -8,11 +8,14 @@ destroys hardware.
 ```
 python3 tools/pdf_words.py <schematic.pdf> <page> words.json
 python3 tools/sym_pins.py words.json <y0> <y1> L:<num_x>,<name_x> R:<num_x>,<name_end_x>
+python3 tools/pdf_crop.py <schematic.pdf> <page> x0,y0,x1,y1 out.png [zoom]
 ```
 
 `pdf_words.py` dumps every word on a page with its bounding box (it
 needs PyMuPDF; run it from outside the directory the PDF is in, and
 with `python3` rather than `python3 -I`, so the module is found).
+`pdf_crop.py` renders a region of a page as a PNG, which is how a
+symbol gets looked at when the text alone is ambiguous.
 
 `sym_pins.py` pairs pin numbers with pin names. A CAD symbol draws the
 number just outside the box and the name just inside it, so the two are
@@ -75,6 +78,7 @@ check:
 | Amber | 11 | 68 of 68 | `rtl/amber/amber_pins.sv` |
 | Super DMAC | 15 | 84 of 84 | `rtl/dmac/dmac_pins.sv` |
 | Super Buster | 14, U700 | 84 of 84 | `rtl/superbuster/superbuster_pins.sv` |
+| Fat Gary | 3, U110 | 84 of 84 | `rtl/fatgary/fatgary_pins.sv` |
 
 Fat Agnus's is the interesting one: it is a **second** source for a
 table the Hardware Reference Manual's Appendix J also gives, and the two
@@ -84,18 +88,20 @@ its six missing pins.
 
 ## What has not, and why
 
-* **Fat Gary** (sheet 3, U110) has **two number columns on its left
-  side and uses them inconsistently**. The row carrying `A31` has `31`
-  at x 514.3 and `2` at 528.6; the row carrying `DSACK0` has `29` at
-  514.2 and nothing in the inner column; `SIZE1`'s row has `28` at
-  524.1, which is the inner column right-aligned for two digits. So on
-  the address rows the outer number looks like the *bus bit index* and
-  the inner one like the pin, and on the control rows that pattern
-  breaks. Pairing either column alone produces a complete-looking table
-  with four conflicts — which is the useful part: the tool says so
-  rather than picking one. **Not extracted, deliberately**; a look at
-  the drawing itself (rather than its text) would settle it in a
-  minute.
+* ~~**Fat Gary**~~ — **done, and worth reading as a method.** Its
+  symbol has two number columns on the left and the extraction refused
+  to guess: pairing either alone gave a complete-looking table with
+  four conflicts, which is the tool doing its job. What settled it was
+  **rendering the drawing** (`tools/pdf_crop.py`) and looking: the
+  inner number is the pin and the outer one is the *bus bit index*,
+  drawn against the address bus line, which is why A31's outer number
+  is 31 and A15's is 15. The extracted table was then checked against
+  the rendered symbol pin by pin.
+
+  The lesson is the order: extract first, let the tool report its
+  conflicts, and go to the picture for the thing the text cannot
+  express — not the other way round, which is transcription with extra
+  steps.
 * **Alice and Lisa** need the A4000 schematic, which is published as
   scanned images rather than vector PDFs, so there is no text to read.
   (The A3000 has an 8372A rather than an Alice, so its schematic cannot
@@ -103,6 +109,11 @@ its six missing pins.
 * **Buster, Gayle, Budgie, Akiko and the keyboard MCU** are not in any
   document on this machine: they want the A2000, A1200, CD32 and
   keyboard schematics respectively.
+* **Bridgette** is not on the A3000 Rev 9 board at all, as far as this
+  schematic shows: there is no symbol with that name, and the
+  `BRIDGE_DIR` and `_BRIDGE` nets on sheets 5 and 6 drive discrete
+  buffers. So its pinout needs a board that has one — an A3000T, or a
+  different revision.
 
 Anyone picking that up should keep the rule that produced the tables
 above: extract, report what is missing, and reproduce a damaged
