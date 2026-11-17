@@ -7,8 +7,84 @@
 // machine, so the mapping belongs in a constraints file written by
 // somebody who has one.
 //
-// Package: 160-pin PQFP (from photographs of A3000 and A4000 boards).
-// Pin numbering: ABSENT.
+// PIN TABLE (PLCC-84). Source: the Amiga 3000 Rev 9 schematic, sheet 18
+// ("DRAM AND DMA ADDRESS MANAGEMENT CHIP"), U890. Fetched with Daniel's
+// permission; a copy is in
+// /workspace/files/amigachips-refs/schematics/A3000_R9_schematic.pdf,
+// and the script that read the symbol off it is tools/sym_pins.py in
+// this repository -- the pin numbers and names are extracted, not
+// transcribed by eye, which is why they can be checked.
+//
+//     1 _BUFEN        2 _CBREQ        3 _CBACK
+//     4 _STERM        5 _AS           6 _DSACK0'
+//     7 _DISRAM       8 SIZE0         9 SIZE1
+//    10 CPUCLK       11 RW           13 _DMAEN
+//    14 VSS1         15 _PWRUP       16 FC0
+//    17 FC1          18 FC2          19 A0
+//    20 A1           21 A2           22 A3
+//    23 A4           24 A5           25 A6
+//    26 A7           27 A8           28 VSS2
+//    29 A9           30 A10          31 A11
+//    32 A12          33 A13          34 A14
+//    35 A15          36 A16          37 A17
+//    38 A18          39 A19          40 A20
+//    41 A21          42 VCC1         43 A22
+//    44 A23          45 A24          46 A25
+//    47 A26          48 A27          49 A28
+//    50 A29          51 A30          52 A31
+//    53 D24          54 D25          55 D26
+//    56 VSS3         57 D27          58 D28
+//    59 D29          60 D30          61 D31
+//    62 _WR          63 CLK90        64 _CASLL
+//    65 _CASLH       66 _CASHL       67 _CASHH
+//    68 _RAS0        69 _RAS1        70 VSS4
+//    71 _RAS2        72 _RAS3        73 RSPEED
+//    74 MA0          75 MA1          76 MA2
+//    77 MA3          78 MA4          79 MA5
+//    80 MA6          81 MA7          82 MA8
+//    83 MA9          84 VCC2
+//
+// PIN 12 IS NOT DRAWN on the symbol: the left column runs 11, 63, 13,
+// because the CAD symbol groups pins by function rather than by number.
+// Every other pin of the 84 is present exactly once. Reproduced as
+// found rather than guessed at.
+//
+// WHAT THE TABLE SETTLES, and the first three correct this core:
+//
+//   * **there are FOUR /CAS pins** -- _CASLL, _CASLH, _CASHL, _CASHH --
+//     and **FOUR /RAS** -- _RAS0..3. The /CAS pins are the four byte
+//     lanes of a 32-bit word and the /RAS pins are four banks, which is
+//     how an A3000 reaches 16 MB in four 4 MB rows. This core has one
+//     of each: a build needs the byte lanes from the data strobes and
+//     the bank from the top address bits. RECORDED GAP.
+//
+//   * **the multiplexed address is TEN bits**, MA0-MA9, where this core
+//     emits eleven. Ten addresses a 1M x 4 DRAM, which is what an A3000
+//     is fitted with. RECORDED GAP, and a parameter would be the way to
+//     fix it.
+//
+//   * **the data bus connection is D31-D24 only.** Ramsey's registers
+//     are byte-wide and live at $00DExxxx, and on a 32-bit bus a byte
+//     register appears on the TOP byte -- so this core's 8-bit `d` is
+//     D31-D24 and not D7-D0. Worth knowing before wiring one up.
+//
+//   * **/STERM and /CBACK and /CBREQ are real pins** (4, 3, 2), which
+//     is the schematic agreeing with the A4000/A3000 Hardware Developer
+//     Notes §11.1 -- see doc/ramsey.md.
+//
+//   * **_DISRAM is pin 7**, and is almost certainly the signal the
+//     Developer Notes call /WAIT: "disable RAM". The two names are not
+//     reconciled anywhere found, so this core's port is `wait_n` after
+//     the document and the pin is noted here. An open question in
+//     doc/ramsey.md.
+//
+//   * _PWRUP (15), RSPEED (73), _DMAEN (13), _BUFEN (1), CLK90 (63) and
+//     FC0-FC2 (16-18) have no equivalent in this core at all. _DMAEN is
+//     the DMA counter the Developer Notes §12.8 marks "Reserved";
+//     RSPEED is presumably the RAM speed strap that goes with the J851
+//     jumper on the same sheet.
+//
+// Package: PLCC-84, from the symbol's pin count.
 //
 // DRIVE TYPES.
 //

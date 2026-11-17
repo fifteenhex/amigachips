@@ -104,6 +104,27 @@ this VM (ask Daniel before fetching anything else):
   from the die.
 * `minimig-de1/rtl/minimig/` — an older, less split-up version of the
   same.
+* `zorro/zorro3.pdf` + `z3_add.pdf` — the **Zorro III Bus
+  Specification** rev 1.10 and its 1993 addendum. Primary. The slot
+  pinout, the drive groups and every cycle; quoted in `doc/zorro.md`.
+* `zorro/Commodore_A4000-A3000_Hardware_Developer_Notes_v1.11_ocr.pdf` —
+  the same Zorro III chapters plus the **local bus slot**, the **video
+  slot** and chapter 15, **Genlock Interface Guidelines**, which is
+  where ERSY's rules come from. OCR'd, so read quotations carefully.
+* `pinouts/hard_j.html` — the **Hardware Reference Manual's Appendix
+  J**, "Custom Chip Pin Allocation List": Agnus, Fat Agnus, Denise and
+  Paula, pin by pin. Incomplete in three places, which the wrappers
+  name.
+* `schematics/A3000_R9_schematic.pdf` — the **Amiga 3000 Rev 9**
+  schematic. Ramsey's pin table was read off sheet 18 with
+  `tools/sym_pins.py`; the other chips' symbols are four-sided or
+  spread across sheets, and `tools/README.md` says what that means.
+
+**Reading a pinout: extract it, do not type it.** `tools/` has the two
+scripts, and the rule that goes with them is in its README — report what
+is missing, and reproduce a damaged document rather than repairing it by
+inference. A pin table typed by hand cannot be checked, and a wrong pin
+number is the one mistake in this project that destroys hardware.
 
 Primary sources that settled specific questions are cited in the RTL and
 in each chip's doc. The two that come up most are Ronald van Dijk's

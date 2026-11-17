@@ -65,12 +65,18 @@ only one of them may drive the bus. Each of those chips now sweeps all
 256 register addresses against the Hardware Reference Manual's list of
 readable registers, in both directions.
 
-**Eight have pin numbering**: the CIA and Gary from their own
-datasheets, and Agnus, Fat Agnus, the ECS Agnus, Denise, Super Denise
-and Paula from the *Amiga Hardware Reference Manual*'s Appendix J,
-"Custom Chip Pin Allocation List", fetched with Daniel's permission. Each
-of those wrappers carries the table in its header, pin by pin, with the
-mapping to its own ports.
+**Nine have pin numbering**: the CIA and Gary from their own datasheets;
+Agnus, Fat Agnus, the ECS Agnus, Denise, Super Denise and Paula from the
+*Amiga Hardware Reference Manual*'s Appendix J, "Custom Chip Pin
+Allocation List"; and **Ramsey** from the Amiga 3000 Rev 9 schematic,
+read off the symbol with `tools/sym_pins.py` rather than transcribed by
+eye. Each of those wrappers carries the table in its header, pin by pin,
+with the mapping to its own ports.
+
+The schematic is on this machine now, so the remaining A3000 chips are
+work rather than an obstacle — `tools/README.md` says what makes them
+harder (four-sided symbols with rotated text, and pins spread across
+sheets) and what rule to keep while doing it.
 
 **`✓*` means the appendix is incomplete there and the wrapper says
 where.** Three places:
@@ -91,7 +97,7 @@ Zorro **slot** is a different matter and is fully known — see
 [zorro.md](zorro.md) — so a backplane can be built even though Super
 Buster's package cannot be matched.
 
-**That makes 8 chips "done" and 13 "core+pads"** by this file's own
+**That makes 9 chips "done" and 12 "core+pads"** by this file's own
 definition, and the README says the same.
 
 What would still change things is documents, not RTL: a pinout for
@@ -129,7 +135,7 @@ Docs: [cia8520](cia8520.md), [gary5719](gary5719.md),
 | **Gayle** | 5721 / 391010 (?) | Gary's job on an A600/A1200, plus IDE, PCMCIA and ROM mapping | ✓ | ✓ | — | — |
 | **Budgie** | 390537 (?) | A1200 decode, port sizes, holding the CPU off the chip bus | ✓ | ✓ | — | a bus timeout, if it has one |
 | **Fat Gary** | 390540 | A3000/A4000 32-bit decode, port sizes, the bus timeout, /RAMSLOT and /FPUCS | ✓ | ✓ | — | it cannot see anyone else's /DSACK |
-| **Ramsey** | 390541 | A3000/A4000 DRAM controller: page mode, refresh, 68030 burst cycles, /STERM and /WAIT | ✓ | ✓ | — | the DMA counter /DMAEN turns on |
+| **Ramsey** | 390541 | A3000/A4000 DRAM controller: page mode, refresh, 68030 burst cycles, /STERM and /WAIT | ✓ | ✓ | ✓ | the four byte lanes and four banks, the DMA counter |
 | **Super Buster** | 390539 | Zorro III: the multiplexed cycle, multiple transfers, the bus collision, Zorro II timing, registration | ✓ | ✓ | — | quick interrupts, bus locking, autoconfig's daisy chain |
 | **Amber** | 390538 | the A3000's line doubler | ✓ | ✓ | — | field weaving, if the real chip does it |
 | **DMAC** | 390563 / 8727 (?) | SCSI DMA for the A590, A2091 and A3000 | ✓ | ✓ | — | DAWR's pulse width, IO_DX |

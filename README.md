@@ -29,18 +29,25 @@ shared line — open drain, tri-state or push-pull — and the bus protocol
 at the pins; it is linted as a top module, which is all the cover a
 tristate can honestly be given. See **[doc/pads.md](doc/pads.md)**.
 
-**Eight have the pin numbering as well**: the CIA and Gary from their
-own datasheets, and Agnus, Fat Agnus, the ECS Agnus, Denise, Super
-Denise and Paula from the *Amiga Hardware Reference Manual*'s Appendix J,
-"Custom Chip Pin Allocation List". Each of those wrappers carries the
-table pin by pin, with the mapping to its own ports and with the three
-places the appendix is itself incomplete named rather than filled in.
-For the other thirteen the pin table would be a fabrication dressed as
-a deliverable, so each wrapper says in its header that the numbering is
-absent and leaves the mapping to a constraints file. A chip is only
+**Nine have the pin numbering as well**: the CIA and Gary from their own
+datasheets; Agnus, Fat Agnus, the ECS Agnus, Denise, Super Denise and
+Paula from the *Amiga Hardware Reference Manual*'s Appendix J, "Custom
+Chip Pin Allocation List"; and Ramsey from the Amiga 3000 Rev 9
+schematic. Each of those wrappers carries the table pin by pin, with the
+mapping to its own ports — and where the document is itself incomplete,
+the wrapper says where rather than filling the gap in by inference.
+
+The pin tables are **extracted, not transcribed**: `tools/sym_pins.py`
+reads a symbol off a schematic page and reports which pins it could not
+find, because a table typed out by hand cannot be checked and a wrong
+pin number is the one mistake here that destroys hardware.
+
+For the other twelve chips the pin table would be a fabrication dressed
+as a deliverable, so each wrapper says in its header that the numbering
+is absent and leaves the mapping to a constraints file. A chip is only
 *done* in this project's own terms when it has all three — see
 [the deliverables](doc/roadmap.md#the-two-deliverables-and-what-each-chip-has)
-— so by that definition **8 are done and 13 are core-plus-pads**.
+— so by that definition **9 are done and 12 are core-plus-pads**.
 
 The **Zorro II and III slot** is fully known as well — all 100 pins in
 all four bus modes, and the four drive groups, from the *Zorro III Bus
@@ -123,6 +130,7 @@ port-read test got fixed.
 ## Layout
 
 ```
+tools/             reading a pinout off a document, not by eye
 rtl/common/        helpers shared by every chip
 rtl/<chip>/        <chip>.sv        the functional core
                    <chip>_bus.sv    the real bus protocol

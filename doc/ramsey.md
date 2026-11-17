@@ -3,8 +3,10 @@
 Status: **core and pads** — 54 checks, 29 mutations. Verified in simulation only.
 `rtl/ramsey/ramsey.sv`.
 
-Pads: `rtl/ramsey/ramsey_pins.sv` — the electrical layer; the pin numbering
-is absent. See [pads.md](pads.md).
+Pads: `rtl/ramsey/ramsey_pins.sv` — the electrical layer **and the pin
+numbering**, read off the Amiga 3000 Rev 9 schematic (sheet 18, U890)
+with `tools/sym_pins.py` rather than transcribed by eye. See
+[pads.md](pads.md).
 
 The memory controller for the 32-bit Amigas: row and column
 multiplexing, refresh on a timer, page mode, and the 68030's burst
@@ -144,11 +146,33 @@ The scope of /WAIT is the RAM decode. Ramsey's own registers at
 a cache claiming an address in fast RAM has nothing to say about the
 control register.
 
+## What the A3000 schematic settles
+
+The pin table is in the wrapper, extracted from the schematic's symbol
+and checked (83 of 84 pins; pin 12 is not drawn, the symbol's left
+column running 11, 63, 13). Three of its facts correct this core, and
+they are recorded as gaps rather than quietly fixed because each needs a
+decision about what the core's interface should be:
+
+* **four /CAS pins and four /RAS pins** — `_CASLL`, `_CASLH`, `_CASHL`,
+  `_CASHH` are the four byte lanes of a 32-bit word, and `_RAS0..3` are
+  four banks. This core has one of each.
+* **ten multiplexed address pins**, MA0-MA9, where this core emits
+  eleven. Ten addresses the 1M × 4 DRAM an A3000 is fitted with.
+* **the data connection is D31-D24.** Ramsey's registers are byte-wide,
+  and a byte register on a 32-bit bus appears on the top byte — so this
+  core's 8-bit port is the *high* byte of the CPU's bus.
+
+It also names five pins this core has no equivalent for: `_PWRUP`,
+`RSPEED` (the RAM speed strap, next to the J851 jumper on the same
+sheet), `_DMAEN`, `_BUFEN` and `CLK90`, plus FC0-FC2.
+
 ## What is not implemented
 
 Nothing in the register set. What is outside it:
 
-**The pad layer's pin numbering**, as for every chip here but two.
+**The four byte lanes, the four banks and the tenth address pin**, as
+above.
 
 **The DMA counter** that `/DMAEN` turns on, which the Developer Notes
 §12.8 lists as an A4000 local bus slot signal and marks "Reserved".
@@ -170,7 +194,12 @@ What it counts is not stated anywhere found.
    RAM. This core terminates RAM accesses synchronously and leaves the
    register cycle to Fat Gary's /DSACK, which is where the A3000's
    8-bit port sizing lives — but nothing read so far says so.
-5. **How quickly /WAIT must arrive.** The document says "less than 10 ns
+5. **Whether /WAIT and _DISRAM are the same signal.** The Developer
+   Notes call the cache's hold-off /WAIT; the schematic's pin 7 is
+   `_DISRAM`, "disable RAM", which is what /WAIT is described as doing.
+   Nothing found reconciles the two names, so this core's port is
+   `wait_n` after the document and the pin is noted in the wrapper.
+6. **How quickly /WAIT must arrive.** The document says "less than 10 ns
    after address valid" for the cache's own purposes; in a synchronous
    core it is sampled where the access would start, which is the right
    behaviour and not the right timing.
