@@ -65,12 +65,13 @@ only one of them may drive the bus. Each of those chips now sweeps all
 256 register addresses against the Hardware Reference Manual's list of
 readable registers, in both directions.
 
-**Thirteen have pin numbering.** The CIA and Gary from their own
+**Fifteen have pin numbering.** The CIA and Gary from their own
 datasheets; Agnus, Denise, Super Denise and Paula from the *Amiga
 Hardware Reference Manual*'s Appendix J, "Custom Chip Pin Allocation
-List"; and **Fat Agnus, the ECS Agnus, Ramsey, Amber, the DMAC, Super Buster
-and Fat Gary** from the Amiga 3000 Rev 9 schematic, read off the symbols with
-`tools/sym_pins.py` rather than transcribed by eye — six complete
+List"; **Fat Agnus, the ECS Agnus, Ramsey, Amber, the DMAC, Super Buster and
+Fat Gary** from the Amiga 3000 Rev 9 schematic, and **Alice and Lisa**
+from the Amiga 4000 Rev B one — read off the symbols with
+`tools/sym_pins.py` rather than transcribed by eye. Eight complete
 tables, every pin of each package present exactly once, which is the
 extraction's own check.
 
@@ -109,7 +110,7 @@ Zorro **slot** is a different matter and is fully known — see
 [zorro.md](zorro.md) — so a backplane can be built even though Super
 Buster's package cannot be matched.
 
-**That makes 13 chips "done" and 8 "core+pads"** by this file's own
+**That makes 15 chips "done" and 6 "core+pads"** by this file's own
 definition, and the README says the same.
 
 What would still change things is documents, not RTL: a pinout for
@@ -162,8 +163,8 @@ expansion bus itself, which Buster and Super Buster share.
 
 | Chip | Part | Function | core | pads | pinout | gaps |
 |---|---|---|---|---|---|---|
-| **Alice** | 8374 | the AGA Agnus: eight bitplanes, FMODE's wide fetch, 2 MB chip RAM | ✓ | ✓ | — | the sprite fetch width (needs 64-bit sprite shifters in Lisa), BPAGEM |
-| **Lisa** | 391227 (?) | the AGA Denise: eight bitplanes, 64-bit shifters, 256 colours of 24 bits, HAM8, BPLAM, PF2OF, sprite palettes | ✓ | ✓ | — | — |
+| **Alice** | 8374 | the AGA Agnus: eight bitplanes, FMODE's wide fetch, 2 MB chip RAM | ✓ | ✓ | ✓ | the sprite fetch width, BPAGEM |
+| **Lisa** | 391227 (?) | the AGA Denise: eight bitplanes, 64-bit shifters, 256 colours of 24 bits, HAM8, BPLAM, PF2OF, sprite palettes | ✓ | ✓ | ✓ | the 32-bit data bus, /BURST, WIDE, MDAT, /MLD |
 | **Akiko** | 391563 | CD32 only: chunky-to-planar, the two wires to the NVRAM, the chip identification | ✓ | ✓ | — | the CD interface ([why](akiko.md#what-is-not-implemented)) |
 
 Docs: [agnus_alice](agnus_alice.md), [denise_lisa](denise_lisa.md),

@@ -1,10 +1,69 @@
 // denise_lisa_pins.sv - Lisa's pads, where the video bus is twice as
 // wide and the chip bus answers 32 more addresses.
 //
-// Read doc/pads.md first. Pin NUMBERS are absent.
+// Read doc/pads.md first.
 //
-// Package: 160-pin PQFP on the A1200, A4000 and CD32 (from
-// photographs). Pin numbering: ABSENT.
+// PIN TABLE (PLCC-84). Source: the Amiga 4000 Rev B schematic, sheet
+// 10 ("LISA"), read off the symbol with tools/sym_pins.py: 84 of 84
+// pins, each exactly once.
+//
+//     1 VSS0       2 D6         3 D5
+//     4 D4         5 D3         6 D2
+//     7 D1         8 D0         9 _CAS
+//    10 CCK       11 WIDE      12 RGA8
+//    13 RGA7      14 RGA6      15 RGA5
+//    16 RGA4      17 RGA3      18 RGA2
+//    19 RGA1      20 MDAT      21 _MLD
+//    22 SCLK      23 C14O      24 _RST
+//    25 C28M      26 SOG       27 BLANK
+//    28 ZD        29 B0        30 VDD0
+//    31 B1        32 B2        33 VSS1
+//    34 B3        35 B4        36 B5
+//    37 B6        38 B7        39 G0
+//    40 G1        41 G2        42 G3
+//    43 C28O      44 G4        45 G5
+//    46 G6        47 G7        48 R0
+//    49 R1        50 R2        51 R3
+//    52 R4        53 VSS2      54 R5
+//    55 R6        56 VDD1      57 R7
+//    58 _BURST    59 D31       60 D30
+//    61 D29       62 D28       63 D27
+//    64 D26       65 D25       66 D24
+//    67 D23       68 D22       69 D21
+//    70 D20       71 D19       72 D18
+//    73 D17       74 D16       75 D15
+//    76 D14       77 D13       78 D12
+//    79 D11       80 D10       81 D9
+//    82 D8        83 VDD2      84 D7
+//
+// THE DATA BUS IS 32 BITS WIDE -- D0-D31, pins 2-8, 59-82 and 84 --
+// and that is the most important thing in the table. AGA's wide fetch
+// is not only more cycles per slot: the path from chip RAM to Lisa is
+// twice as wide as Denise's. This core takes a 16-bit `d` like every
+// other chip here, so a 64-bit FMODE fetch arrives as four writes
+// rather than two. RECORDED GAP, and a large one for a replacement:
+// see doc/denise_lisa.md.
+//
+// WHAT ELSE IT CONFIRMS:
+//
+//   * **ZD is pin 28 and BLANK is pin 27**, both outputs. This project
+//     implemented /ZD from inference and the genlock bits with the
+//     semantics labelled as guessed; the pin is real, it is on Lisa as
+//     well as on Super Denise, and the video slot's /PIXELSW is where
+//     it goes (see doc/denise_super.md).
+//   * **24 bits of video out**: R0-R7 (48-57), G0-G7 (39-47), B0-B7
+//     (29-38), which is `rgb24`.
+//   * RGA1-RGA8 (12-19), /CAS (9), CCK (10) -- the chip bus side.
+//
+// AND WHAT IT ADDS, each a RECORDED GAP: **_BURST** (58), **WIDE**
+// (11), **MDAT** (20) and **_MLD** (21) -- a burst request, a bus-width
+// strap and what look like a data/load pair for the external colour
+// RAM or the genlock path. SOG (26) is sync-on-green, SCLK (22), C14O
+// (23), C28M (25) and C28O (43) are the clocks, and _RST (24) the
+// reset.
+//
+// Package: PLCC-84 by the symbol's pin count, not the 160-pin PQFP
+// this file guessed from photographs.
 //
 // Lisa is NOT pin-compatible with anything, which is part of why AGA
 // needed a new board rather than new chips: the video bus alone is 24

@@ -80,6 +80,20 @@ check:
 | Super Buster | 14, U700 | 84 of 84 | `rtl/superbuster/superbuster_pins.sv` |
 | Fat Gary | 3, U110 | 84 of 84 | `rtl/fatgary/fatgary_pins.sv` |
 
+And from the **Amiga 4000 Rev B** schematic (`A4000_Rb.pdf`, the
+AmigaWiki vector edition — the scanned A4000 schematics have no text
+layer and are no use here):
+
+| Chip | Sheet | Pins | In |
+|---|---|---|---|
+| Alice 8374 | 5, U211 | 84 of 84 | `rtl/agnus8367/agnus_alice_pins.sv` |
+| Lisa | 10 | 84 of 84 | `rtl/denise8362/denise_lisa_pins.sv` |
+
+Lisa's bottom edge has **two** number bands: the one against the box is
+the pin number and the one below it is the bus bit index (RGA1 is pin
+19, and the `1` under it is the 1 in RGA1). Same trap as Fat Gary's two
+columns, and the same answer — the band nearest the symbol is the pin.
+
 Fat Agnus's is the interesting one: it is a **second** source for a
 table the Hardware Reference Manual's Appendix J also gives, and the two
 disagree in three places. The wrapper records all three rather than
@@ -102,10 +116,8 @@ its six missing pins.
   conflicts, and go to the picture for the thing the text cannot
   express — not the other way round, which is transcription with extra
   steps.
-* **Alice and Lisa** need the A4000 schematic, which is published as
-  scanned images rather than vector PDFs, so there is no text to read.
-  (The A3000 has an 8372A rather than an Alice, so its schematic cannot
-  help.)
+* ~~**Alice and Lisa**~~ — done, from the A4000 Rev B vector schematic
+  rather than the scanned edition.
 * **Buster, Gayle, Budgie, Akiko and the keyboard MCU** are not in any
   document on this machine: they want the A2000, A1200, CD32 and
   keyboard schematics respectively.

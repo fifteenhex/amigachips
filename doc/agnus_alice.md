@@ -1,12 +1,16 @@
 # Alice 8374 — the AGA Agnus
 
-Status: **core and pads** — 36 checks, 32 mutations. Verified in simulation only.
+Status: **done** — core, pads and the pin numbering — 36 checks, 32
+mutations. Verified in simulation only.
 `rtl/agnus8367/agnus_alice.sv` is the tie-off; the behaviour is in the
 Agnus chain behind its `AGA` parameter, and the rest of the chip is
 [the ECS Agnus](agnus_ecs.md).
 
-Pads: `rtl/agnus8367/agnus_alice_pins.sv` — the electrical layer; the pin
-numbering is absent. See [pads.md](pads.md).
+Pads: `rtl/agnus8367/agnus_alice_pins.sv` — the electrical layer **and
+the pin numbering** (PLCC-84, from the A4000 Rev B schematic). Compare
+it with Fat Agnus's: the same pin ring, with /AS and /UDS given up for
+A21 and A22 and the second /CAS for a tenth DRAM address — which is what
+2 MB of chip RAM costs. See [pads.md](pads.md).
 
 Agnus again, with eight bitplanes instead of six and a chip RAM bus
 twice as wide. In the A1200, the A4000 and the CD32; the half of AGA

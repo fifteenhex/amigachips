@@ -1,12 +1,15 @@
 # Lisa 391227 — the AGA display chip
 
-Status: **core and pads** — 60 checks, 43 mutations. Verified in simulation only.
+Status: **done** — core, pads and the pin numbering — 60 checks, 43
+mutations. Verified in simulation only.
 `rtl/denise8362/denise_lisa.sv` is the tie-off; the behaviour is in the
 Denise chain behind its `AGA` parameter, and the rest of the chip is
 [Super Denise](denise_super.md) — every ECS feature is still here.
 
-Pads: `rtl/denise8362/denise_lisa_pins.sv` — the electrical layer; the pin
-numbering is absent. See [pads.md](pads.md).
+Pads: `rtl/denise8362/denise_lisa_pins.sv` — the electrical layer **and
+the pin numbering** (PLCC-84, from the A4000 Rev B schematic), which
+shows a **32-bit data bus** where this core has 16, and confirms ZD and
+BLANK as real pins. See [pads.md](pads.md).
 
 Denise again, with eight bitplanes, 256 colours out of a 24-bit palette,
 and HAM8. In the A1200, the A4000 and the CD32; the half of AGA that
@@ -178,6 +181,17 @@ other, and the ECS suite checks its own.
 
 Each is a recorded gap, and the lint waivers in `rtl/amigachips.vlt`
 name them.
+
+**The 32-bit data bus.** The pin table gives Lisa D0-D31, so AGA's wide
+fetch is not only more cycles per slot — the path from chip RAM to Lisa
+is twice as wide as Denise's. This core takes a 16-bit bus like every
+other chip here, which means a 64-bit FMODE fetch arrives as four
+register writes where the real part takes two. The shifter assembly
+above is right either way; what differs is how many writes it counts.
+
+**/BURST (58), WIDE (11), MDAT (20) and /MLD (21)**, which have no
+equivalent here. A burst request and a bus-width strap are guessable
+from the names; the other two are not.
 
 ## Area, and what the figure means
 

@@ -1,10 +1,62 @@
 // agnus_alice_pins.sv - Alice's pads: the AGA Agnus, whose chip bus is
 // the same sixteen pins doing four times the work.
 //
-// Read doc/pads.md first. Pin NUMBERS are absent.
+// Read doc/pads.md first.
 //
-// Package: 120-pin PQFP (8374 on the A1200, A4000 and CD32). Pin
-// numbering: ABSENT.
+// PIN TABLE (PLCC-84). Source: the Amiga 4000 Rev B schematic, sheet 5
+// (U211, "ALICE"), read off the symbol with tools/sym_pins.py: 84 of
+// 84 pins, each exactly once. A copy of the schematic is in
+// /workspace/files/amigachips-refs/schematics/A4000_Rb.pdf.
+//
+//     1 DRD13      2 DRD12      3 DRD11
+//     4 DRD10      5 DRD9       6 DRD8
+//     7 DRD7       8 DRD6       9 DRD5
+//    10 DRD4      11 DRD3      12 DRD2
+//    13 DRD1      14 DRD0      15 VDD1
+//    16 _RESET    17 _INTR     18 DMAL
+//    19 _BLS      20 _DBR      21 RR_W
+//    22 PR_W      23 _REGEN    24 A21
+//    25 _RAMEN    26 RGA8      27 RGA7
+//    28 RGA6      29 RGA5      30 RGA4
+//    31 RGA3      32 RGA2      33 RGA1
+//    34 SCLK      35 A20       36 14MHz
+//    37 _CDAC     38 C7M       39 CCKQ
+//    40 CCK       41 N_P       42 VSS1
+//    43 DRA0      44 DRA1      45 DRA2
+//    46 DRA3      47 DRA4      48 DRA5
+//    49 DRA6      50 DRA7      51 DRA8
+//    52 VDD2      53 A22       54 _CAS
+//    55 DRA10     56 DRA9      57 _RAS
+//    58 VSS2      59 A19       60 A1
+//    61 A2        62 A3        63 A4
+//    64 A5        65 A6        66 A7
+//    67 A8        68 A9        69 A10
+//    70 A11       71 A12       72 A13
+//    73 A14       74 A15       75 A16
+//    76 A17       77 A18       78 _LPEN
+//    79 _VSYNC    80 _CSYNC    81 _HSYNC
+//    82 VSS3      83 DRD15     84 DRD14
+//
+// COMPARE IT WITH FAT AGNUS'S, because the two are the same pin ring
+// with AGA's differences cut into it -- DRD, RGA, A1-A20, /LPEN and the
+// sync pins are all at the same numbers:
+//
+//   24   Fat Agnus /AS      -> Alice **A21**
+//   53   Fat Agnus /UDS     -> Alice **A22**   (2 MB of chip RAM)
+//   55   Fat Agnus /CASU    -> Alice **DRA10** (one more DRAM address)
+//   34   Fat Agnus 28MHz    -> Alice SCLK
+//   36   Fat Agnus /XCLKEN  -> Alice 14MHz
+//   41   Fat Agnus TEST     -> Alice **N_P** (NTSC/PAL select)
+//   21,22 /WE and R/W       -> Alice RR_W and PR_W
+//
+// So Alice gives up the processor data strobes and the second /CAS to
+// get two more address lines and a tenth DRAM address -- which is
+// exactly the trade 2 MB of chip RAM needs, and the same kind of trade
+// the 8372 made over the 8371 (see agnus_fat_pins.sv).
+//
+// Package: PLCC-84 by the symbol's pin count. This file previously
+// guessed a 120-pin PQFP from photographs; the A4000's Alice is in an
+// 84-pin package on this board.
 //
 // WHAT IS DIFFERENT from rtl/agnus8367/agnus_ecs_pins.sv:
 //
