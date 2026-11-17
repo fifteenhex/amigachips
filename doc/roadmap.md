@@ -67,7 +67,7 @@ only one of them may drive the bus. Each of those chips now sweeps all
 256 register addresses against the Hardware Reference Manual's list of
 readable registers, in both directions.
 
-**Fifteen have a complete pin table, and two more have every signal pin.** The CIA and Gary from their own
+**Every chip has a pin table**: fourteen complete, four with every signal pin, three partial. The CIA and Gary from their own
 datasheets; Agnus, Denise, Super Denise and Paula from the *Amiga
 Hardware Reference Manual*'s Appendix J, "Custom Chip Pin Allocation
 List"; **Fat Agnus, the ECS Agnus, Ramsey, Amber, the DMAC, Super Buster and
@@ -90,10 +90,18 @@ that schematic has no symbol with the name and its `BRIDGE_DIR` and
 `_BRIDGE` nets drive discrete buffers, which is why that machine has
 the function and not the chip.
 
-That leaves **one chip with no pin numbering at all**: the keyboard
-MCU, whose package is inside the keyboard and whose connector is all
-any computer schematic shows. Its own pinout would come from a 6500/1
-datasheet, which is not on this machine.
+**The keyboard MCU** has its package from the *6500/1 One-Chip
+Microcomputer* datasheet — the 6570-036 is the same die with different
+mask-programmed firmware — so every chip in the list now has a pin
+table. Which port bits carry KCLK and KDAT is not in it: that lives in
+the mask ROM and in the keyboard's own wiring, so the package is known
+and the assignment is not, which is the opposite way round from every
+other chip here.
+
+**So: 14 complete tables, four with every signal pin and not the
+supply positions their symbols omit, and three partial** (Budgie 87 of
+128, Akiko 49 of 160, Bridgette 48 of 100) — each stating its count.
+Every chip in the list has one.
 
 Super Buster's is worth a line of its own: it confirms, independently of
 the Zorro III specification, that **/MTCR is an output and /MTACK an
@@ -129,9 +137,10 @@ Zorro **slot** is a different matter and is fully known — see
 [zorro.md](zorro.md) — so a backplane can be built even though Super
 Buster's package cannot be matched.
 
-**That makes 17 chips "done" and 4 "core+pads"** by this file's own
-definition — counting the two marked ✓\*, whose missing pins are supply
-positions the drawings omit. The README says the same.
+**That makes 18 chips "done" and 3 "core+pads"** by this file's own
+definition — counting the four marked ✓\*, whose missing pins are the
+supply positions the drawings omit, and not the three marked ◐. The
+README says the same.
 
 What would still change things is documents, not RTL: the rest of
 Budgie's, Akiko's and Bridgette's symbols -- which are in schematics
@@ -150,7 +159,7 @@ the user's permission, every time.
 | **Agnus** | 8361/8367 | DMA slots, beam counters, copper, blitter (fill and line), bitplane and sprite DMA, audio and disk pointers, refresh, ERSY external sync | ✓ | ✓ | ✓ | — |
 | **Fat Agnus** | 8370 / 8371 | Agnus plus a DRAM controller and clock generation, 512K chip RAM | ✓ | ✓ | ✓ | — |
 | **Buster** | 5721 (?) | Zorro II arbitration and bus buffers | ✓ | ✓ | ✓* | /SLAVEn and XRDY on an A2000, if they pass through here |
-| **Keyboard MCU** | 6500/1, 6570-036 | the KDAT/KCLK protocol into CIA-A, the handshake and resend, the reset warning | ✓ | ✓ | — | — |
+| **Keyboard MCU** | 6500/1, 6570-036 | the KDAT/KCLK protocol into CIA-A, the handshake and resend, the reset warning | ✓ | ✓ | ✓ | which port bits carry KCLK and KDAT (mask ROM and keyboard wiring) |
 | **Bridgette** | 8242 (?) | A4000 bus buffer: /UDS and /LDS from SIZ and A0, byte lanes | ✓ | ✓ | ◐ | the 8-bit ports' byte lanes |
 
 Docs: [cia8520](cia8520.md), [gary5719](gary5719.md),

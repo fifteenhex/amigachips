@@ -56,7 +56,8 @@ have one:
 | Alice, Lisa | the Amiga 4000 Rev B schematic, likewise |
 | Buster | the Amiga 2000 Rev 6 schematic |
 | Gayle | the Amiga 1200 Rev 2 schematic, merged from three fragments |
-| Budgie, Akiko | partial tables from the same A1200 schematic and the CD32 Rev 4 |
+| Budgie, Akiko, Bridgette | partial tables from the A1200, CD32 Rev 4 and A4000 schematics |
+| the keyboard MCU | the *6500/1 One-Chip Microcomputer* datasheet |
 
 Fat Agnus is in **both**, and the two disagree in three places — which
 is the strongest argument for keeping a document's own words: a single
@@ -71,9 +72,16 @@ others. Reproducing a damaged table honestly is more useful than
 repairing it by inference, because the repair would be indistinguishable
 from the document in a year's time.
 
-For the keyboard MCU and Bridgette the pin table would be a
-fabrication: the first is a package inside a keyboard, and the second is
-not on any board these schematics cover. A
+Three of the tables are **partial** — Budgie, Akiko and Bridgette, whose
+symbols are spread across sheets and whose remaining fragments have not
+been located. Each states its count rather than rounding up, because a
+partial table that says so is useful and a completed one would be a
+fabrication.
+
+The keyboard MCU is a case of its own: the *package* is known from the
+6500/1 datasheet and the *assignment* is not, because which port bits
+carry KCLK and KDAT lives in the mask ROM and in the keyboard's own
+wiring. That is the opposite way round from every other chip here. A
 package and a pin count can be read off a photograph of a board; which
 signal is on pin 23 cannot, and a replacement built on a guessed pinout
 is a part that shorts a supply into an output the first time it is
@@ -89,7 +97,7 @@ type of every one — so [Buster](buster.md) and
 
 That is why the roadmap has **two** columns rather than one: `pads` for
 the electrical layer, which is here for every chip, and `pinout` for the
-numbering, which is here for seventeen.
+numbering, which is here for all of them, in one form or another.
 
 ## How it is verified, and why that is weaker
 

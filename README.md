@@ -29,7 +29,7 @@ shared line — open drain, tri-state or push-pull — and the bus protocol
 at the pins; it is linted as a top module, which is all the cover a
 tristate can honestly be given. See **[doc/pads.md](doc/pads.md)**.
 
-**Seventeen have the pin numbering as well**: the CIA and Gary from their
+**Eighteen have the pin numbering as well**: the CIA and Gary from their
 own datasheets; Agnus, Denise, Super Denise and Paula from the *Amiga
 Hardware Reference Manual*'s Appendix J, "Custom Chip Pin Allocation
 List"; Fat Agnus, the ECS Agnus, Ramsey, Amber, the DMAC, Super Buster and Fat
@@ -47,12 +47,16 @@ reads a symbol off a schematic page and reports which pins it could not
 find, because a table typed out by hand cannot be checked and a wrong
 pin number is the one mistake here that destroys hardware.
 
-One chip has no numbering at all: the keyboard MCU, whose package is
-inside the keyboard. Budgie's, Akiko's and Bridgette's are partial and
-say so. A chip is only *done* in this project's own terms
+**Every chip in the list now has a pin table**, down to the keyboard
+MCU — whose package comes from the 6500/1 datasheet, the 6570-036 being
+the same die with different mask-programmed firmware. Three of the
+tables are partial (Budgie, Akiko, Bridgette) and say so; two have
+every signal pin and not the supply positions, which their symbols do
+not draw. A chip is only *done* in this project's own terms
 when it has all three — see
 [the deliverables](doc/roadmap.md#the-two-deliverables-and-what-each-chip-has)
-— so by that definition **17 are done and 4 are core-plus-pads**.
+— so by that definition **18 are done and 3 are core-plus-pads**, the
+three being the ones whose tables are partial.
 
 The **Zorro II and III slot** is fully known as well — all 100 pins in
 all four bus modes, and the four drive groups, from the *Zorro III Bus
