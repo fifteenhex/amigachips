@@ -1,24 +1,55 @@
-# Bridgette 8242 — the A3000's bus buffer
+# Bridgette 8242 — the bus buffer
 
-Status: **core and pads** — 23 checks, 15 mutations, 5 cells / 0 flops.
-Verified in simulation only. `rtl/bridgette/bridgette.sv`. **No pin
-wrapper**: the pinout is not on this machine.
+Status: **core, pads and a complete pin table** — 23 checks, 15
+mutations, 5 cells / 0 flops. Verified in simulation only.
+`rtl/bridgette/bridgette.sv`.
 
-Pads: `rtl/bridgette/bridgette_pins.sv` — the electrical layer and a
-**partial pin table**, 48 of 100 pins from the **A4000** Rev B
-schematic, where U250 is drawn in two halves ("chip half" on sheet 6,
-"expansion half" on sheet 13). It is *not* on the A3000 Rev 9 — that
-schematic has no symbol with the name and its `BRIDGE_DIR` and
-`_BRIDGE` nets drive discrete buffers, which is why an A3000 Rev 9 has
-the function and not the chip. The names confirm the shape of it:
-`XD(0:15)` is the chipset's bus and `PD(0:31)` the processor's. See
-[pads.md](pads.md).
+Pads and pinout: `rtl/bridgette/bridgette_pins.sv` — **100 of 100
+pins**, from the **A4000** Rev B schematic, where U250 is drawn in two
+halves ("chip half" on sheet 6, "expansion half" on sheet 13), read off
+with `tools/sym_find.py` and merged with `tools/sym_merge.py`, no
+conflicts. It is *not* on the A3000 Rev 9 — that schematic has no
+symbol with the name and its `BRIDGE_DIR` and `_BRIDGE` nets drive
+discrete buffers, which is why an A3000 Rev 9 has the function and not
+the chip. See [pads.md](pads.md).
 
-The A3000 has a 32-bit CPU and a 16-bit chipset, and something has to
-stand between them. Bridgette buffers the data bus in both directions
-and — the part that is logic rather than wire — turns the 68030's way of
-saying "which bytes of this transfer are real" into the chip bus's way
-of saying it.
+## What the pinout says, and what it costs this core
+
+**The package has three data buses, not two**, and no data strobes at
+all:
+
+| Side | Pins | Control |
+|---|---|---|
+| processor | `PD(0:31)` | — |
+| chip bus | `CD(0:31)` | `CDIR`, `_CLATCH`, `_COEL`, `_COEH`, `_CBR`, `CBR_DIR` |
+| expansion | `XD(0:15)` | `XDIR`, `_XOEL`, `_XOEH`, `XSTORED`, `XCLK` |
+
+Three things follow, and the first two contradict what this file said
+before the table was read:
+
+1. **The 16-bit side is Zorro, not the chipset.** On an A4000 the chip
+   bus is 32 bits wide like everything else — that is where AGA's
+   bandwidth comes from (see [budgie.md](budgie.md) and
+   [denise_lisa.md](denise_lisa.md)) — so `CD(0:31)` faces the chipset
+   at full width and the narrowing is for the expansion bus.
+2. **There is no `/UDS` or `/LDS` on the package.** What there is
+   instead is a *pair of output enables per side*, `_COEL`/`_COEH` and
+   `_XOEL`/`_XOEH`: the halves of a 32-bit word, enabled separately.
+   That is how a longword reaches a 16-bit bus — one half at a time —
+   and `XSTORED` plus `XCLK` say the other half is held in a latch
+   rather than re-fetched.
+3. So this is a **latching** bus switch, not a transparent buffer:
+   `_CLATCH` on the chip side and `XCLK` on the expansion side are
+   clocks, and a core with no flip-flops cannot be it.
+
+**RECORDED GAP.** The core below models the A3000's *function* — a
+32-bit CPU talking to a 16-bit chipset through synthesised /UDS and
+/LDS — which is real work that an A3000 Rev 9 does in discrete logic,
+and is a correct model of that. It is **not** a model of the A4000's
+8242, whose pins say it is a three-bus latching switch. Replacing it
+with one is the outstanding behavioural item for this chip; the
+section below is kept because the 68030 byte-lane rule it works out is
+needed either way, by whatever generates the chip bus's strobes.
 
 ## The two ways of saying it
 
@@ -78,19 +109,30 @@ port — the same wires, which is why no steering is needed for it either.
 
 ## Open questions
 
-1. **The pinout.** The pad layer is there -- and for this chip it is
-   most of the design, two data buses facing opposite ways -- but the
-   pin numbering is not. See [pads.md](pads.md).
-2. **Whether the CIAs' byte lanes come through here.** CIA-A is wired
+1. ~~**The pinout.**~~ Read: 100 of 100 pins, above.
+2. **What the latches are for, exactly.** `_CLATCH`, `XCLK` and
+   `XSTORED` are on the package and their *purpose* is inferable
+   (holding one half of a longword while the other crosses a 16-bit
+   bus) but their *timing* is not: which edge, and whether `XSTORED`
+   is an output saying "the latch is full" or an input saying "use
+   it". Nothing on hand says, and a replacement part gets this wrong
+   in a way that only shows up on a Zorro II card doing longword
+   transfers.
+3. **Which way `_CBR`/`CBR_DIR` point.** The name reads as "chip bus
+   request" — Alice asking for the chip bus — which would make `_CBR`
+   an input and `CBR_DIR` the direction Bridgette should take while
+   she has it. That is a guess from the name, which is the weakest
+   kind of evidence this project admits.
+4. **Whether the CIAs' byte lanes come through here.** CIA-A is wired
    to D7..D0 and CIA-B to D15..D8 on a 16-bit Amiga, which is why one
    lives at odd addresses and the other at even. On an A3000 something
    has to put a CIA byte on the right quarter of a 32-bit bus, and
    whether that is Bridgette, Fat Gary or board wiring is not settled.
-3. **Whether Bridgette has anything to do with address multiplexing.**
+5. **Whether Bridgette has anything to do with address multiplexing.**
    "Bus transceiver" is how it is usually described, and the address
    path to the chip bus needs buffering too.
-4. **The 8-bit ports.** The clock and the SCSI board are 8 bits wide
+6. **The 8-bit ports.** The clock and the SCSI board are 8 bits wide
    (see [fatgary.md](fatgary.md) for who says so); which quarter of the
    CPU's bus they sit on is the same question as the CIAs'.
-5. **Whether there is a Bridgette in the A4000** or the same job is
-   done elsewhere.
+7. ~~**Whether there is a Bridgette in the A4000**~~ — there is, and
+   that is the only board here that has one.

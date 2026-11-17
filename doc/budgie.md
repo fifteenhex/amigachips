@@ -4,14 +4,30 @@ Status: **core and pads** — 79 checks, 42 mutations, 115 cells / 0
 flops.
 Verified in simulation only. `rtl/budgie/budgie.sv`.
 
-Pads: `rtl/budgie/budgie_pins.sv` — the electrical layer, and **87 of
-the 128 pins** from the A1200 Rev 2 schematic. See [pads.md](pads.md).
+Pads and pinout: `rtl/budgie/budgie_pins.sv` — the electrical layer and
+**128 of 128 pins**, from the A1200 Rev 2 schematic, where U20 is drawn
+across four sheets — 4 (the main symbol), 5 ("CLOCK PART"), 7 ("POWER")
+and 12 ("BUS PART") — found with `tools/sym_find.py`, merged with
+`tools/sym_merge.py`, no conflicts. See [pads.md](pads.md).
 
-**The pin table says this chip is more than a decoder**, and the net
-names say exactly what: `_CAS`, `_RAS` and `_DWE` come **in** from
-Alice, and `CAS_LL_`, `CAS_LM_`, `CAS_UM_`, `CAS_UU_`, `RAS_0_`,
-`RAS_1_`, `BWE_` and `OEB_` go out. The memory is Alice's, as it is on
-every Amiga; Budgie splits her strobes.
+**The pin table says this chip is more than a decoder**, three times
+over, and each time the net names say exactly what:
+
+1. **It splits Alice's strobes.** `_CAS`, `_RAS` and `_DWE` come **in**
+   from Alice, and `CAS_LL_`, `CAS_LM_`, `CAS_UM_`, `CAS_UU_`,
+   `CAS_XX_`, `RAS_0_`, `RAS_1_`, `BWE_` and `OEB_` go out. The memory
+   is Alice's, as it is on every Amiga; Budgie splits her strobes.
+   *Implemented.*
+2. **It is the 32-to-16 bridge.** `D(0:31)` faces the CPU, `DRD(0:31)`
+   the chip RAM — and `XD(0:15)` faces the chipset, with `XEN_` and
+   `_BGACK`. So the narrowing an A4000 gives to Bridgette
+   ([bridgette.md](bridgette.md)) is Budgie's here. **Not
+   implemented** — a recorded gap, and not a blocked one.
+3. **It is the clock generator.** `OSC` and `C28MHz` in; `CPUCLK`,
+   `CDAC_`, `C7MHz`, `CCK`, `CCK_4`, `XCLK` and `XCLKEN_` out. That is
+   the same tree Fat Gary makes on an A3000, pin for pin — see
+   [fatgary.md](fatgary.md), where it *is* implemented. **Not
+   implemented here.**
 
 The A1200 has a 32-bit CPU (a 68EC020), a 16-bit chipset, no Zorro bus,
 and [Gayle](../rtl/gayle/gayle.sv) for its IDE and PCMCIA. What is left
@@ -164,9 +180,23 @@ supplies the rest. What it does is not guessable from the name.
 3. **The ROM's width.** 32 bits here, which is the usual claim and the
    reason an A1200's ROM is faster than an A600's; a parameter.
 4. **Whether Budgie is in the A4000 as well.** It is sometimes said to
-   be. Nothing here reflects that.
+   be; the A4000 Rev B schematic has no symbol with the name, and the
+   jobs are split there between Bridgette and the memory controller.
 5. **Whether /DBR is the signal's real name on this machine** — it is
    Agnus's name for it — and whether Alice drives it per access or for
    a whole DMA slot.
-6. **The pinout.** The pad layer is there and the pin numbering is
-   not; see [pads.md](pads.md).
+6. ~~**The pinout.**~~ Read: 128 of 128 pins, above.
+7. **What `CAS_XX_` (pin 19) is for.** Four byte lanes are accounted
+   for by `CAS_LL_`, `CAS_LM_`, `CAS_UM_` and `CAS_UU_`; a fifth /CAS
+   is one more than a 32-bit word needs. The name suggests "don't
+   care", which would make it the strobe for an access whose lanes are
+   not being decoded — a refresh, or a chipset cycle — but that is a
+   reading of a name.
+8. **What `DRA(0)` is for.** The one DRAM address bit Budgie supplies
+   where Alice supplies the rest. Not guessable from the name, and
+   Akiko has `DRA(0)`, `DRA(1)` *and* `BDRA(1)`, which makes it less
+   guessable rather than more.
+9. **Whether `XSTORED`-style latching applies here too.** Budgie has
+   no equivalent pin, so its 32-to-16 path is presumably transparent
+   where Bridgette's is latched — worth knowing before implementing
+   item 2 above.

@@ -3,21 +3,69 @@
 Status: **core and pads** — 24 checks, 22 mutations, 762 cells / 265 flops. Verified
 in simulation only. `rtl/akiko/akiko.sv`.
 
-Pads: `rtl/akiko/akiko_pins.sv` — the electrical layer, and **49 of the
-160 pins** from the CD32 Rev 4 schematic (the symbol is drawn across
-five sheets and one has been read). See [pads.md](pads.md).
+Pads and pinout: `rtl/akiko/akiko_pins.sv` — the electrical layer and
+**160 of 160 pins**, from the CD32 Rev 4 schematic, where the symbol is
+drawn across five sheets (3, 4, 7 and 11, plus the key-components table
+on 2) — found with `tools/sym_find.py`, merged with
+`tools/sym_merge.py`, no conflicts. See [pads.md](pads.md).
 
-**Akiko is also the CD32's I/O chip**, which the pin table makes plain
-and nothing else here had said: `_FIRE_0`, `_FIRE_1`, `_KB_CLOCK`,
-`_KB_DATA`, `_LED`, `_MUTE` and the three interrupt lines are all on
-it, alongside the 68020 bus. A CD32 without Akiko has no joystick
-buttons and no keyboard, not merely no CD and no chunky-to-planar.
+## Akiko is most of a CD32
+
+The pin table says so, and nothing else here had. Besides the three
+jobs this file used to list, the package carries:
+
+| What | Pins |
+|---|---|
+| a 32-bit **chip RAM controller** | `DRD(0:31)`, `CAS_`, `CAS_LL_`, `CAS_LM_`, `CAS_UM_`, `CAS_UU_`, `RAS_`, `WE_`, `BWE_`, `DRA(0:1)`, `BDRA(1)` |
+| the **selects** | `_RAMEN`, `_REGEN`, `_BLS`, `_DBR`, `_ROMEN`, `_PUNT`, `_CPU`, `_SCANEN` |
+| the 68020 bus | `A(0:23)`, `D(0:31)`, `SIZE_0/1`, `_DSACK0/1`, `_AS`, `_DS`, `R_W`, `_BR`, `_BG`, `_BEER`, `CPUCLK`, `_RESET` |
+| **I/O** | `_FIRE_0`, `_FIRE_1`, `_KB_CLOCK`, `_KB_DATA`, `_LED`, `_MUTE`, `_INT2`, `_INT3`, `_INT6`, `IOP_0`, `IOP_1` |
+| **the CD interface** | below |
+
+So a CD32 without Akiko has no memory controller, no joystick buttons
+and no keyboard, not merely no CD and no chunky-to-planar. The work
+Budgie does on an A1200 (see [budgie.md](budgie.md)) is in here too,
+which is why the CD32 has no Budgie.
+
+None of that is modelled. It is a recorded gap of a different kind
+from the CD interface: the information exists — it is the same job
+`rtl/budgie/budgie.sv` already does — and it is *work not yet done*,
+which this file says plainly rather than leaving the table above to
+imply a core that is not there.
+
+## The CD interface: still no specification, but no longer no evidence
+
+Eleven pins, in three groups, on a sheet titled **SUBCODE/COMMAND
+I/F**:
+
+| Group | Pins | What it has to be |
+|---|---|---|
+| command | `IF_CLK` (76), `IF_DATA` (77), `IF_DIR` (78) | a **serial**, bidirectional link to the drive — a clock, one data wire, and a direction |
+| subcode | `SUB_SCOR` (88), `SUB_CLK` (89), `SUB_DATA` (90), `SUB_WFCLK` (91) | the CD subcode stream: the subcode sync (SCOR), a bit clock, data and a frame/word clock |
+| audio | `DA_BCLK` (59), `DA_LRCLK` (79), `DA_DATA` (82), `DA_C2PO` (83) | I²S out to the LC78835 16-bit DAC, plus the **C2 pointer** — the error flag that says this sample was unrecoverable |
+
+What that settles, which is more than this file could say before:
+
+* the command path is **three wires and serial**, not a parallel port
+  — so whatever the register map turns out to be, it is a shift
+  register and a direction bit, not a wide data path;
+* **CD audio never touches the CPU.** It goes drive → Akiko → DAC. A
+  recreation does not have to carry audio data through a register at
+  all, and `_MUTE` is on the same package for the same reason;
+* the subcode group is the standard CD subcode interface, and the
+  audio group is standard I²S plus C2 — both of which are specified by
+  the *drive and the DAC*, not by Commodore.
+
+**So the gap has narrowed from "the interface" to "the register map".**
+What `$B8xxxx` looks like to software — which register starts a
+command, how status comes back, where the subcode lands — is what no
+public document gives. The range is still decoded and reads zero, so a
+build sees a chip with no drive attached.
 
 The CD32 is an A1200 with a CD drive and this chip. Akiko does three
-jobs: it converts chunky pixels to bitplanes, it runs the CD-ROM drive,
-and it gives software two wires to talk to a serial EEPROM with. Two of
-the three are here; the CD interface is a recorded gap and the reason
-is a document, not effort.
+jobs this project set out to model: it converts chunky pixels to
+bitplanes, it runs the CD-ROM drive, and it gives software two wires to
+talk to a serial EEPROM with. Two of the three are here.
 
 | | Address |
 |---|---|
@@ -113,12 +161,18 @@ Read as two word cycles like everything else here.
 
 ## What is not implemented
 
-**The CD-ROM interface.** Akiko carries the drive's command and data
-path, and there is no public specification of it: what exists was
-reverse engineered from the CD32's own firmware by emulator authors, and
-is not documented anywhere this project can cite. Writing registers from
-a guess would produce a block that passes its own testbench and nothing
-else.
+**The CD-ROM interface's register map.** The *pins* are known (above):
+three wires of serial command, four of subcode, four of I²S audio. What
+is not known is what those look like to software — and there is no
+public specification of it: what exists was reverse engineered from the
+CD32's own firmware by emulator authors, and is not documented anywhere
+this project can cite. Writing registers from a guess would produce a
+block that passes its own testbench and nothing else.
+
+**The memory controller, the selects and the I/O**, all of which the
+pin table shows on this package and none of which is modelled here. Not
+blocked on anything: it is the same work as
+`rtl/budgie/budgie.sv`, not yet done for this part.
 
 What the core does instead is **decode the range and read it as zero**,
 so software probing for a drive sees a chip with nothing attached rather
@@ -138,3 +192,10 @@ FPGA build, whereas a bus timeout is a crash.
    4-plane variant would be useful and there is no sign of one.
 5. **Whether the identification register is writable**, and what it
    does if so. Reads only here.
+6. **What `IOP_0` and `IOP_1` (99, 100) are.** They are on the sheet
+   with the CD interface, so "I/O port" is the obvious reading, but
+   two pins is a strange width for one and nothing says what they
+   connect to.
+7. **Which edge each serial group clocks on**, and whether `IF_DIR`
+   is driven by Akiko or by the drive. The pin table gives the wires,
+   not their timing.
