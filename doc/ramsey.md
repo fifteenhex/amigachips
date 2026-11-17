@@ -1,6 +1,7 @@
 # Ramsey 390541 — the A3000/A4000 DRAM controller
 
-Status: **core and pads** — 54 checks, 29 mutations. Verified in simulation only.
+Status: **done** — core, pads and the pin numbering — 64 checks, 37
+mutations. Verified in simulation only.
 `rtl/ramsey/ramsey.sv`.
 
 Pads: `rtl/ramsey/ramsey_pins.sv` — the electrical layer **and the pin

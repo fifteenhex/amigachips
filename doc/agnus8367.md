@@ -424,9 +424,10 @@ super-hires modes, and the chip identification in VPOSR bits 14..8
 ## Fat Agnus — 8370 / 8371
 
 `agnus_fat.sv`: the same Agnus with three things bolted on, which is
-what the A500 and A2000 shipped. Status: **core and pads** — 25
-checks, 16 mutations, 9614 cells / 1394 flops; pads in
-`agnus_fat_pins.sv`.
+what the A500 and A2000 shipped. Status: **done** — core, pads and the
+pin numbering — 25 checks, 16 mutations, 9667 cells / 1395 flops; pads
+in `agnus_fat_pins.sv`, whose header carries Appendix J's Fat Agnus
+table.
 
 | Addition | What it is |
 |---|---|
