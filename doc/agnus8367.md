@@ -329,6 +329,85 @@ ending where the line was asked to, every step one column across and
 never back up — which is true of any correct line whatever the
 arithmetic.
 
+## ERSY: letting a genlock drive the counters
+
+BPLCON0's **ERSY** bit hands the beam counters to an external source,
+and what they then do is not guessable — it is chapter 15 of the
+*A4000/A3000 Hardware Developer Notes*, "Genlock Interface Guidelines",
+which "describes the reset mechanism of the Video Beam Counters on the
+current version of the Agnus chip when an external device (i.e. genlock)
+applies sync pulses on the HSY* and VSY* pins". The pins are
+**bidirectional** on the Amiga video slot — /HSYNC on pin 22, /VSYNC on
+26, both 47 Ω terminated — which is how a card drives them.
+
+### The horizontal counter
+
+| | NTSC | PAL |
+|---|---|---|
+| no reset at the end of a **short** line | the next line is a **long** line, as normal | (there are no long lines) |
+| no reset at the end of a **long** line | rolls over and is **held at count 00** until a pulse arrives | the same at the end of every line |
+| a reset at the end of a **short** line | the next line is forced to be **short** too | — |
+| a reset at the end of a **long** line | the next line is **short and starts at count 01** | the next line **starts at 01**, skipping 00 |
+
+**The asymmetry is the locking mechanism, and it is worth stating
+plainly.** An externally reset line is **one colour clock shorter** than
+a free-running one — 226 rather than 227 in PAL — because count 00 is
+skipped; and a line whose reset is late is **arbitrarily longer**,
+because the counter waits at 00. Between them the counter tracks any
+source within a clock of its own rate, which is what genlocking is. A
+core that started every reset line at count 00 would have neither
+mechanism: it would free-run and the picture would creep against the
+source.
+
+### The vertical counter
+
+* **interlaced**: the counter is reset to line 000 and **the long-field
+  condition is set**, at the beginning of the next horizontal line.
+  (The document gives horizontal count 02 for the long-field part.)
+* **non-interlaced**: the counter is reset the same way and the field
+  length follows whatever software last wrote to **FRAME** — so LOF must
+  *not* be forced here.
+* with no pulse at the end of a field, the counter rolls over and starts
+  the other kind of field, as it does without ERSY.
+
+### The pulses are levels, not edges
+
+§15.1 says the next line is short "if the counter reaches the end of a
+long line **when the external HSY\* is asserted**", and §15.2 gives the
+widths: the horizontal pulse is **at least eight hires pixels** (four
+colour clocks) and the vertical one is **between half a line and a whole
+line**, "asserted during the beginning of a horizontal line".
+
+So a pulse is wider than the moment it acts on, and the counter asks
+*is it asserted now?* at the line boundary. An edge-triggered
+implementation looks more careful and is wrong: a pulse that began four
+colour clocks before the end of the line has no edge left at the
+boundary, so the reset is missed and the counter held instead — a
+display that locks for one line in several and tears for the rest. This
+core was written edge-triggered first and the testbench's
+documented-width pulse is what caught it.
+
+### What a genlock has to send
+
+§15.3, for completeness, because it is what the testbench models:
+
+| | NTSC | PAL |
+|---|---|---|
+| HSY* | every **two** lines (127.11 µs, 7.8671 kHz) | every line (63.99 µs, 15.625 kHz) |
+| VSY* | every two fields (33.36 ms, 29.97 Hz) | every two fields (39.99 ms, 25.0 Hz) |
+| XCLK | 28.63636 MHz | 28.375156 MHz |
+
+Both pulses must be sent whether or not there is source video. "After
+the VSY* reset pulse the next field will be an even field (long field)",
+which is the behaviour above. The note on the system clock is worth
+repeating: a genlock must also supply a line-locked XCLK, and "some PAL
+genlock designers provide the Amiga's XCLK input with a 28.250 MHz clock
+frequency. This is not recommended for proper Amiga operation!"
+
+Nothing here generates XCLK — the clock is the board's and this core
+takes a colour-clock enable — so the ERSY rules above are the whole of
+Agnus's side.
+
 ## What is not implemented
 
 Recorded here rather than left to be discovered. Each carries a named

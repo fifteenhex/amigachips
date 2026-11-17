@@ -146,7 +146,31 @@ keying. So there is an `ext_blank` input, and it only reaches the blank
 output with EXTBLKEN set — a core that honoured it unconditionally
 would have a genlock card blank an ordinary display.
 
-### What is a guess here
+### What the video slot confirms
+
+`/ZD` goes to the **Amiga video slot**, and the *A4000/A3000 Hardware
+Developer Notes* §14.2.3 names the pin it lands on:
+
+> **Pixel Switch (/PIXELSW).** Background color indicator (color 0) on a
+> pixel by pixel basis. 47 ohm terminated, /PIXELSW. Pin 30.
+
+That is the zero-detect reading, from a document: a per-pixel indicator
+that this pixel is colour 0. A genlock card keys its own picture through
+exactly those pixels, which is why the signal exists and why BRDNTRAN —
+"border not transparent" — has to be able to take the border out of it.
+
+It also settles the drive type, which this project had as an open
+question: **47 Ω terminated** is a driven line, not an open-collector
+one, so the pad layer's push-pull output is right.
+
+The same section is worth knowing for the rest of the display chain:
+the analogue RGB outputs are 0.7 V p-p into 47 Ω, the digital RGBI
+output is "made up of the most significant bits of the 12 or 24 bit
+video" with intensity taken from "the middle bit of the Blue bits", and
+**BLANK** is brought out as its own pin on "A4000 and AA machines
+only" — which is what this core's `blank` output is for.
+
+### What is still a guess here
 
 The semantics above are **inferred**, and this is the one place in the
 Denise chain where that is true of a whole feature rather than a detail.
@@ -204,8 +228,11 @@ decision at the end of it.
    depends on the machine and on what was last on the bus.
 3. **Which genlock bit wins** when ZDCLKEN and EXTBLKEN are both set.
    ZDCLKEN does here; nothing found says so.
-4. **Whether `/ZD` is open-drain**, which matters to the pad layer and
-   not to the core. A keying pin shared with a genlock card usually is.
+4. **Whether ZDCLKEN's clock is the pixel clock or something derived
+   from it.** The pin's other two jobs are levels; this one is a clock,
+   and what a genlock wants to be clocked by is not stated. (The drive
+   type is no longer a question: /PIXELSW is 47 Ω terminated and so
+   driven — see above.)
 5. **SHRES's interaction with BPLCON1's scroll.** A 35 ns pixel needs
    a finer scroll than BPLCON1's four bits per playfield can express;
    AGA solved it with more bits, and what ECS does is not recorded

@@ -46,6 +46,15 @@ module agnus_ecs_pins #(
     input  var  logic         ntsc,
     input  var  logic         lace,
 
+    // ---- external sync, for a genlock ----
+    //
+    // ERSY is BPLCON0's bit; the two resets are pins, active low, and
+    // are INPUTS -- a genlock drives the Amiga's counters, not the
+    // other way round. See doc/agnus8367.md.
+    input  var  logic         ersy,
+    input  var  logic         hsy_n,
+    input  var  logic         vsy_n,
+
     // ---- the chip bus, shared with the DRAM ----
     input  var  logic         cpu_we,
     input  var  logic [8:1]   cpu_addr,
@@ -110,6 +119,9 @@ module agnus_ecs_pins #(
         .cck         (cck),
         .ntsc        (ntsc),
         .lace        (lace),
+        .ersy        (ersy),
+        .hsy_n       (hsy_n),
+        .vsy_n       (vsy_n),
         .cpu_we      (cpu_we),
         .cpu_addr    (cpu_addr),
         .cpu_din     (d),

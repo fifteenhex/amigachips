@@ -53,6 +53,13 @@ module agnus8367 #(
     input  var logic         ntsc,
     input  var logic         lace,
 
+    // External sync for a genlock: BPLCON0's ERSY bit and the two
+    // reset pins. What the counters do with them is documented -- see
+    // rtl/agnus8367/agnus_beam.sv and doc/agnus8367.md.
+    input  var logic         ersy,
+    input  var logic         hsy_n,
+    input  var logic         vsy_n,
+
     // ---- the CPU's register accesses ----
     input  var logic         cpu_we,
     input  var logic [8:1]   cpu_addr,
@@ -188,6 +195,7 @@ module agnus8367 #(
     agnus_beam #(.ECS(ECS)) u_beam (
         .clk(clk), .rst(rst), .cck(cck),
         .ntsc(ntsc), .lace(lace),
+        .ersy(ersy), .hsy_n(hsy_n), .vsy_n(vsy_n),
         .we(reg_we), .addr(reg_addr), .din(reg_din), .dout(dout_beam),
         .dout_oe(oe_beam),
         .hpos(hpos), .vpos(vpos), .lof(lof), .lol(lol), .pal_mode(pal_mode),

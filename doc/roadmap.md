@@ -86,7 +86,7 @@ permission, every time, so it is an offer rather than a plan.
 | **Gary** | 5719 | bus glue: chip-select decode, /DTACK and /VPA generation, ROM overlay, floppy signal steering, reset | ✓ | ✓ | ✓ | — |
 | **Paula** | 8364 | 4-channel audio DMA with modulation, the disk bit shifter, serial UART, the interrupt controller, paddle inputs | ✓ | ✓ | — | MFM write precompensation (an analogue pin delay) |
 | **Denise** | 8362 | bitplane shifters, 8 sprites, playfield priority, collision detection, HAM, the colour table | ✓ | ✓ | — | — |
-| **Agnus** | 8361/8367 | DMA slots, beam counters, copper, blitter (fill and line), bitplane and sprite DMA, audio and disk pointers, refresh | ✓ | ✓ | — | — |
+| **Agnus** | 8361/8367 | DMA slots, beam counters, copper, blitter (fill and line), bitplane and sprite DMA, audio and disk pointers, refresh, ERSY external sync | ✓ | ✓ | — | — |
 | **Fat Agnus** | 8370 / 8371 | Agnus plus a DRAM controller and clock generation, 512K chip RAM | ✓ | ✓ | — | — |
 | **Buster** | 5721 (?) | Zorro II arbitration and bus buffers | ✓ | ✓ | — | /SLAVEn and XRDY on an A2000, if they pass through here ([why](buster.md#what-needs-a-document)) |
 | **Keyboard MCU** | 6500/1, 6570-036 | the KDAT/KCLK protocol into CIA-A, the handshake and resend, the reset warning | ✓ | ✓ | — | — |

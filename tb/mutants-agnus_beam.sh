@@ -77,4 +77,108 @@ s = s.replace("""            if (wr_vhpos) begin
                 v[7:0] <= din[15:8];""", """            if (1\x27b0) begin
                 v[7:0] <= din[15:8];""")
 '
+# ---- ERSY, the external sync ------------------------------------------------
+#
+# From the A4000/A3000 Hardware Developer Notes chapter 15. Each of
+# these is a genlocked Amiga that drifts against its source, or one that
+# ignores the source entirely -- and the last one is an Amiga that
+# stops dead with a genlock card fitted and the bit clear.
+
+mutate "an externally reset line starts at 00" agnus8367/agnus_beam.sv '
+s = s.replace("""                    if (hsy_act) begin
+                        h     <= 9\x27d1;""",
+"""                    if (hsy_act) begin
+                        h     <= 9\x27d0;""")
+'
+
+mutate "a reset at the end of a short line still gives a long one" agnus8367/agnus_beam.sv '
+s = s.replace("""                    if (hsy_act) begin
+                        h     <= 9\x27d1;
+                        lol_q <= 1\x27b0;""",
+"""                    if (hsy_act) begin
+                        h     <= 9\x27d1;""")
+'
+
+mutate "the counter is not held when a pulse fails to arrive" agnus8367/agnus_beam.sv '
+s = s.replace("                    end else if (ersy && (pal_mode || lol_q)) begin",
+              "                    end else if (1\x27b0) begin")
+'
+
+mutate "a short line is held too, not just a long one" agnus8367/agnus_beam.sv '
+s = s.replace("                    end else if (ersy && (pal_mode || lol_q)) begin",
+              "                    end else if (ersy) begin")
+'
+
+mutate "the hold never ends" agnus8367/agnus_beam.sv '
+s = s.replace("                    if (hsy_act || ~ersy) begin\n                        h      <= 9\x27d1;",
+              "                    if (1\x27b0) begin\n                        h      <= 9\x27d1;")
+'
+
+mutate "the hold resumes from 00, losing the skip" agnus8367/agnus_beam.sv '
+s = s.replace("                    if (hsy_act || ~ersy) begin\n                        h      <= 9\x27d1;",
+              "                    if (hsy_act || ~ersy) begin\n                        h      <= 9\x27d0;")
+'
+
+mutate "the external pins work without ERSY" agnus8367/agnus_beam.sv '
+s = s.replace("""    wire hsy_act = ersy & ~hsy_n;
+    wire vsy_act = ersy & ~vsy_n;""",
+"""    wire hsy_act = ~hsy_n;
+    wire vsy_act = ~vsy_n;""")
+'
+
+mutate "the vertical reset does nothing" agnus8367/agnus_beam.sv '
+s = s.replace("""                    if (vsy_act) begin
+                        v <= 11\x27d0;""",
+"""                    if (1\x27b0) begin
+                        v <= 11\x27d0;""")
+'
+
+mutate "the vertical reset is applied where the pulse arrives" agnus8367/agnus_beam.sv '
+s = s.replace("""                    if (vsy_act) begin
+                        v <= 11\x27d0;""",
+"""                    if (1\x27b0) begin
+                        v <= 11\x27d0;""")
+s = s.replace("""                end else begin
+                    h <= h + 9\x27d1;
+                end""",
+"""                end else begin
+                    h <= h + 9\x27d1;
+                    if (vsy_act) v <= 11\x27d0;
+                end""")
+'
+
+mutate "the vertical reset does not set the long field" agnus8367/agnus_beam.sv '
+s = s.replace("""                    if (vsy_act) begin
+                        v <= 11\x27d0;
+                        if (lace)
+                            lof_q <= 1\x27b1;""",
+"""                    if (vsy_act) begin
+                        v <= 11\x27d0;""")
+'
+
+mutate "the long field is forced even when not interlaced" agnus8367/agnus_beam.sv '
+s = s.replace("""                    if (vsy_act) begin
+                        v <= 11\x27d0;
+                        if (lace)
+                            lof_q <= 1\x27b1;""",
+"""                    if (vsy_act) begin
+                        v <= 11\x27d0;
+                        lof_q <= 1\x27b1;""")
+'
+
+# The other way round from the obvious: the pins are LEVELS, sampled at
+# a line boundary, and an edge-triggered version misses a pulse of the
+# documented width because the edge is four colour clocks earlier.
+mutate "the sync pins are edges, not levels" agnus8367/agnus_beam.sv '
+s = s.replace("""    wire hsy_act = ersy & ~hsy_n;
+    wire vsy_act = ersy & ~vsy_n;""",
+"""    logic hsy_q, vsy_q;
+    always_ff @(posedge clk) begin
+        hsy_q <= hsy_n;
+        vsy_q <= vsy_n;
+    end
+    wire hsy_act = ersy & hsy_q & ~hsy_n;
+    wire vsy_act = ersy & vsy_q & ~vsy_n;""")
+'
+
 mut_summary

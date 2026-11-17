@@ -110,6 +110,35 @@ remove is gone either way, which may be why nobody wrote it down.
 **Scaling, filtering or line interpolation.** Each output line is an
 exact copy of an input line.
 
+## What the video slot gives it, and expects back
+
+Amber sits between Denise and the video output, so the *A4000/A3000
+Hardware Developer Notes* chapter 14 — the Amiga video slot — is the
+specification for both of its sides. The signals that matter here:
+
+| | |
+|---|---|
+| analogue RGB | 0.7 V p-p each, 47 Ω terminated, on pins 7, 11 and 15 |
+| digital RGBI | "the most significant bits of the 12 or 24 bit video", with intensity from "the middle bit of the Blue bits" |
+| /HSYNC, /VSYNC | **bidirectional**, 47 Ω terminated, pins 22 and 26, active low |
+| /CSYNC | the two combined, pin 14 |
+| BLANK | its own pin, "A4000 and AA machines only" |
+| /PIXELSW | colour 0 on a pixel-by-pixel basis — [Super Denise](denise_super.md)'s /ZD |
+| Burst | the colourburst; a PAL card must multiply it by 1.25 |
+
+Two of those change what this core is:
+
+**The video is digital here and analogue there.** Amber's input and
+output are both the twelve-bit digital video; the DAC is on the board.
+So nothing in this core is analogue, and a doubled line is bit-exact.
+
+**The sync pins are bidirectional**, which is not Amber's doing: that
+is how a genlock drives Agnus's counters through ERSY — see
+[agnus8367.md](agnus8367.md#ersy-letting-a-genlock-drive-the-counters).
+It matters for a board with Amber in it because the doubler is in the
+path between Denise's sync and the monitor's, and an external source
+driving the Amiga's sync is upstream of both.
+
 ## Area, and what the figure means
 
 `make area` reports this as about 74 000 cells and 24 651 flops, which
@@ -136,3 +165,7 @@ a PAL line). A build that only needs lores can halve the buffers.
    modes must not be doubled.
 4. **The A3000's "deinterlace" jumper**, and whether it reaches Amber or
    something else on the board.
+5. **Whether Amber passes /PIXELSW and the colourburst through** or the
+   board routes them around it. The video slot has both and a doubler
+   has nothing useful to do to either, but a doubled line's /PIXELSW
+   would have to be doubled with it to stay useful to a genlock.

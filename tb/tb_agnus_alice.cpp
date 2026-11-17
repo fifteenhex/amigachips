@@ -140,6 +140,7 @@ static uint16_t rd(int a) {
 }
 
 static void reset_chip() {
+    top->ersy = 0; top->hsy_n = 1; top->vsy_n = 1;
     top->rst = 1; top->cpu_we = 0; top->cpu_addr = 0; top->cpu_din = 0;
     top->cck = 0; top->ntsc = 0; top->lace = 0;
     top->dsk_req = 0; top->aud_req = 0; top->aud_reload = 0;

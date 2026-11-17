@@ -51,6 +51,9 @@ module agnus_ecs #(
     input  var logic         cck,
     input  var logic         ntsc,
     input  var logic         lace,
+    input  var logic         ersy,
+    input  var logic         hsy_n,
+    input  var logic         vsy_n,
 
     // ---- the CPU's register accesses ----
     input  var logic         cpu_we,
@@ -116,6 +119,9 @@ module agnus_ecs #(
         .cck(cck),
         .ntsc(ntsc),
         .lace(lace),
+        .ersy(ersy),
+        .hsy_n(hsy_n),
+        .vsy_n(vsy_n),
         .cpu_we(cpu_we),
         .cpu_addr(cpu_addr),
         .cpu_din(cpu_din),

@@ -78,6 +78,20 @@ module agnus_beam #(
     input  var logic        ntsc,        // 0 = PAL, 1 = NTSC
     input  var logic        lace,        // BPLCON0 LACE: interlaced
 
+    // ---- external sync, for a genlock ----
+    //
+    // BPLCON0's ERSY bit hands the beam counters to an external source,
+    // and what the counters then do is NOT guessable -- it is in the
+    // A4000/A3000 Hardware Developer Notes chapter 15, "Genlock
+    // Interface Guidelines", which is the Commodore-recommended way to
+    // interface a genlock and describes "the reset mechanism of the
+    // Video Beam Counters on the current version of the Agnus chip".
+    // See doc/agnus8367.md; the rules are quoted at the point they are
+    // implemented below.
+    input  var logic        ersy,
+    input  var logic        hsy_n,       // the external horizontal reset
+    input  var logic        vsy_n,       // and the vertical one
+
     input  var logic        we,
     input  var logic [8:1]  addr,
     input  var logic [15:0] din,
@@ -225,12 +239,47 @@ module agnus_beam #(
     assign line_start  = cck & h_last;
     assign frame_start = cck & h_last & v_last;
 
+    // ---- the external sync pulses --------------------------------------------
+    //
+    // Both are active low, both are RESETS rather than timing -- the
+    // counter does its own thing until one arrives -- and both are
+    // sampled as LEVELS at a line boundary, not as edges. The document
+    // is specific about that, and about why:
+    //
+    //   §15.1: "If the counter reaches the end of a 'long line' WHEN
+    //   THE EXTERNAL HSY* IS ASSERTED, the next line is a 'short line'
+    //   and will start at count 01".
+    //
+    //   §15.2: the horizontal pulse "should be greater than or equal to
+    //   eight hi-res pixels (0.558 uS for NTSC)" -- four colour clocks
+    //   or more -- and the vertical one is between half a line and a
+    //   whole line wide, "asserted during the beginning of a horizontal
+    //   line, at which time the vertical logic is triggered and the
+    //   first line is started".
+    //
+    // So a pulse is WIDER than the moment it acts on, and the counter
+    // asks "is it asserted now?" at the boundary. An edge-triggered
+    // implementation looks more careful and is wrong: a pulse that
+    // began four colour clocks before the end of the line has no edge
+    // left at the boundary, so the reset would be missed and the
+    // counter held instead -- which is a display that locks for one
+    // line in a few and tears for the rest.
+    wire hsy_act = ersy & ~hsy_n;
+    wire vsy_act = ersy & ~vsy_n;
+
+    // The horizontal counter can be HELD at zero: "If no HSY* is
+    // applied at the end of a 'long line', the horizontal counter will
+    // roll-over and is held reset at count 00. The counter will resume
+    // counting once the external HSY* pulse is applied."
+    logic h_held;
+
     always_ff @(posedge clk) begin
         if (rst) begin
-            h     <= 9'd0;
-            v     <= 11'd0;
-            lof_q <= 1'b0;
-            lol_q <= 1'b0;
+            h      <= 9'd0;
+            v      <= 11'd0;
+            lof_q  <= 1'b0;
+            lol_q  <= 1'b0;
+            h_held <= 1'b0;
         end else begin
             // Software can place the beam. This is what VPOS/VHPOS are
             // for, and some copper tricks rely on it.
@@ -247,7 +296,17 @@ module agnus_beam #(
             end
 
             if (cck) begin
-                if (h_last) begin
+                if (h_held) begin
+                    // Held at count 00 by a missing external reset.
+                    // "The counter will resume counting once the
+                    // external HSY* pulse is applied" -- so the pulse
+                    // starts the line and count 00 has already been
+                    // spent being held.
+                    if (hsy_act || ~ersy) begin
+                        h      <= 9'd1;
+                        h_held <= 1'b0;
+                    end
+                end else if (h_last) begin
                     h <= 9'd0;
                     // Long lines are an NTSC thing -- they are what
                     // makes 227.5 the average -- so PAL never has one,
@@ -258,6 +317,57 @@ module agnus_beam #(
                         lol_q <= 1'b0;
                     else
                         lol_q <= ~lol_q;
+
+                    // ---- ERSY: the external horizontal reset ----------
+                    //
+                    // From §15.1, and each branch is a sentence of it:
+                    //
+                    //   NTSC, end of a SHORT line, reset applied: "the
+                    //   following line is forced to be another short
+                    //   line".
+                    //
+                    //   NTSC, end of a LONG line, reset applied: "the
+                    //   next line is a short line and will start at
+                    //   count 01 (as opposed to count 00)".
+                    //
+                    //   NTSC, end of a LONG line, no reset: roll over
+                    //   and hold at 00.
+                    //
+                    //   PAL: "the counter will operate with short lines
+                    //   at all times"; a reset at the end of a line
+                    //   starts the next at count 01, and no reset holds
+                    //   it at 00.
+                    //
+                    // The asymmetry is the whole locking mechanism.
+                    // Skipping count 00 makes an externally-reset line
+                    // ONE COLOUR CLOCK SHORTER than a free-running one
+                    // (226 rather than 227 in PAL), so a source whose
+                    // line is shorter than the Amiga's own is tracked;
+                    // the hold at 00 covers the other direction, where
+                    // the source's line is longer and the counter
+                    // simply waits. Between them the counter follows
+                    // any source within a clock of its own rate.
+                    //
+                    // A core that started every reset line at 00 would
+                    // have neither: it would free-run at its own rate
+                    // with the pulses doing nothing but round off, and
+                    // the picture would creep against the source.
+                    //
+                    // ERSY is tested ONCE per decision and not twice:
+                    // `hsy_act` already carries it, so an enclosing
+                    // `if (ersy)` around this would be the same gate a
+                    // second time -- and a mutation that removed either
+                    // copy would be invisible, which is how this was
+                    // found. The hold needs its own test because the
+                    // condition is otherwise true on every line of a
+                    // free-running NTSC frame.
+                    if (hsy_act) begin
+                        h     <= 9'd1;
+                        lol_q <= 1'b0;
+                    end else if (ersy && (pal_mode || lol_q)) begin
+                        h_held <= 1'b1;
+                    end
+
                     if (v_last) begin
                         v <= 11'd0;
                         // The field alternates only when interlaced.
@@ -265,6 +375,28 @@ module agnus_beam #(
                             lof_q <= ~lof_q;
                     end else begin
                         v <= v + 11'd1;
+                    end
+
+                    // ---- ERSY: the external vertical reset ------------
+                    //
+                    // "if an external VSY* pulse is applied, the
+                    // vertical counter will be reset to count 000
+                    // (first line) and the long-field condition is set
+                    // at the beginning of the next horizontal line".
+                    // In non-interlaced mode the counter is reset the
+                    // same way and the field length follows whatever
+                    // software last wrote to FRAME -- so LOF is only
+                    // forced when interlaced.
+                    //
+                    // It lands on a LINE boundary and not where the
+                    // pulse arrived, which is what the level sample
+                    // above gives: the pulse is up to a line wide and
+                    // covers exactly one boundary, so asking "is it
+                    // asserted?" there applies it once.
+                    if (vsy_act) begin
+                        v <= 11'd0;
+                        if (lace)
+                            lof_q <= 1'b1;
                     end
                 end else begin
                     h <= h + 9'd1;
