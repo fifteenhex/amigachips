@@ -115,10 +115,14 @@ this VM (ask Daniel before fetching anything else):
   J**, "Custom Chip Pin Allocation List": Agnus, Fat Agnus, Denise and
   Paula, pin by pin. Incomplete in three places, which the wrappers
   name.
-* `schematics/A3000_R9_schematic.pdf` — the **Amiga 3000 Rev 9**
-  schematic. Ramsey's pin table was read off sheet 18 with
-  `tools/sym_pins.py`; the other chips' symbols are four-sided or
-  spread across sheets, and `tools/README.md` says what that means.
+* `schematics/` — the **Amiga 3000 Rev 9, A4000 Rev B, A2000 Rev 6,
+  A1200 Rev 2 and CD32 Rev 4** schematics, all as vector PDFs with a
+  text layer (the scanned editions are no use). Thirteen chips' pin
+  tables came off them with `tools/sym_pins.py`; `tools/README.md` says
+  which sheet each is on and what is left.
+* `datasheets/mos_6500-1.pdf` — the **6500/1 One-Chip Microcomputer**
+  datasheet, which is the keyboard MCU's package (the 6570-036 is the
+  same die with different mask-programmed firmware).
 
 **Reading a pinout: extract it, do not type it.** `tools/` has the two
 scripts, and the rule that goes with them is in its README — report what
