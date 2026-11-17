@@ -44,7 +44,19 @@ ROWTOL = float(os.environ.get('SYM_ROWTOL', '4.0'))
 # component's pin number win on cost.
 XGAP = float(os.environ.get('SYM_XGAP', '12.0'))
 
-inrange = [w for w in words if y0 <= w[1] <= y1]
+# A y window is enough for a symbol drawn alone on its sheet, and not
+# enough for Akiko's supply fragment: the CD32's decoupling sheet puts
+# several parts' power groups on ONE row, so a pairing with no x window
+# matches another chip's `Vcc6` to this one's pin number and reports no
+# conflict while doing it. SYM_XRANGE="x0,x1" fences the symbol off.
+XRANGE = os.environ.get('SYM_XRANGE')
+if XRANGE:
+    xa, xb = [float(v) for v in XRANGE.split(',')]
+else:
+    xa, xb = float('-inf'), float('inf')
+
+inrange = [w for w in words
+           if y0 <= w[1] <= y1 and xa <= (w[0] + w[2]) / 2 <= xb]
 pins = {}
 
 def add(p, name):

@@ -6,16 +6,28 @@ checked, and a wrong pin number is the one mistake in this project that
 destroys hardware.
 
 ```
+python3 tools/sym_find.py <schematic.pdf> '<regex>'
 python3 tools/pdf_words.py <schematic.pdf> <page> words.json
 python3 tools/sym_pins.py words.json <y0> <y1> L:<num_x>,<name_x> R:<num_x>,<name_end_x>
 python3 tools/sym_merge.py <total_pins> < specs      # one line per fragment
 python3 tools/pdf_crop.py <schematic.pdf> <page> x0,y0,x1,y1 out.png [zoom]
 ```
 
+`sym_find.py` answers "where is this part drawn?", which is the first
+question and was for a long time answered by reading sheet titles.
+Give it a designator or a part name and it prints every page that word
+appears on **with the count of pin numbers around it** — because the
+designator also appears in the key-components table and in notes, and
+only the crowd of numbers tells a symbol from a mention. Akiko's five
+fragments and Budgie's four were found with one command each, after
+months of "the rest of the symbol has not been located".
+
 `sym_merge.py` is for a part drawn across several sheets: give it a
 line per fragment and it runs the extractor over each, reports any pin
 two fragments disagree about, and says which of the package's pins are
-still missing.
+still missing. A fragment line may start with `NAME=VALUE` tokens,
+which apply to that fragment only — fragments of one chip do not share
+a tolerance.
 
 `pdf_words.py` dumps every word on a page with its bounding box (it
 needs PyMuPDF; run it from outside the directory the PDF is in, and
@@ -67,9 +79,20 @@ For the top and bottom edges of a four-sided symbol there are two more:
   one place along" is as common as the true offset and can beat it,
   which reads as a plausible pinout shifted by one pin.
 
+And one that is not about geometry at all:
+
+* **a y window is not a fence.** Akiko's supply pins are on the CD32's
+  decoupling sheet, which puts several parts' power groups on one row,
+  so a pairing with no x limit matched *another chip's* `Vcc6` to this
+  one's pin number — and reported no conflict while doing it, because
+  nothing was inconsistent, only wrong. `SYM_XRANGE` fences the symbol
+  off, and it is needed on every fragment that shares a sheet with
+  another part's pins.
+
 Tuning, all through the environment: `SYM_TOL` (column tolerance, 3),
 `SYM_YTOL` (rotated-pin window, 5), `SYM_ROWTOL` (row centres, 4),
-`SYM_XGAP` (how far outside the box a number may sit, 12).
+`SYM_XGAP` (how far outside the box a number may sit, 12),
+`SYM_XRANGE` (`x0,x1`, no default).
 
 ## What has been read this way
 
@@ -101,8 +124,14 @@ And from the A2000 Rev 6, A1200 Rev 2 and CD32 Rev 4 schematics:
 |---|---|---|---|
 | Buster | A2000 sheet 9, U800 | 44 of 48 | the supply pins are not drawn |
 | Gayle | A1200 sheets 3, 9, 12, U5 | 78 of 84 | merged with `sym_merge.py` |
-| Budgie | A1200 sheet 4, U20 | 87 of 128 | partial |
-| Akiko | CD32 sheet 3, U5 | 49 of 160 | partial, one of five fragments |
+| Budgie | A1200 sheets 4, 5, 7, 12, U20 | 128 of 128 | complete |
+| Akiko | CD32 sheets 3, 4, 7, 11, U5 | 160 of 160 | complete |
+| Bridgette | A4000 sheets 6, 13, U250 | 100 of 100 | complete |
+
+The fragment specs for those last three are kept outside the repo, in
+`~/amigachips-pins/*.specs`, because they are coordinates into
+documents the repo does not ship. Each is a `sym_merge.py` input and
+reproduces its table exactly.
 
 Lisa's bottom edge has **two** number bands: the one against the box is
 the pin number and the one below it is the bus bit index (RGA1 is pin
@@ -137,21 +166,47 @@ its six missing pins.
   schematics. Buster's symbol does not draw its supply pins (44 of 48);
   Gayle's is split across three sheets and `sym_merge.py` puts them
   together (78 of 84, no conflicts).
-* **Budgie** (A1200 U20, 87 of 128) and **Akiko** (CD32 U5, 49 of 160)
-  are partial. Both are drawn across sheets and the fragments that are
-  left have not been located — Budgie's sheet 12 carries a "BUS PART"
-  note for the same designator, in an area crowded with buffers.
-  Partial tables are kept, with the count stated, because a partial
-  table that says so is useful and a completed one would be a
-  fabrication.
+* ~~**Budgie, Akiko and Bridgette**~~ — **done, and the thing that was
+  missing was not a technique but a search.** All three were partial
+  for one reason: "the rest of the symbol has not been located." The
+  symbols were never hidden; nobody had asked the document where they
+  were. `sym_find.py` is four lines of real work and it found Akiko's
+  five fragments, Budgie's four and Bridgette's two in three commands.
+
+  The three of them also moved the project's understanding more than
+  any other extraction, which is the argument for doing this before
+  writing a core rather than after:
+
+  * **Akiko is most of a CD32.** Besides the chunky-to-planar
+    converter and the NVRAM, the symbol carries a 32-bit chip RAM
+    controller (`DRD(0:31)`, four `CAS_`s, `RAS_`, `BWE_`, `DRA(0:1)`),
+    the chip and register selects (`_RAMEN`, `_REGEN`, `_BLS`, `_DBR`),
+    the joystick and keyboard lines — and **the CD interface**:
+    `IF_CLK`/`IF_DATA`/`IF_DIR` to the drive, `SUB_CLK`/`SUB_DATA`/
+    `SUB_SCOR`/`SUB_WFCLK` for subcode, and
+    `DA_BCLK`/`DA_LRCLK`/`DA_DATA`/`DA_C2PO` out to the audio DAC. The
+    protocol is still unpublished, but "no specification" and "no
+    information" are not the same thing: the sheet is titled
+    SUBCODE/COMMAND I/F, so the command path is three wires and
+    serial, and the CD audio never touches the CPU.
+  * **Budgie is Gary and Bridgette as well as a decoder.** It has
+    `XD(0:15)` facing the chipset against `D(0:31)` facing the CPU, so
+    the A1200's 32-to-16 narrowing is Budgie's; and `OSC`, `C28MHz`,
+    `CPUCLK`, `CDAC_`, `C7MHz`, `CCK`, `CCK_4`, `XCLK`, `XCLKEN_` —
+    the whole clock tree that is Fat Gary's on an A3000.
+  * **Bridgette has three buses, not two.** `PD(0:31)` to the
+    processor, `CD(0:31)` to the chip bus and `XD(0:15)` to the
+    expansion bus: the 16-bit side is **Zorro**, not the chipset,
+    which on an A4000 is 32 bits wide like everything else. Its
+    control pins are two latching transceivers' worth —
+    `CDIR`/`_CLATCH`/`_COEL`/`_COEH`/`_CBR`/`CBR_DIR` and
+    `XDIR`/`_XOEL`/`_XOEH`/`XSTORED`/`XCLK` — and there is no `/UDS`
+    or `/LDS` anywhere on the package.
 * **The keyboard MCU** is a package inside the keyboard; no computer
-  schematic shows more than the connector.
-* **Bridgette** is on the **A4000**, not the A3000 Rev 9 — that
-  schematic has no symbol with the name and its `BRIDGE_DIR` and
-  `_BRIDGE` nets drive discrete buffers. The A4000 draws U250 in two
-  halves, "chip half" on sheet 6 and "expansion half" on sheet 13, and
-  48 of its 100 pins have been read.
+  schematic shows more than the connector. It is the only chip here
+  whose table came from a datasheet rather than a board.
 
 Anyone picking that up should keep the rule that produced the tables
 above: extract, report what is missing, and reproduce a damaged
-document rather than repairing it by inference.
+document rather than repairing it by inference. And ask the document
+where the part is before concluding it is not there.
