@@ -3,20 +3,30 @@
 //     make check-superbuster
 //
 // The arbitration is Buster's and is tested there; what is tested here
-// is what makes this a different chip:
+// is what makes this a different chip. Every expectation below is from
+// the *Zorro III Bus Specification* rev 1.10, quoted in doc/zorro.md,
+// and the section numbers are that document's:
 //
-//   * THE MULTIPLEXED CYCLE. The address goes out on the data lines
-//     first, so the data buffers MUST be off while it is there -- two
-//     things driving the same wires otherwise -- and the address has to
-//     be latched exactly once, at the start.
+//   * THE MULTIPLEXED CYCLE (§3.1.2). The address goes out on the data
+//     lines and is latched on /FCS FALLING, so the data buffers must be
+//     off while it is there -- two things driving the same wires
+//     otherwise.
 //
-//   * ZORRO II COMPATIBILITY. The same connector carries both
-//     protocols and the choice is made per cycle. A Zorro II cycle has
-//     no address phase at all: the address has its own pins.
+//   * THE BUS COLLISION (§3.1.2). "Only one slave may respond to any
+//     given bus address; the bus controller will generate a /BERR
+//     signal if more than one slave responds." Which means the
+//     controller has to see each slot's /SLAVEn separately: a bussed
+//     /SLAVE cannot be counted.
 //
-//   * MULTIPLE TRANSFER CYCLES, which are the reason a Zorro III card
-//     can move a block faster than a Zorro II one: more data without
-//     another address phase.
+//   * MULTIPLE TRANSFER CYCLES (§3.3), and the one rule in them that a
+//     model would get wrong: /MTACK is sampled on the FALLING EDGE of
+//     /MTCR, and a slave that cannot take another short cycle drops
+//     /MTACK *one short cycle ahead of time*.
+//
+//   * ZORRO II INSIDE ZORRO III (§3.6), which is synchronous where the
+//     rest is not: /FCS synched on falling CDAC, /CCS on rising 7M,
+//     the write strobes at S4, /DTACK sampled from the falling 7M
+//     between S4 and S5, the data latched between S6 and S7.
 //
 // SPDX-License-Identifier: GPL-2.0-only
 // Copyright (C) 2026 amigachips contributors
@@ -29,7 +39,8 @@
 static Vsuperbuster *top;
 static int fails;
 
-enum { P_IDLE = 0, P_ADDR = 1, P_DATA = 2, P_MULTI = 3 };
+enum { P_IDLE = 0, P_ADDR = 1, P_DATA = 2, P_SHORT = 3,
+       Z2_SYNC = 4, Z2_S3 = 5, Z2_S4 = 6, Z2_WAIT = 7 };
 
 static void ck(const char *w, bool ok) {
     if (ok) printf("  ok   %s\n", w);
@@ -41,33 +52,66 @@ static void ckx(const char *w, long got, long want) {
 }
 
 // What happened during a cycle, collected from inside the clock: the
-// latch pulse and the buffer enable are single-clock things and are
+// latch pulses and the buffer enable are single-clock things and are
 // gone by the time a loop body looks at them.
-static int latches, doe_during_addr, doe_during_data, mtacks;
+static int latches, dlatches, doe_during_addr, mtcrs, shorts;
+static int ccs_lows, berrs;
 
 static void clk1() {
     top->clk = 0; top->eval(); top->clk = 1; top->eval();
     if (top->addr_latch) latches++;
+    if (top->data_latch) dlatches++;
     if (top->phase == P_ADDR && top->doe) doe_during_addr++;
-    if ((top->phase == P_DATA || top->phase == P_MULTI) && top->doe)
-        doe_during_data++;
-    if (!top->mtack_n) mtacks++;
+    if (!top->mtcr_n) mtcrs++;
+    if (top->phase == P_SHORT) shorts++;
+    if (!top->ccs_n) ccs_lows++;
+    if (!top->berr_n) berrs++;
 }
 
 static void clear() {
-    latches = doe_during_addr = doe_during_data = mtacks = 0;
+    latches = dlatches = doe_during_addr = mtcrs = shorts = 0;
+    ccs_lows = berrs = 0;
 }
+
+// The Zorro II clocks. 7M is two core clocks here -- one rise, one fall
+// -- and CDAC trails 7M by 90 degrees, which lands its falling edge
+// between them. That is the relationship from §4.2 and it is all the
+// compatibility sequencer needs: the ORDER of the edges, not their
+// absolute times.
+static int clkphase;
+static void bus_clk(int n = 1) {
+    for (int i = 0; i < n; i++) {
+        top->c7m_rise = (clkphase == 0);
+        top->cdac_fall = (clkphase == 1);
+        top->c7m_fall = (clkphase == 2);
+        top->eval();
+        clk1();
+        top->c7m_rise = top->c7m_fall = top->cdac_fall = 0; top->eval();
+        clkphase = (clkphase + 1) % 4;
+    }
+}
+// A whole 7M period.
+static void bus_cycle(int n = 1) { bus_clk(4 * n); }
 
 static void reset_chip() {
     top->rst = 1;
     top->br_n = 0x7F; top->cpu_bg_n = 1; top->bgack_n = 1;
     top->as_n = 1; top->dtack_n = 1; top->rw = 1;
-    top->fcs_n = 1; top->z3_cycle = 0; top->slave_n = 1; top->mtcr_n = 1;
+    top->fcs_n = 1; top->z3_cycle = 0; top->local_cycle = 0;
+    top->cpu_master = 1; top->slave_n = 0x7F;
+    top->mt_want = 0; top->mtack_n = 1; top->xfer_done = 0;
+    top->xrdy = 1;
+    top->c7m_rise = top->c7m_fall = top->cdac_fall = 0;
+    clkphase = 0;
     clear();
     clk1(); clk1();
     top->rst = 0; clk1();
     clear();
 }
+
+// One slot answers the cycle.
+static void slave(int n) { top->slave_n = 0x7F & ~(1 << n); top->eval(); }
+static void no_slave()   { top->slave_n = 0x7F; top->eval(); }
 
 int main(int argc, char **argv) {
     Verilated::commandArgs(argc, argv);
@@ -91,7 +135,6 @@ int main(int argc, char **argv) {
     ck("and now the buffers are on", top->doe == 1);
     ckx("the address was latched once and not again", latches, 1);
 
-    // The cycle runs until /FCS goes away.
     for (int i = 0; i < 5; i++) clk1();
     ckx("the cycle lasts as long as /FCS is low", top->phase, P_DATA);
     ckx("and the address is still latched only once", latches, 1);
@@ -103,100 +146,426 @@ int main(int argc, char **argv) {
     ckx("/FCS rising ends it", top->phase, P_IDLE);
     ck("and the buffers go off", top->doe == 0);
 
-    // ---- a Zorro II cycle -----------------------------------------------------
-    //
-    // The same connector, the other protocol, decided per cycle. A
-    // Zorro II card's address has its own pins, so there is nothing to
-    // multiplex and no address phase to sequence.
-    printf("\na Zorro II cycle has none\n");
+    // §3.6: "A Zorro II space access will cause A8-A23 to remain
+    // asserted, rather than being tri-stated along with A24-A31."
+    printf("\nthe low address is held for a Zorro II access only\n");
     reset_chip();
-    top->z3_cycle = 0; top->fcs_n = 0; top->eval();
-    clk1();
-    ckx("it goes straight to the data phase", top->phase, P_DATA);
-    ckx("nothing is latched", latches, 0);
-    ck("and the buffers are on immediately", top->doe == 1);
+    top->z3_cycle = 1; top->fcs_n = 0; top->eval();
+    ck("a Zorro III cycle lets the whole address go", top->addr_hold == 0);
+    top->z3_cycle = 0; top->eval();
+    ck("a Zorro II access holds A8-A23", top->addr_hold == 1);
     top->fcs_n = 1; top->eval();
-    clk1();
-    ckx("and it ends with /FCS", top->phase, P_IDLE);
+    ck("and not outside a cycle", top->addr_hold == 0);
 
-    // The Zorro II strobe is passed through, because a Zorro II card in
-    // an A3000 slot still expects /AS to arrive.
+    // ---- the bus collision ----------------------------------------------------
+    printf("\nonly one slave may answer\n");
     reset_chip();
-    top->z3_cycle = 0; top->as_n = 0; top->eval();
-    ck("/CCS follows /AS on a Zorro II cycle", top->ccs_n == 0);
-    top->as_n = 1; top->eval();
-    ck("and releases with it", top->ccs_n == 1);
-    top->z3_cycle = 1; top->as_n = 0; top->eval();
-    ck("but not on a Zorro III cycle, which does not use it",
-       top->ccs_n == 1);
-    top->as_n = 1; top->eval();
+    top->z3_cycle = 1; top->fcs_n = 0; top->eval();
+    clk1(); clk1();
+    slave(3);
+    ck("one slave answering is fine", top->berr_n == 1);
+    top->slave_n = 0x7F & ~((1 << 3) | (1 << 5)); top->eval();
+    ck("two is a bus collision, and /BERR says so", top->berr_n == 0);
+    slave(3);
+    ck("and it clears when the second one lets go", top->berr_n == 1);
+
+    // "...or if a single slave responds to an address reserved for the
+    // local bus". One card answering an address that is not the
+    // expansion bus's is the same fault.
+    top->local_cycle = 1; top->eval();
+    ck("one slave answering a local bus address is also a collision",
+       top->berr_n == 0);
+    top->local_cycle = 0; top->eval();
+    no_slave();
+    ck("and no slave at all is not a collision -- that is a timeout",
+       top->berr_n == 1);
+
+    // Outside a cycle there is nothing to collide over. A card can
+    // leave /SLAVEn asserted for a moment after /FCS goes away -- the
+    // spec has it released *on* /FCS rising -- and a controller that
+    // reported that as a collision would /BERR the machine between
+    // cycles.
+    top->fcs_n = 1; top->eval(); clk1();
+    top->slave_n = 0x7F & ~((1 << 3) | (1 << 5)); top->eval();
+    ck("two slaves asserted between cycles is not a collision",
+       top->berr_n == 1);
+    no_slave();
 
     // ---- multiple transfer cycles ---------------------------------------------
     //
-    // The reason a Zorro III card can move a block faster: more data
-    // without another address phase. Only for a card that has CLAIMED
-    // the cycle -- /SLAVE -- because otherwise there is nobody to
-    // transfer with.
-    printf("\nmultiple transfer cycles\n");
+    // §3.3: the master asserts /MTCR with /FCS; the slave answers with
+    // /SLAVEn and, if it can do this, /MTACK. "If either /MTCR or
+    // /MTACK is negated for a cycle, that cycle will be a basic full
+    // cycle."
+    printf("\nmultiple transfer cycles need both sides to agree\n");
+    reset_chip();
+    top->z3_cycle = 1; top->mt_want = 0; top->fcs_n = 0; top->eval();
+    clk1();
+    ck("no /MTCR when the master cannot take more than one transfer",
+       top->mtcr_n == 1);
+    top->fcs_n = 1; top->eval(); clk1(); clk1();
+
+    top->z3_cycle = 1; top->mt_want = 1; top->fcs_n = 0; top->eval();
+    clk1();
+    ck("/MTCR goes out with /FCS when the master can take more",
+       top->mtcr_n == 0);
+    clk1();
+    slave(2);
+    // The slave cannot: no /MTACK.
+    top->mtack_n = 1; top->xfer_done = 1; top->eval();
+    clk1();
+    top->xfer_done = 0; top->eval();
+    ckx("a slave that cannot do it leaves the cycle a full cycle",
+        top->phase, P_DATA);
+    top->fcs_n = 1; top->eval(); clk1();
+
+    // Now a slave that can.
+    reset_chip();
+    top->z3_cycle = 1; top->mt_want = 1; top->fcs_n = 0; top->eval();
+    clk1(); clk1();
+    slave(2);
+    top->mtack_n = 0; top->eval();
+    clear();
+    top->xfer_done = 1; top->eval(); clk1();
+    top->xfer_done = 0; top->eval(); clk1();
+    ckx("with /MTACK, the cycle goes into a short cycle",
+        top->phase, P_SHORT);
+    ckx("and no second address phase happens", latches, 0);
+    ck("the buffers stay on", top->doe == 1);
+    ck("and /FCS is still the master's to hold", top->fcs_n == 0);
+
+    // Each short cycle is a /MTCR pulse and a transfer.
+    clear();
+    for (int t = 0; t < 3; t++) {
+        clk1();                       // /MTCR falls: /MTACK sampled here
+        top->xfer_done = 1; top->eval(); clk1();
+        top->xfer_done = 0; top->eval();
+    }
+    ck("each short cycle strobes /MTCR again", mtcrs >= 3);
+    ckx("still no address phase", latches, 0);
+
+    // THE ONE-AHEAD RULE. "If a slave can't support additional short
+    // cycles, it negates /MTACK one short cycle ahead of time. On the
+    // following short cycle, the bus master will see that no more short
+    // cycles can be handled by the slave, and fully terminate the
+    // multiple transfer cycle once this last short cycle is done."
+    //
+    // So: drop /MTACK while a short cycle's strobe is already low, and
+    // ONE more short cycle must run -- the one whose strobe sampled
+    // /MTACK while it was still asserted -- and then no more. A
+    // controller that read /MTACK live at the end of a transfer would
+    // stop one short cycle early, leaving a card driving data into a
+    // cycle nobody is waiting for.
+    printf("\nthe slave drops /MTACK one short cycle ahead\n");
+    reset_chip();
+    top->z3_cycle = 1; top->mt_want = 1; top->fcs_n = 0; top->eval();
+    clk1(); clk1();
+    slave(2);
+    top->mtack_n = 0; top->eval();
+    top->xfer_done = 1; top->eval(); clk1();
+    top->xfer_done = 0; top->eval(); clk1();
+    ckx("a short cycle is running", top->phase, P_SHORT);
+    clk1();                            // the strobe falls, /MTACK sampled
+    ck("its strobe is out", top->mtcr_n == 0);
+    top->mtack_n = 1; top->eval();     // the slave says: no more after this
+    top->xfer_done = 1; top->eval(); clk1();
+    top->xfer_done = 0; top->eval();
+    ckx("the short cycle whose strobe saw /MTACK still runs",
+        top->phase, P_SHORT);
+    clk1();                            // this one's strobe samples: gone
+    top->xfer_done = 1; top->eval(); clk1();
+    top->xfer_done = 0; top->eval();
+    ckx("and then the multiple transfer ends", top->phase, P_DATA);
+    top->fcs_n = 1; top->eval(); clk1();
+    ckx("the full cycle ends with /FCS", top->phase, P_IDLE);
+
+    // The master can stop too.
+    reset_chip();
+    top->z3_cycle = 1; top->mt_want = 1; top->fcs_n = 0; top->eval();
+    clk1(); clk1();
+    slave(2); top->mtack_n = 0; top->eval();
+    top->xfer_done = 1; top->eval(); clk1();
+    top->xfer_done = 0; top->eval(); clk1();
+    ckx("a short cycle is running", top->phase, P_SHORT);
+    clk1();
+    top->mt_want = 0; top->eval();     // the master has had enough
+    top->xfer_done = 1; top->eval(); clk1();
+    top->xfer_done = 0; top->eval();
+    ckx("a master that cannot take more ends it as well",
+        top->phase, P_DATA);
+    top->fcs_n = 1; top->eval(); clk1();
+
+    // A cycle mastered by a CARD is a pass-through: this controller
+    // does not drive /MTCR for somebody else's cycle.
+    reset_chip();
+    top->z3_cycle = 1; top->mt_want = 1; top->cpu_master = 0;
+    top->fcs_n = 0; top->eval();
+    clear();
+    clk1(); clk1();
+    ckx("the controller drives no strobe for a card's own cycle", mtcrs, 0);
+    top->fcs_n = 1; top->eval(); clk1();
+
+    // ---- a Zorro II cycle inside a Zorro III one ------------------------------
+    //
+    // §3.6, and this is the synchronous part of an asynchronous bus.
+    // Checked as an ORDER of events against the 7M rising edges, which
+    // is how the specification states it -- "/CCS... on the rising edge
+    // of 7M", "at S4 time", "the falling 7M edge between S6 and S7" --
+    // rather than as absolute clock counts, which would be this
+    // testbench's arithmetic rather than the chip's behaviour.
+    printf("\na Zorro II cycle keeps 68000 timing\n");
+
+    // Run a whole Zorro II cycle, recording which 7M rising edge each
+    // event landed on. Edge 0 is the one that drove /CCS out.
+    struct Z2 { int ccs, ds, doe, adtack, dlatch, ccs_off, ds_off;
+                bool ccs_on_rise; };
+    auto run_z2 = [&](bool read) {
+        Z2 r = {-1, -1, -1, -1, -1, -1, -1, false};
+        int edge = -1;
+        reset_chip();
+        top->z3_cycle = 0; top->rw = read; top->fcs_n = 0; top->eval();
+        for (int i = 0; i < 80; i++) {
+            bool rise = (clkphase == 0);
+            bus_clk(1);
+            if (rise) edge++;
+            if (r.ccs < 0 && !top->ccs_n) {
+                r.ccs = edge; edge = 0;
+                // §3.6 puts /CCS on the RISING edge of 7M. Which edge
+                // it actually came out on is not visible in an edge
+                // count, so it is recorded separately -- a controller
+                // driving it half a bus clock early is still "one edge
+                // after /FCS" by any counting.
+                r.ccs_on_rise = rise;
+            }
+            if (r.ds  < 0 && (top->ds_n & 0xF) != 0xF) r.ds = edge;
+            if (r.doe < 0 && top->doe)                 r.doe = edge;
+            if (r.adtack < 0 && !top->auto_dtack_n)    r.adtack = edge;
+            if (r.dlatch < 0 && top->data_latch)       r.dlatch = edge;
+            if (r.dlatch >= 0) {
+                if (r.ccs_off < 0 && top->ccs_n) r.ccs_off = edge;
+                if (r.ds_off  < 0 && (top->ds_n & 0xF) == 0xF) r.ds_off = edge;
+                break;
+            }
+        }
+        top->fcs_n = 1; top->eval(); bus_clk(4);
+        return r;
+    };
+
+    Z2 rd = run_z2(true);
+    printf("       read: /CCS at edge 0, /DSn at %d, DOE at %d, "
+           "auto /DTACK at %d, latch at %d\n",
+           rd.ds, rd.doe, rd.adtack, rd.dlatch);
+    ck("/CCS comes out at all", rd.ccs >= 0);
+    ck("on a RISING edge of 7M", rd.ccs_on_rise);
+    ckx("a read asserts its strobes on the same edge as /CCS", rd.ds, 0);
+    ckx("DOE arrives one 7M edge later, at S4", rd.doe, 1);
+    ckx("and the controller's own /DTACK with it", rd.adtack, 1);
+    // "The controller latches data on the falling 7M edge between S6
+    // and S7" -- one 7M period after the sampling edge between S4 and
+    // S5, so two rising edges after /CCS went out.
+    ckx("the data is latched two 7M edges after /CCS", rd.dlatch, 2);
+    ck("which is after DOE, not with it", rd.dlatch > rd.doe);
+    ckx("/CCS is negated at the same edge as the latch",
+        rd.ccs_off, rd.dlatch);
+    ckx("and the strobes with it", rd.ds_off, rd.dlatch);
+
+    Z2 wr = run_z2(false);
+    printf("       write: /DSn at %d, DOE at %d\n", wr.ds, wr.doe);
+    ckx("a write asserts its strobes at S4, a 7M edge after /CCS",
+        wr.ds, 1);
+    ckx("which is the same edge as DOE", wr.doe, 1);
+    ck("so a write's strobes are later than a read's", wr.ds > rd.ds);
+
+    // The strobes themselves: §3.6 names /DS3 and /DS2 as the /UDS and
+    // /LDS replacements, so the upper two must stay high -- a Zorro II
+    // card has no use for the top half of a 32-bit bus and must not be
+    // told it is being addressed.
+    reset_chip();
+    top->z3_cycle = 0; top->rw = 1; top->fcs_n = 0; top->eval();
+    for (int i = 0; i < 20 && (top->ds_n & 0xF) == 0xF; i++) bus_clk(1);
+    ckx("the strobes are /DS3 and /DS2 and no others", top->ds_n & 0xF, 0x3);
+    top->fcs_n = 1; top->eval(); bus_clk(4);
+
+    // And the whole thing takes at least the 68000's four bus clocks
+    // (§3.1.1: "The minimum Zorro II cycle is four bus clocks long").
+    ck("a Zorro II cycle is at least four 7M clocks long",
+       rd.dlatch >= 2);
+
+    // THE CDAC SYNCHRONISATION, which only shows up when /FCS falls at
+    // the wrong moment: "The bus controller synchs the asynchronous
+    // /FCS on the falling edge of CDAC, then drives /CCS... out on the
+    // rising edge of 7M, based on that synched /FCS." So a /FCS that
+    // arrives just after a CDAC edge must wait for the next one, and
+    // the rising 7M edge in between must pass without /CCS. A
+    // controller that skipped the synchroniser would answer that edge
+    // -- which is the asynchronous-input bug the synchroniser is there
+    // to prevent, and it is invisible if /FCS always arrives early.
+    printf("\nand synchronises /FCS before it starts\n");
+    reset_chip();
+    // Step to just after a CDAC falling edge.
+    while (clkphase != 2) bus_clk(1);
+    top->z3_cycle = 0; top->rw = 1; top->fcs_n = 0; top->eval();
+    bus_clk(1);                         // c7m_fall
+    ckx("/FCS is seen but not yet synchronised", top->phase, Z2_SYNC);
+    bus_clk(2);                         // the gap, then c7m_rise
+    ck("the rising 7M edge before the CDAC edge produces no /CCS",
+       top->ccs_n == 1);
+    ckx("and the cycle is still waiting for the CDAC edge",
+        top->phase, Z2_SYNC);
+    bus_clk(1);                         // cdac_fall
+    ckx("the CDAC edge synchronises it", top->phase, Z2_S3);
+    bus_clk(3);                         // c7m_fall, the gap, c7m_rise
+    ck("and then /CCS comes out", top->ccs_n == 0);
+    top->fcs_n = 1; top->eval(); bus_cycle(2);
+
+    // XRDY delays the controller's automatic /DTACK, which is how a
+    // slow Zorro II card gets its wait states without driving /DTACK
+    // itself.
+    printf("\nXRDY delays the controller's own /DTACK\n");
+    reset_chip();
+    top->z3_cycle = 0; top->rw = 1; top->xrdy = 0; top->fcs_n = 0;
+    top->eval();
+    bus_cycle(2);
+    ck("a card holding XRDY low gets no automatic /DTACK",
+       top->auto_dtack_n == 1);
+    clear();
+    bus_cycle(3);
+    ckx("and the cycle does not finish", dlatches, 0);
+    ckx("it is still waiting", top->phase, Z2_WAIT);
+    top->xrdy = 1; top->eval();
+    bus_cycle(2);
+    ckx("releasing XRDY lets the controller answer", dlatches, 1);
+    top->fcs_n = 1; top->eval(); bus_cycle(1);
+
+    // A card driving its own /DTACK ends the cycle whatever XRDY says:
+    // the spec's "there are Zorro II signals to delay the
+    // controller-generated /DTACK, or take it over when necessary".
+    reset_chip();
+    top->z3_cycle = 0; top->rw = 1; top->xrdy = 0; top->fcs_n = 0;
+    top->eval();
+    bus_cycle(2);
+    clear();
+    top->dtack_n = 0; top->eval();
+    bus_cycle(2);
+    ckx("a card's own /DTACK ends the cycle even with XRDY low",
+        dlatches, 1);
+    top->dtack_n = 1; top->fcs_n = 1; top->eval(); bus_cycle(1);
+
+    // ---- the bus timeout ------------------------------------------------------
+    //
+    // §3.4: "Bus timeout causes an automatic unregistering of the
+    // registered master that was granted that timed-out cycle; this
+    // guarantees that an inactive registered master can't drag down the
+    // system."
+    printf("\na cycle that nobody answers times out\n");
     reset_chip();
     top->z3_cycle = 1; top->fcs_n = 0; top->eval();
-    clk1();                              // address phase
-    clk1();                              // data phase
-    ckx("in the data phase", top->phase, P_DATA);
     clear();
-    top->mtcr_n = 0; top->eval();        // ...but no /SLAVE
-    for (int i = 0; i < 4; i++) clk1();
-    ckx("a request without /SLAVE is not acknowledged", mtacks, 0);
-    ckx("and the cycle stays in its data phase", top->phase, P_DATA);
+    bus_cycle(200);
+    ck("/BERR is asserted for a cycle nothing answered", berrs > 0);
+    top->fcs_n = 1; top->eval(); bus_cycle(1);
+    ck("and released when the cycle ends", top->berr_n == 1);
 
-    top->slave_n = 0; top->eval();
-    clk1();
-    ckx("with /SLAVE, the transfer is granted", top->phase, P_MULTI);
-    ck("and acknowledged", mtacks > 0);
-    ckx("without another address phase", latches, 0);
-    ck("the buffers stay on", top->doe == 1);
-
-    clear();
-    for (int i = 0; i < 4; i++) clk1();
-    ck("more requests, more transfers", mtacks >= 4);
-    ckx("and still no second address phase", latches, 0);
-
-    top->mtcr_n = 1; top->eval();
-    clk1();
-    ckx("when the card stops asking, the cycle returns to data",
-        top->phase, P_DATA);
-    top->fcs_n = 1; top->eval();
-    clk1();
-    ckx("and ends normally", top->phase, P_IDLE);
-
-    // A ZORRO II CYCLE CANNOT BURST. Multiple transfers are a Zorro
-    // III feature; a Zorro II card has no /MTCR pin at all, so the
-    // signal on it means nothing and acting on it would put the
-    // controller in a state the card knows nothing about.
+    // ---- Zorro III registration ------------------------------------------------
+    //
+    // §3.4: "a PIC asserts its private /BRN strobe on the rising edge
+    // of the 7M clock, and negates it on the next rising edge". A
+    // PULSE, where a Zorro II card's request is a level -- and the
+    // specification says that is the only way a backplane can tell the
+    // two kinds of card apart.
+    printf("\nZorro III masters register with a pulse\n");
     reset_chip();
-    top->z3_cycle = 0; top->fcs_n = 0; top->slave_n = 0; top->eval();
-    clk1();
-    ckx("a Zorro II cycle is in its data phase", top->phase, P_DATA);
-    clear();
-    top->mtcr_n = 0; top->eval();
-    for (int i = 0; i < 5; i++) clk1();
-    ckx("and /MTCR does nothing there", top->phase, P_DATA);
-    ckx("nothing is acknowledged", mtacks, 0);
-    top->mtcr_n = 1; top->fcs_n = 1; top->slave_n = 1; top->eval();
-    clk1();
+    ckx("nobody is registered after reset", top->registered, 0);
+    // Hold the request for exactly one 7M period.
+    top->br_n = 0x7F & ~(1 << 4); top->eval();
+    bus_cycle(1);
+    top->br_n = 0x7F; top->eval();
+    bus_cycle(2);
+    ckx("a one-clock strobe registers that slot", (top->registered >> 4) & 1, 1);
+    ckx("and nobody else", top->registered, 1 << 4);
+    ckx("the grant goes to the registered master", top->granted, 4);
 
-    // A multiple-transfer cycle still ends when /FCS does: the cycle
-    // frame is what owns the bus, not the burst.
+    // A LEVEL IS NOT A REGISTRATION. A Zorro II master holds /BRn low
+    // for as long as it wants the bus, and the specification says the
+    // request mechanism is the only way a backplane can tell the two
+    // kinds of card apart -- so a held request must register once and
+    // stay registered, not toggle on every 7M edge.
     reset_chip();
-    top->z3_cycle = 1; top->fcs_n = 0; top->slave_n = 0; top->eval();
-    clk1(); clk1();
-    top->mtcr_n = 0; top->eval();
-    clk1();
-    ckx("in a burst", top->phase, P_MULTI);
+    top->br_n = 0x7F & ~(1 << 3); top->eval();
+    bus_cycle(2);                        // held low for two 7M periods
+    ckx("a held request registers once", (top->registered >> 3) & 1, 1);
+    bus_cycle(2);
+    ckx("and stays registered while it is held",
+        (top->registered >> 3) & 1, 1);
+    top->br_n = 0x7F; top->eval();
+    bus_cycle(2);
+    ckx("and after it is released", (top->registered >> 3) & 1, 1);
+
+    reset_chip();
+    top->br_n = 0x7F & ~(1 << 4); top->eval();
+    bus_cycle(1);
+    top->br_n = 0x7F; top->eval();
+    bus_cycle(2);
+    ckx("a strobe registers its slot", (top->registered >> 4) & 1, 1);
+
+    // The same pulse again unregisters.
+    top->br_n = 0x7F & ~(1 << 4); top->eval();
+    bus_cycle(1);
+    top->br_n = 0x7F; top->eval();
+    bus_cycle(2);
+    ckx("the same strobe again unregisters it", top->registered, 0);
+
+    // Two masters, and the grant moves between them rather than
+    // sticking: "the bus controller does, however, make sure that all
+    // masters are fairly scheduled so that no starvation occurs".
+    printf("\nand are scheduled fairly\n");
+    reset_chip();
+    for (int s = 1; s <= 2; s++) {
+        top->br_n = 0x7F & ~(1 << s); top->eval();
+        bus_cycle(1);
+        top->br_n = 0x7F; top->eval();
+        bus_cycle(1);
+    }
+    ckx("both are registered", top->registered, (1 << 1) | (1 << 2));
+    bool seen1 = false, seen2 = false;
+    for (int i = 0; i < 40; i++) {
+        bus_cycle(1);
+        if (top->granted == 1) seen1 = true;
+        if (top->granted == 2) seen2 = true;
+    }
+    ck("and the grant visits both", seen1 && seen2);
+
+    // ...but not in the middle of a cycle. "/BGN is negated shortly
+    // after the master asserts /FCS": the grant buys ONE FULL CYCLE,
+    // so moving it while /FCS is low would hand the bus to a second
+    // master mid-transfer.
+    top->fcs_n = 0; top->z3_cycle = 1; top->eval();
+    bus_cycle(1);
+    int held = top->granted;
+    bool moved = false;
+    for (int i = 0; i < 20; i++) {
+        bus_cycle(1);
+        if (top->granted != held) moved = true;
+    }
+    ck("and holds still for the length of a cycle", !moved);
+    top->fcs_n = 1; top->eval(); bus_cycle(2);
+
+    // A timed-out cycle unregisters whoever was granted it.
+    printf("\na timed-out cycle unregisters its master\n");
+    reset_chip();
+    top->br_n = 0x7F & ~(1 << 6); top->eval();
+    bus_cycle(1);
+    top->br_n = 0x7F; top->eval();
+    bus_cycle(2);
+    ckx("the master is registered", (top->registered >> 6) & 1, 1);
+    ckx("and granted", top->granted, 6);
+    top->z3_cycle = 1; top->fcs_n = 0; top->eval();
+    bus_cycle(200);
+    ck("its cycle times out", top->berr_n == 0);
     top->fcs_n = 1; top->eval();
-    clk1();
-    ckx("/FCS rising ends the burst too", top->phase, P_IDLE);
-    ck("and the buffers go off", top->doe == 0);
+    bus_cycle(2);
+    ckx("and it is unregistered -- a dead card cannot hold the bus",
+        (top->registered >> 6) & 1, 0);
 
     // ---- the buffers and /OWN --------------------------------------------------
     printf("\nthe buffers and who owns the bus\n");

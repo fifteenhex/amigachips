@@ -88,7 +88,7 @@ permission, every time, so it is an offer rather than a plan.
 | **Denise** | 8362 | bitplane shifters, 8 sprites, playfield priority, collision detection, HAM, the colour table | ✓ | ✓ | — | — |
 | **Agnus** | 8361/8367 | DMA slots, beam counters, copper, blitter (fill and line), bitplane and sprite DMA, audio and disk pointers, refresh | ✓ | ✓ | — | — |
 | **Fat Agnus** | 8370 / 8371 | Agnus plus a DRAM controller and clock generation, 512K chip RAM | ✓ | ✓ | — | — |
-| **Buster** | 5721 (?) | Zorro II arbitration and bus buffers | ✓ | ✓ | — | the cycle-level Zorro signals ([why](buster.md#what-needs-a-document)) |
+| **Buster** | 5721 (?) | Zorro II arbitration and bus buffers | ✓ | ✓ | — | /SLAVEn and XRDY on an A2000, if they pass through here ([why](buster.md#what-needs-a-document)) |
 | **Keyboard MCU** | 6500/1, 6570-036 | the KDAT/KCLK protocol into CIA-A, the handshake and resend, the reset warning | ✓ | ✓ | — | — |
 | **Bridgette** | 8242 (?) | A3000 bus buffer: /UDS and /LDS from SIZ and A0, byte lanes | ✓ | ✓ | — | the 8-bit ports' byte lanes |
 
@@ -106,16 +106,17 @@ Docs: [cia8520](cia8520.md), [gary5719](gary5719.md),
 | **Super Denise** | 8373 | border blank, sprites in the border, KILLEHB, super-hires, the genlock bits and /ZD | ✓ | ✓ | — | ZDCTL/ZDBPSEL (a bitplane as the keying source) |
 | **Gayle** | 5721 / 391010 (?) | Gary's job on an A600/A1200, plus IDE, PCMCIA and ROM mapping | ✓ | ✓ | — | — |
 | **Budgie** | 390537 (?) | A1200 decode, port sizes, holding the CPU off the chip bus | ✓ | ✓ | — | a bus timeout, if it has one |
-| **Fat Gary** | 390540 | A3000/A4000 32-bit decode, port sizes, the bus timeout | ✓ | ✓ | — | it cannot see anyone else's /DSACK |
-| **Ramsey** | 390541 | A3000/A4000 DRAM controller: page mode, refresh, 68030 burst cycles | ✓ | ✓ | — | — |
-| **Super Buster** | 390539 | Zorro III: the multiplexed cycle, multiple transfers, Zorro II compatibility | ✓ | ✓ | — | the specified cycle timing, and the rarer cycle types |
+| **Fat Gary** | 390540 | A3000/A4000 32-bit decode, port sizes, the bus timeout, /RAMSLOT and /FPUCS | ✓ | ✓ | — | it cannot see anyone else's /DSACK |
+| **Ramsey** | 390541 | A3000/A4000 DRAM controller: page mode, refresh, 68030 burst cycles, /STERM and /WAIT | ✓ | ✓ | — | the DMA counter /DMAEN turns on |
+| **Super Buster** | 390539 | Zorro III: the multiplexed cycle, multiple transfers, the bus collision, Zorro II timing, registration | ✓ | ✓ | — | quick interrupts, bus locking, autoconfig's daisy chain |
 | **Amber** | 390538 | the A3000's line doubler | ✓ | ✓ | — | field weaving, if the real chip does it |
 | **DMAC** | 390563 / 8727 (?) | SCSI DMA for the A590, A2091 and A3000 | ✓ | ✓ | — | DAWR's pulse width, IO_DX |
 
 Docs: [agnus_ecs](agnus_ecs.md), [denise_super](denise_super.md),
 [budgie](budgie.md), [fatgary](fatgary.md),
 [superbuster](superbuster.md), [amber](amber.md), [dmac](dmac.md),
-[ramsey](ramsey.md), [gayle](gayle.md).
+[ramsey](ramsey.md), [gayle](gayle.md). And [zorro](zorro.md) for the
+expansion bus itself, which Buster and Super Buster share.
 
 ## AGA — A1200, A4000, CD32
 

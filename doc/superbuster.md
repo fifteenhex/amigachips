@@ -1,104 +1,232 @@
 # Super Buster 390539 — the Zorro III bus controller
 
-Status: **core and pads** — 44 checks, 20 mutations, 247 cells / 8 flops.
-Verified in simulation only. `rtl/superbuster/superbuster.sv`. **No pin
-wrapper**, and the cycle timing is a model rather than a specification
-— see "what is known and what is modelled".
+Status: **core and pads** — 88 checks, 42 mutations, 605 cells / 51
+flops. Verified in simulation only. `rtl/superbuster/superbuster.sv`.
 
-Pads: `rtl/superbuster/superbuster_pins.sv` — the electrical layer; the pin
-numbering is absent. See [pads.md](pads.md).
+Pads: `rtl/superbuster/superbuster_pins.sv` — the electrical layer; the
+pin numbering is absent. See [pads.md](pads.md).
 
 Buster's job on a 32-bit backplane. Two things make it a different chip
-rather than a bigger one.
+rather than a bigger one, and both of them are now **specified** rather
+than modelled: the *Zorro III Bus Specification* revision 1.10 (Dave
+Haynie, Commodore-Amiga, 20 March 1991) and the Zorro III chapters of
+the *A4000/A3000 Hardware Developer Notes* v1.11 are on this machine.
+[zorro.md](zorro.md) is the bus itself — the 100-pin slot in all four
+modes, the four drive groups, and the cycles quoted from the document;
+this file is the chip.
+
+Section numbers below are that specification's.
+
+## Which side of a cycle this chip is on
+
+The first version of this core had it backwards and the specification is
+unambiguous (§3.3): **the master drives /MTCR, the slave answers with
+/MTACK**. For the ordinary case — the CPU reaching an expansion card —
+the bus controller is the master's agent on the backplane: it turns the
+68030's cycle into a Zorro III cycle, so it drives /FCS, /MTCR, the
+strobes and DOE, and it *receives* /SLAVEn, /MTACK and /DTACK.
+
+A cycle mastered by a card is a pass-through: this core watches it and
+drives nothing, which is what `cpu_master` selects and what the pad
+layer tri-states on.
 
 ## The bus is multiplexed
 
 A Zorro III cycle puts the **address** on the data lines first and the
 **data** afterwards, which is how 32 bits of address and 32 of data fit
-a connector built for 24 and 16. So a cycle has phases, and something
-has to sequence them and latch the address at the right moment. On Zorro
-II the address and data had their own pins and there was nothing to
-sequence.
+a connector built for 24 and 16.
 
-    P_IDLE -> P_ADDR -> P_DATA -> P_MULTI
-              address   data      more data, same address
+    P_IDLE -> P_ADDR -> P_DATA -> P_SHORT
+              address   data      another transfer, no new address
               latched   buffers   (a multiple transfer cycle)
               here      on here
 
-**The data buffers must be off during the address phase.** That is the
-one rule in this module that is not an inference: the address is on the
-same wires, so enabling the data buffers would have two things driving
-them. It is the first mutation in the suite.
+**The address is latched on /FCS falling** (§3.1.2), once, and the
+master tri-states A31-A8 immediately afterwards. Latching it every clock
+of the cycle works on a bus where the address stays put and fails on
+this one, because after the address phase those wires carry data.
 
-**The address is latched once**, at the start. Latching it every clock
-of the cycle works on a bus where the address stays put and fails on one
-where it does not — which is this one, because after the address phase
-those wires carry data.
+**The data buffers must be off during the address phase.** The address
+is on the same wires, so enabling them would have two things driving
+them. They are also off **outside** a cycle, which is why /FCS gates the
+enable rather than the state machine clearing it a clock later: a buffer
+left on after the cycle frame has gone is driving a bus whose next owner
+has already been granted it.
+
+**A Zorro II access keeps its low address.** §3.6: "A Zorro II space
+access will cause A8-A23 to remain asserted, rather than being
+tri-stated along with A24-A31, as the Zorro III cycle normally does."
+A Zorro II card's address pins are not multiplexed, so if the low
+address went away with the rest the card would have nothing to decode.
+That is `addr_hold`.
+
+## Only one slave may answer
+
+§3.1.2, and this one needs the right *ports* before it can be
+implemented at all:
+
+> Only one slave may respond to any given bus address; the bus
+> controller will generate a /BERR signal if more than one slave
+> responds to an address, or if a single slave responds to an address
+> reserved for the local bus (this is called a bus collision, and should
+> never happen in normal operation).
+
+/SLAVEn is **non-bussed** (§6.1.4) — one per slot — so the controller
+can count the answers. A core that took one bussed /SLAVE signal could
+not detect a collision at all, which is why the port is a vector and the
+`answers` count is a count.
+
+Both halves are checked, and so is the case that must *not* /BERR: two
+cards asserting /SLAVEn between cycles. A card releases it on /FCS
+rising, and a controller that reported that as a collision would /BERR
+the machine between every pair of cycles.
+
+A cycle **nobody** answers is not a collision — it is a timeout, which
+is the next thing along.
+
+## Multiple transfer cycles, and the one-ahead rule
+
+One address phase, then several 32-bit transfers inside the same full
+cycle: a page mode over a 256-byte page. The handshake is
+`/MTCR` + `/MTACK`, and "if either /MTCR or /MTACK is negated for a
+cycle, that cycle will be a basic full cycle".
+
+The rule a model gets wrong, §3.3:
+
+> The master always samples the state of /MTACK on the falling edge of
+> /MTCR. If a slave can't support additional short cycles, it negates
+> /MTACK one short cycle ahead of time. On the following short cycle,
+> the bus master will see that no more short cycles can be handled by
+> the slave, and fully terminate the multiple transfer cycle once this
+> last short cycle is done.
+
+So the sample is taken when the strobe is **asserted** — /MTCR is active
+low, so its falling edge is the start of the short cycle — and it is
+*kept*, because it decides what follows the short cycle that is only
+then beginning. Reading /MTACK live at the end of a transfer instead
+would stop one short cycle early against a card that obeys the rule: the
+card drives data into a cycle the controller has stopped waiting for.
+There is a check for exactly that sequence and a mutation that makes the
+core read it live.
+
+Either side can end it: a master with nothing more to transfer drops
+`mt_want`, a slave drops /MTACK, and /FCS rising ends everything because
+the cycle frame is what owns the bus and not the burst.
+
+## A Zorro II cycle inside a Zorro III one
+
+§3.6, and this is the **synchronous** part of an asynchronous bus: a
+Zorro II cycle is four 7M clocks minimum and every wait state is one
+more, however asynchronous the termination signals look. Every edge
+below is the document's:
+
+| | |
+|---|---|
+| /FCS | synchronised on the **falling edge of CDAC** |
+| /CCS | driven on the **rising edge of 7M** from that synchronised /FCS |
+| /DS3, /DS2 | with /CCS on a **read**; at S4, a 7M edge later, on a **write** |
+| DOE | at the start of S4 |
+| the automatic /DTACK | at the start of S4, unless XRDY holds it off |
+| /DTACK sampling | from the **falling 7M between S4 and S5** |
+| the data latch | the **falling 7M between S6 and S7**, where /CCS and /DSn are negated |
+| then | /DTACK released, DOE negated, the data bus tri-stated |
+
+Three of those are mistakes a reasonable implementation makes:
+
+* **the CDAC synchroniser is not decoration.** /FCS is asynchronous to
+  7M; a controller that drove /CCS at the next rising edge regardless
+  would work whenever /FCS arrived early in the period and
+  metastability-fail when it did not. The testbench drops /FCS *just
+  after* a CDAC edge and requires the rising edge in between to pass
+  without /CCS, because any test where /FCS arrives early cannot tell
+  the two implementations apart.
+* **the data latch is a bus clock after the sampling edge.** Latching at
+  the sampling edge takes the data a whole 7M period before the card is
+  required to have it there — which works on the bench with a fast card.
+* **/DS3 and /DS2 only.** They are the "/UDS and /LDS replacements,
+  respectively"; the upper two strobes stay high, because a Zorro II
+  card has no use for the top half of a 32-bit bus and must not be told
+  it is being addressed.
+
+**XRDY** is how a slow Zorro II card gets wait states without driving
+/DTACK itself: it holds off the controller's automatic /DTACK. A card
+that drives its own /DTACK ends the cycle whatever XRDY says, which is
+the spec's "there are Zorro II signals to delay the
+controller-generated /DTACK, or take it over when necessary".
+
+## Zorro III arbitration, which is not 68000 arbitration
+
+§3.4. A Zorro III card **registers** with the controller by asserting
+its private /BRn on a rising edge of 7M and negating it on the next one
+— a two-edge **strobe**, not a level — and unregisters with the same
+strobe. That is the only way a backplane can tell a Zorro III card from
+a Zorro II one, which holds its request low for as long as it wants the
+bus. A core that treated the request as a level would toggle a Zorro III
+card's registration on every bus clock.
+
+A grant buys **one full cycle**, with any number of short cycles inside
+it, so the grant does not move while /FCS is low. Scheduling is
+round-robin over the registered masters, for the reason the spec gives:
+"the bus controller does, however, make sure that all masters are fairly
+scheduled so that no starvation occurs, if at all possible".
+
+**A timed-out cycle unregisters its master** — "this guarantees that an
+inactive registered master can't drag down the system". Note that this
+is deliberately *not* inside the 7M branch of the registration logic:
+the end of a cycle is asynchronous to 7M, and when the two coincided the
+registration sampling won and the unregistering was lost, which is a
+dead card keeping its place in the schedule forever. There is a mutation
+that puts the race back.
 
 ## It has to do both
 
-An A3000's slots take **Zorro II** cards as well, and the same connector
-carries both protocols. Which one a cycle uses is decided per cycle, not
-per machine, so this chip contains Buster as well as itself — and
-contains it by **instantiation**, not by having a second copy of the
-same arbiter with the same bugs in it.
+An A3000's slot takes a Zorro II card, and the same connector carries
+both protocols; which one a cycle uses is decided **by the address**, per
+cycle (§1: "All bus cycles start with a 32-bit address, since the full
+32-bit address is required for proper cycle typing"). So this chip
+contains Buster as well as itself — by **instantiation**, not as a
+second copy of the same arbiter with the same bugs in it.
 
-A Zorro II cycle has **no address phase at all** and goes straight to
-data, and /CCS — the Zorro II strobe — is passed through from /AS,
-because a Zorro II card in an A3000 slot still expects /AS to arrive.
+## What is not implemented
 
-**A Zorro II cycle cannot burst.** Multiple transfers are a Zorro III
-feature and a Zorro II card has no /MTCR pin, so whatever is on that
-wire means nothing; acting on it would put the controller in a state the
-card knows nothing about.
+**Quick interrupts** (§3.5): a Zorro III card supplying its own
+interrupt vector, through an interrupt vector cycle with a polling phase
+and a vector phase. The sequence is in [zorro.md](zorro.md#quick-interrupts)
+and nothing here runs it.
 
-## Multiple transfer cycles
+**Bus locking** (§3.2.1): /LOCK is asserted by a master at address time
+and held across cycles, and the controller's part is to grant that
+master multiple consecutive full cycles. This core grants one cycle at
+a time.
 
-The reason a Zorro III card can move a block faster than a Zorro II one:
-more data without another address phase. Offered only to a card that has
-**claimed** the cycle with /SLAVE — otherwise there is nobody to
-transfer with — and ended either by the card stopping asking or by /FCS
-rising, because the cycle frame is what owns the bus and not the burst.
+**/CINH** (§3.2.2), the per-cycle cache inhibit a slave asserts at slave
+time. It is an input to whatever caches, not to the controller.
 
-## What is known and what is modelled
+**Autoconfig** (§8), which is a daisy chain of /CFGINn and /CFGOUTn
+between slots. Fat Gary decodes the `$E8xxxx` window; who drives the
+chain is still an open question.
 
-Stated plainly because it decides how much this core is worth:
-
-**Known.** The arbitration: it is the 68000's three-wire protocol from
-the CPU's own manual, unchanged between Zorro II and Zorro III, and it
-is [Buster](buster.md) — including the round-robin fairness and the
-three conditions for a handover.
-
-**Named but not specified here.** /FCS, /CCS, /SLAVE, /MTCR, /MTACK,
-/DOE are the names the Zorro III bus is universally described with, and
-the *meanings* used here are those descriptions. What is **not** on this
-machine is the *Zorro III Bus Specification* itself, so:
-
-* the **phase lengths** are the simplest self-consistent arrangement,
-  not the specified timing. The address phase is one clock here; on the
-  real bus its length is a timing specification and a card latches the
-  address on /FCS falling.
-* the **pinout** is unknown, so the pad layer carries the drive types
-  and the signal names and no pin numbers.
-* **cycle types** beyond read, write and multiple-transfer — quick
-  interrupt cycles, locked cycles, cache-inhibit, the Zorro III
-  interrupt acknowledge — are not here at all.
-
-Nothing else in this project depends on any of it, which is the reason
-it is safe to have built this much: the arbiter is real and tested, and
-the sequencer is a skeleton with its bones labelled.
+**The specified timings in nanoseconds.** The orders and the edges above
+are the document's; the absolute setup and hold times in §5 and the
+1993 addendum are not modelled, because this is a synchronous core and
+they belong to a pad ring. The one figure worth repeating is that a
+Zorro III cycle has no minimum: "The minimum theoretical bus speed is
+governed only by setup and hold time requirements for the various bus
+signals."
 
 ## Open questions
 
-1. **The Zorro III cycle timing**, as above. This is the one document
-   that would turn this from a model into a chip.
-2. **Whether /FCS is generated here or by the CPU side.** It is treated
-   as an input, which is the arrangement that makes sense if the
-   address decode and the cycle start belong to Fat Gary — but a bus
-   controller generating its own cycle frame is just as plausible.
-3. **Autoconfig.** Zorro III cards configure in the same `$E8xxxx`
-   space, and something has to drive the daisy chain. Fat Gary decodes
-   the window; who drives /CFGIN is not settled.
+1. **Whether /FCS is generated here or by the CPU side.** Treated as an
+   input, with the decode (`z3_cycle`, `local_cycle`) likewise, which is
+   the arrangement that makes sense if the address decode belongs to Fat
+   Gary. §3.1.2 has the *master* asserting /FCS, and for a CPU cycle the
+   master's agent is this chip — so on the real part it is probably an
+   output for CPU cycles and an input for card-mastered ones, which is
+   also why the spec puts it in the tri-stated group.
+2. **The timeout period**, which §3.4 requires to exist and does not
+   give. A parameter here.
+3. **Whether the registration strobe is debounced** against a card that
+   holds /BRn for slightly more or less than one 7M period.
 4. **Zorro III DMA to chip RAM**, which has to be arbitrated with
    Agnus's slots through Ramsey and Fat Gary.
 5. **The revisions.** Super Busters are quoted as revisions 9 and 11,

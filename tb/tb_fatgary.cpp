@@ -104,7 +104,7 @@ enum { S_CHIP = 1 << 0, S_SLOW = 1 << 1, S_MBRAM = 1 << 2, S_ROM = 1 << 3,
 static void reset_chip() {
     top->rst = 1;
     top->a = 0; top->as_n = 1; top->rw = 1; top->bgack_n = 1;
-    top->din = 0; top->ovl = 0;
+    top->din = 0; top->ovl = 0; top->fc = 1;   // user data space
     clk1(); clk1();
     top->rst = 0; clk1();
 }
@@ -347,6 +347,55 @@ int main(int argc, char **argv) {
     top->bgack_n = 1; top->eval();
     ckx("when the CPU has it back, the decode works again",
         selects(), S_RGA);
+
+    // ---- /RAMSLOT and /FPUCS ----------------------------------------------------
+    //
+    // Both are from the A4000/A3000 Hardware Developer Notes: /RAMSLOT
+    // is the local bus slot's window, $08000000-$0FFFFFFF, "valid at
+    // address time", and /FPUCS is the decode for coprocessor device 1.
+    printf("\nthe local bus slot's window\n");
+    reset_chip();
+    cycle(0x08000000);
+    ck("/RAMSLOT at the bottom of the window", !top->ramslot_n);
+    cycle(0x0FFFFFFE);
+    ck("and at the top", !top->ramslot_n);
+    cycle(0x07FFFFFE);
+    ck("not one byte below it", top->ramslot_n);
+    cycle(0x10000000);
+    ck("not at Zorro III space", top->ramslot_n);
+
+    // "Valid at address time": not gated on /AS, because a local bus
+    // card uses it to begin its own decode before the cycle is
+    // qualified. That is the opposite of every other select here, so it
+    // is checked explicitly in both directions.
+    top->a = 0x08000000; top->as_n = 1; top->bgack_n = 1; top->eval();
+    ck("it is valid before /AS, unlike every other select",
+       !top->ramslot_n);
+    ck("...and the ordinary selects are not", selects() == 0);
+    // But not during somebody else's DMA: the address is theirs.
+    top->bgack_n = 0; top->eval();
+    ck("and it is not driven while another master owns the bus",
+       top->ramslot_n);
+    top->bgack_n = 1; top->eval();
+
+    printf("\nthe FPU's chip select\n");
+    reset_chip();
+    // CPU space, coprocessor access, coprocessor ID 1.
+    top->fc = 7;
+    cycle(0x00022000);               // type $2, CpID 1
+    ck("/FPUCS for a coprocessor 1 access", !top->fpucs_n);
+    // The type field is what separates an FPU access from an interrupt
+    // acknowledge, which is also CPU space.
+    cycle(0x000F2000);               // type $F: interrupt acknowledge
+    ck("but not for an interrupt acknowledge cycle", top->fpucs_n);
+    cycle(0x00024000);               // type $2, CpID 2
+    ck("nor for coprocessor 2, whatever that would be", top->fpucs_n);
+    top->fc = 1;                     // user data space
+    cycle(0x00022000);
+    ck("nor outside CPU space, at the same address", top->fpucs_n);
+    top->fc = 7;
+    no_cycle();
+    ck("and not while no cycle is happening", top->fpucs_n);
 
     printf("\n%s: %d failure(s)\n", fails ? "FAILED" : "passed", fails);
     delete top;

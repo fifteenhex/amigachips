@@ -25,6 +25,12 @@
 //             cards that detect a fault, and by the 68030 itself during
 //             a double bus fault. Three drivers, one line.
 //
+//   /RAMSLOT  push-pull, and the one select here that is NOT gated on
+//             /AS: the Developer Notes call it "valid at address time",
+//             because a local bus card uses it to start its own decode
+//             before the cycle is qualified. A pad layer that gated it
+//             would cost the card the time the signal exists to save.
+//
 //   the selects, push-pull. Each goes to one device. They are already
 //             released by the core while /BGACK is low -- somebody else
 //             owns the bus then and their decode is not ours -- which
@@ -51,6 +57,7 @@ module fatgary_pins #(
     input  var  logic        as_n,
     input  var  logic        rw,
     input  var  logic        bgack_n,
+    input  var  logic [2:0]  fc,
 
     // ---- the register port ----
     inout  tri   logic [7:0] d,          // tri-state
@@ -72,6 +79,8 @@ module fatgary_pins #(
     output wire logic        zorro2_n,
     output wire logic        zorro3_n,
     output wire logic        autoconf_n,
+    output wire logic        ramslot_n,  // the local bus slot's window
+    output wire logic        fpucs_n,    // coprocessor 1
 
     // ---- cycle termination, shared with every other responder ----
     output wire logic [1:0]  dsack_n,    // open drain
@@ -113,6 +122,9 @@ module fatgary_pins #(
         .zorro2_n   (zorro2_n),
         .zorro3_n   (zorro3_n),
         .autoconf_n (autoconf_n),
+        .ramslot_n  (ramslot_n),
+        .fpucs_n    (fpucs_n),
+        .fc         (fc),
         .dsack_n    (dsack_core_n),
         .berr_n     (berr_core_n),
         .coldstart  (coldstart)

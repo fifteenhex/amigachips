@@ -76,29 +76,50 @@ Somebody has to turn the transceivers round when the bus changes hands.
 * **direction** follows R/W as driven by whoever has the bus — which is
   why R/W is an input here rather than something derived.
 
+## What the Zorro specification settled
+
+The *Zorro III Bus Specification* §6.1 covers **both** buses, because
+they share the 100-pin connector, and it answers three of the questions
+this file used to ask. See [zorro.md](zorro.md) for the whole slot
+pinout and the drive groups; what applies here:
+
+* **each slot has its own /BRn and /BGn** — they are in the
+  "non-bussed" group, "slot specific... each slot has its own copy",
+  with the backplane providing the pullups. So the per-slot pairs
+  modelled here are the real arrangement and not a guess, and a
+  daisy chain was never it.
+* **/OWN is open collector**, not push-pull, which this project had
+  wrong until the document was read. So is /BGACK, and so are /DTACK,
+  /BERR, /RESET, /HLT, /CINH, /INT2 and /INT6.
+* **DOE is a standard bussed signal** driven by the backplane; the
+  direction control for the transceivers is the board's and not a
+  connector signal.
+
+The A2000's own Buster pinout — which pin of the package carries each
+of those — is still absent.
+
 ## What needs a document
 
-The arbitration protocol above is solid. These are not, and they are
-why the pad layer carries no pin numbering:
+The arbitration protocol above is solid. These are not:
 
-1. **Whether the backplane gives each slot its own /BR and /BG pair**,
-   as modelled here, or daisy-chains one pair through the slots. The
-   core is parameterised in the number of slots so that either can be
-   built on top of it, and the arbitration logic is the same either
-   way, but the *pinout* depends on the answer.
-2. **The buffer control signals' real names and polarities.** `own_n`,
-   `doe` and `ddir` here are named from what the board physically
-   needs, not from a pinout.
-3. **Whether Buster has anything to do with the autoconfig daisy
-   chain** (/CFGIN and /CFGOUT), which on the A2000 is wired between
-   slots. Something has to start the chain.
-4. **Whether Buster generates /BERR on a bus timeout** the way Fat Gary
+1. **The buffer control signals' real names and polarities.** `doe` is
+   the connector's DOE; `ddir` here is named from what the board
+   physically needs, because the direction control is not a connector
+   signal and nothing found names Buster's version of it.
+2. **Whether Buster has anything to do with the autoconfig daisy
+   chain.** /CFGINn and /CFGOUTn are per-slot signals in the spec's
+   non-bussed group, wired between slots; something has to start the
+   chain and the document does not say what.
+3. **Whether Buster generates /BERR on a bus timeout** the way Fat Gary
    does on an A3000. An A2000 is usually said not to have a bus
-   timeout at all.
-5. **The /SLAVE and XRDY signals.** A Zorro II card claims a cycle with
-   /SLAVEn and can extend it with XRDY; whether Buster is in that path
-   or it goes straight to Gary is not settled here.
-6. **The revisions.** A2000 Busters are usually quoted as revisions 7, 9
+   timeout at all. (On a Zorro III backplane the timeout is
+   [Super Buster](superbuster.md)'s and the specification requires it.)
+4. **The /SLAVEn and XRDY signals.** A Zorro II card claims a cycle
+   with /SLAVEn and can extend it with XRDY — pin 18, which a Zorro III
+   cycle uses for /MTCR. Whether Buster is in that path on an A2000 or
+   it goes straight to Gary is not settled here; on an A3000 both are
+   Super Buster's and are implemented there.
+5. **The revisions.** A2000 Busters are usually quoted as revisions 7, 9
    and 11, with 11 the one people fit. What changed between them is not
    recorded anywhere found so far — and since this project is partly
    about *replacing* dead chips, that matters: a replacement has to

@@ -2,10 +2,14 @@
 # mutants-superbuster.sh - the Zorro III bus controller.
 #
 # The arbitration mutations live in mutants-buster.sh, since the arbiter
-# is instantiated rather than copied. What is mutated here is the
-# multiplexed cycle -- and the one that matters most is enabling the
-# data buffers during the address phase, which on a real backplane is
-# the address and a card's data driver meeting on the same wires.
+# is instantiated rather than copied. What is mutated here is what the
+# *Zorro III Bus Specification* states and this chip has to get right:
+# the multiplexed cycle, the bus collision, the one-ahead /MTACK rule,
+# the Zorro II cycle's S-state timing, and the registration strobe.
+#
+# The one that matters most on real hardware is still enabling the data
+# buffers during the address phase -- that is the address and a card's
+# data driver meeting on the same wires.
 #
 # See tb/mutate-lib.sh for why this exists.
 # SPDX-License-Identifier: GPL-2.0-only
@@ -22,115 +26,223 @@ mut_init
 # ---- the multiplexed cycle -----------------------------------------------
 
 mutate "the data buffers are on during the address phase" superbuster/superbuster.sv '
-s = s.replace("    assign doe = (ph == P_DATA) | (ph == P_MULTI);",
-              "    assign doe = (ph != P_IDLE);")
+s = s.replace("                        ph <= P_ADDR;",
+              "                        ph <= P_ADDR;\n                        doe_q <= 1\x27b1;")
 '
 
 mutate "the data buffers are never on" superbuster/superbuster.sv '
-s = s.replace("    assign doe = (ph == P_DATA) | (ph == P_MULTI);",
-              "    assign doe = 1\x27b0;")
+s = s.replace("    assign doe = doe_q & ~fcs_n;", "    assign doe = 1\x27b0;")
 '
 
-mutate "the buffers stay on through a burst\x27s end" superbuster/superbuster.sv '
-s = s.replace("    assign doe = (ph == P_DATA) | (ph == P_MULTI);",
-              "    assign doe = 1\x27b1;")
+mutate "the data buffers stay on after the cycle" superbuster/superbuster.sv '
+s = s.replace("    assign doe = doe_q & ~fcs_n;", "    assign doe = doe_q;")
 '
 
-mutate "there is no address phase" superbuster/superbuster.sv '
-s = s.replace("""                    if (z3_cycle) begin
-                        ph      <= P_ADDR;
-                        latch_q <= 1\x27b1;
-                    end else begin
-                        ph <= P_DATA;
-                    end""",
-"""                    ph <= P_DATA;""")
-'
-
-mutate "a Zorro II cycle gets an address phase too" superbuster/superbuster.sv '
-s = s.replace("                    if (z3_cycle) begin", "                    if (1\x27b1) begin")
-'
-
-mutate "the address is not latched" superbuster/superbuster.sv '
-s = s.replace("                        latch_q <= 1\x27b1;", "                        latch_q <= 1\x27b0;")
+mutate "the address is latched on /FCS rising" superbuster/superbuster.sv '
+s = s.replace("                if (fcs_fall) begin", "                if (fcs_rise) begin")
 '
 
 mutate "the address is latched every clock of the cycle" superbuster/superbuster.sv '
-s = s.replace("""            latch_q <= 1\x27b0;
-            mtack_q <= 1\x27b0;""",
-"""            latch_q <= ~fcs_n;
-            mtack_q <= 1\x27b0;""")
+s = s.replace("            latch_q  <= 1\x27b0;\n            dlatch_q <= 1\x27b0;",
+              "            latch_q  <= ~fcs_n;\n            dlatch_q <= 1\x27b0;")
 '
 
-mutate "the cycle does not end with /FCS" superbuster/superbuster.sv '
-s = s.replace("""            P_DATA: begin
-                if (fcs_n) begin
-                    ph <= P_IDLE;
-                end else if""",
-"""            P_DATA: begin
-                if (1\x27b0) begin
-                    ph <= P_IDLE;
-                end else if""")
+mutate "a Zorro II access lets the low address go too" superbuster/superbuster.sv '
+s = s.replace("    assign addr_hold = ~fcs_n & ~z3_cycle;", "    assign addr_hold = 1\x27b0;")
 '
 
-mutate "a cycle starts without /FCS" superbuster/superbuster.sv '
-s = s.replace("                if (~fcs_n) begin", "                if (1\x27b1) begin")
+mutate "the low address is held for a Zorro III cycle as well" superbuster/superbuster.sv '
+s = s.replace("    assign addr_hold = ~fcs_n & ~z3_cycle;", "    assign addr_hold = ~fcs_n;")
+'
+
+# ---- the bus collision ---------------------------------------------------
+
+mutate "two slaves answering is not a collision" superbuster/superbuster.sv '
+s = s.replace("    wire collision   = ~fcs_n & ((answers > 4\x27d1) | (any_answer & local_cycle));",
+              "    wire collision   = ~fcs_n & (any_answer & local_cycle);")
+'
+
+mutate "one slave answering is a collision" superbuster/superbuster.sv '
+s = s.replace("    wire collision   = ~fcs_n & ((answers > 4\x27d1) | (any_answer & local_cycle));",
+              "    wire collision   = ~fcs_n & ((answers > 4\x27d0) | (any_answer & local_cycle));")
+'
+
+mutate "a slave answering a local bus address is allowed" superbuster/superbuster.sv '
+s = s.replace("    wire collision   = ~fcs_n & ((answers > 4\x27d1) | (any_answer & local_cycle));",
+              "    wire collision   = ~fcs_n & (answers > 4\x27d1);")
+'
+
+mutate "a collision is reported outside a cycle too" superbuster/superbuster.sv '
+s = s.replace("    wire collision   = ~fcs_n & ((answers > 4\x27d1) | (any_answer & local_cycle));",
+              "    wire collision   = ((answers > 4\x27d1) | (any_answer & local_cycle));")
 '
 
 # ---- multiple transfer cycles --------------------------------------------
 
-mutate "a transfer is granted to a card that has not claimed the cycle" superbuster/superbuster.sv '
-s = s.replace("                end else if (~mtcr_n && ~slave_n && z3_cycle) begin",
-              "                end else if (~mtcr_n && z3_cycle) begin")
+mutate "/MTCR goes out whether the master wants more or not" superbuster/superbuster.sv '
+s = s.replace("                        mtcr_q <= mt_want & cpu_master;",
+              "                        mtcr_q <= cpu_master;")
 '
 
-mutate "a Zorro II cycle can burst" superbuster/superbuster.sv '
-s = s.replace("                end else if (~mtcr_n && ~slave_n && z3_cycle) begin",
-              "                end else if (~mtcr_n && ~slave_n) begin")
+mutate "the controller strobes for a cycle a card is mastering" superbuster/superbuster.sv '
+s = s.replace("                        mtcr_q <= mt_want & cpu_master;\n                        mt_run <= mt_want & cpu_master;",
+              "                        mtcr_q <= mt_want;\n                        mt_run <= mt_want;")
 '
 
-mutate "the transfer is never acknowledged" superbuster/superbuster.sv '
-s = s.replace("    assign mtack_n    = ~mtack_q;", "    assign mtack_n    = 1\x27b1;")
+mutate "a slave that cannot do multiple transfers gets them anyway" superbuster/superbuster.sv '
+s = s.replace("                    ph <= (~mtack_n & mt_want) ? P_SHORT : P_DATA;",
+              "                    ph <= mt_want ? P_SHORT : P_DATA;")
 '
 
-mutate "the acknowledgement is inverted" superbuster/superbuster.sv '
-s = s.replace("    assign mtack_n    = ~mtack_q;", "    assign mtack_n    = mtack_q;")
+mutate "/MTACK is read live at the end of a short cycle" superbuster/superbuster.sv '
+s = s.replace("                    if (mtack_live && mt_want)", "                    if (~mtack_n && mt_want)")
 '
 
-mutate "only one extra transfer is granted" superbuster/superbuster.sv '
-s = s.replace("""                else
-                    mtack_q <= 1\x27b1; // and another""", "")
+mutate "/MTACK is sampled at the strobe\x27s rising edge" superbuster/superbuster.sv '
+s = s.replace("""                    mtcr_q     <= 1\x27b1;
+                    mtack_live <= ~mtack_n;""",
+"""                    mtcr_q     <= 1\x27b1;""")
+s = s.replace("""                end else if (xfer_done) begin
+                    mtcr_q <= 1\x27b0;""",
+"""                end else if (xfer_done) begin
+                    mtcr_q     <= 1\x27b0;
+                    mtack_live <= ~mtack_n;""")
 '
 
-mutate "a burst does not end when the card stops asking" superbuster/superbuster.sv '
-s = s.replace("""                else if (mtcr_n)
-                    ph <= P_DATA;    // that was the last one""", "")
+mutate "a master that has had enough is ignored" superbuster/superbuster.sv '
+s = s.replace("                    if (mtack_live && mt_want)", "                    if (mtack_live)")
 '
 
-mutate "a burst does not end with /FCS" superbuster/superbuster.sv '
-s = s.replace("""            P_MULTI: begin
-                if (fcs_n)
-                    ph <= P_IDLE;""",
-"""            P_MULTI: begin
-                if (1\x27b0)
-                    ph <= P_IDLE;""")
+mutate "the strobe is never dropped between short cycles" superbuster/superbuster.sv '
+s = s.replace("                end else if (xfer_done) begin\n                    mtcr_q <= 1\x27b0;",
+              "                end else if (xfer_done) begin\n                    mtcr_q <= 1\x27b1;")
+'
+
+# ---- a Zorro II cycle inside a Zorro III one -----------------------------
+
+mutate "/FCS is not synchronised on the CDAC edge" superbuster/superbuster.sv '
+s = s.replace("                else if (cdac_fall) ph <= Z2_S3;", "                else                ph <= Z2_S3;")
+'
+
+mutate "/CCS comes out on the falling edge of 7M" superbuster/superbuster.sv '
+s = s.replace("                end else if (c7m_rise) begin\n                    ccs_q <= 1\x27b1;",
+              "                end else if (c7m_fall) begin\n                    ccs_q <= 1\x27b1;")
+'
+
+mutate "a read asserts its strobes at S4, like a write" superbuster/superbuster.sv '
+s = s.replace("                    if (rw) ds_q <= DS_Z2;", "                    if (1\x27b0) ds_q <= DS_Z2;")
+s = s.replace("                    if (!rw) ds_q <= DS_Z2;", "                    ds_q <= DS_Z2;")
+'
+
+mutate "a write asserts its strobes with /CCS, like a read" superbuster/superbuster.sv '
+s = s.replace("                    if (rw) ds_q <= DS_Z2;", "                    ds_q <= DS_Z2;")
+'
+
+mutate "all four data strobes go out for a Zorro II card" superbuster/superbuster.sv '
+s = s.replace("    localparam logic [3:0] DS_Z2 = 4\x27b0011;   // /DS3 and /DS2 low",
+              "    localparam logic [3:0] DS_Z2 = 4\x27b0000;")
+'
+
+mutate "the wrong two data strobes go out" superbuster/superbuster.sv '
+s = s.replace("    localparam logic [3:0] DS_Z2 = 4\x27b0011;   // /DS3 and /DS2 low",
+              "    localparam logic [3:0] DS_Z2 = 4\x27b1100;")
+'
+
+mutate "DOE arrives with /CCS instead of at S4" superbuster/superbuster.sv '
+s = s.replace("                end else if (c7m_rise) begin\n                    ccs_q <= 1\x27b1;",
+              "                end else if (c7m_rise) begin\n                    ccs_q <= 1\x27b1;\n                    doe_q <= 1\x27b1;")
+'
+
+mutate "the automatic /DTACK ignores XRDY" superbuster/superbuster.sv '
+s = s.replace("                    adtack_q <= xrdy;", "                    adtack_q <= 1\x27b1;")
+s = s.replace("                    if (c7m_rise) adtack_q <= adtack_q | xrdy;",
+              "                    if (c7m_rise) adtack_q <= 1\x27b1;")
+'
+
+mutate "the controller never answers for a card" superbuster/superbuster.sv '
+s = s.replace("                    adtack_q <= xrdy;", "                    adtack_q <= 1\x27b0;")
+s = s.replace("                    if (c7m_rise) adtack_q <= adtack_q | xrdy;",
+              "                    if (c7m_rise) adtack_q <= 1\x27b0;")
+'
+
+mutate "a card\x27s own /DTACK is ignored" superbuster/superbuster.sv '
+s = s.replace("                        end else if (~dtack_n || adtack_q) begin",
+              "                        end else if (adtack_q) begin")
+'
+
+mutate "the data is latched at the sampling edge" superbuster/superbuster.sv '
+s = s.replace("""                        if (taking) begin""",
+"""                        if (taking || ~dtack_n || adtack_q) begin""")
+'
+
+mutate "/CCS is left asserted after the data is taken" superbuster/superbuster.sv '
+s = s.replace("""                            dlatch_q <= 1\x27b1;
+                            ccs_q    <= 1\x27b0;""",
+"""                            dlatch_q <= 1\x27b1;""")
+'
+
+mutate "the data strobes are left asserted" superbuster/superbuster.sv '
+s = s.replace("""                            ccs_q    <= 1\x27b0;
+                            ds_q     <= 4\x27b1111;""",
+"""                            ccs_q    <= 1\x27b0;""")
+'
+
+mutate "/DTACK is sampled on the rising edge of 7M" superbuster/superbuster.sv '
+s = s.replace("                    if (c7m_fall) begin", "                    if (c7m_rise) begin")
+'
+
+# ---- the timeout and the registration ------------------------------------
+
+mutate "a cycle nobody answers runs forever" superbuster/superbuster.sv '
+s = s.replace("                if (age == TIMEOUT[$bits(age)-1:0]) berr_q <= 1\x27b1;",
+              "                if (1\x27b0) berr_q <= 1\x27b1;")
+'
+
+mutate "/BERR is never released" superbuster/superbuster.sv '
+s = s.replace("            if (fcs_rise) begin\n                berr_q <= 1\x27b0;",
+              "            if (fcs_rise) begin\n                berr_q <= berr_q;")
+'
+
+mutate "a registration is a level, as on Zorro II" superbuster/superbuster.sv '
+s = s.replace("                if (!br_at_7m[i] && br_prev[i])", "                if (!br_at_7m[i])")
+'
+
+mutate "the registration strobe is sampled on the core clock" superbuster/superbuster.sv '
+s = s.replace("        if (c7m_rise) begin\n            br_prev  <= br_at_7m;",
+              "        if (1\x27b1) begin\n            br_prev  <= br_at_7m;")
+'
+
+mutate "registering never comes undone" superbuster/superbuster.sv '
+s = s.replace("                    reg_q[i] <= ~reg_q[i];", "                    reg_q[i] <= 1\x27b1;")
+'
+
+mutate "a timed-out cycle leaves its master registered" superbuster/superbuster.sv '
+s = s.replace("        if (berr_q && fcs_rise)\n            reg_q[grant_q] <= 1\x27b0;",
+              "        if (1\x27b0)\n            reg_q[grant_q] <= 1\x27b0;")
+'
+
+mutate "the unregistering loses a race with the 7M edge" superbuster/superbuster.sv '
+s = s.replace("""        end
+
+        // A timed-out cycle unregisters its master, and this is NOT in""",
+"""        end else
+
+        // A timed-out cycle unregisters its master, and this is NOT in""")
+'
+
+mutate "the grant never moves" superbuster/superbuster.sv '
+s = s.replace("                    if (reg_q[i]) grant_q <= i;", "                    if (1\x27b0) grant_q <= i;")
+'
+
+mutate "the grant moves in the middle of a cycle" superbuster/superbuster.sv '
+s = s.replace("            if (fcs_n) begin\n                for (int k = SLOTS; k > 0; k--) begin",
+              "            if (1\x27b1) begin\n                for (int k = SLOTS; k > 0; k--) begin")
 '
 
 # ---- the Zorro II strobe and the buffers ---------------------------------
 
-mutate "/CCS is driven on a Zorro III cycle as well" superbuster/superbuster.sv '
-s = s.replace("    assign ccs_n = z3_cycle ? 1\x27b1 : as_n;", "    assign ccs_n = as_n;")
-'
-
-mutate "/CCS is never driven" superbuster/superbuster.sv '
-s = s.replace("    assign ccs_n = z3_cycle ? 1\x27b1 : as_n;", "    assign ccs_n = 1\x27b1;")
-'
-
-mutate "the buffer direction is inverted" superbuster/superbuster.sv '
+mutate "the direction is inverted" superbuster/superbuster.sv '
 s = s.replace("    assign ddir = rw;", "    assign ddir = ~rw;")
-'
-
-mutate "/OWN comes from the wrong place" superbuster/superbuster.sv '
-s = s.replace("        .own_n(own_n), .doe(), .ddir(),", "        .own_n(), .doe(own_n), .ddir(),")
 '
 
 mut_summary

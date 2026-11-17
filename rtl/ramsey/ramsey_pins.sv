@@ -18,14 +18,20 @@
 //            cycle past the end of a read is a collision with whatever
 //            answers next.
 //
-//   /CBACK   open drain, INFERRED. The MC68030 User's Manual has it as
-//            an input to the CPU driven by the memory that can supply a
-//            burst, and in a machine where more than one decoder can
-//            answer -- motherboard RAM here, a Zorro III card's own
-//            cache line elsewhere -- the line has to be wired-OR or two
-//            memories fight over it. Nothing on hand states Ramsey's
-//            output stage, so this is the safe reading and is labelled
-//            as a reading.
+//   /CBACK,  TRI-STATE, both of them, and this replaces a guess. This
+//   /STERM   file used to drive /CBACK open-drain on the reasoning that
+//            several memories might answer a burst request. The
+//            A4000/A3000 Hardware Developer Notes §11.1 settles it:
+//            "Assertion of /WAIT will keep /STERM, /CBACK, etc.
+//            tristated by BUSTER or RAMSEY and may be controlled by the
+//            cache control logic." Tri-stated, by name, with /WAIT as
+//            the enable -- so the pads are a tri-state pair and the
+//            core supplies `term_oe`.
+//
+//            Why it matters: a 68030 allows 18 ns to decide a cache
+//            hit, so a local-bus cache asserts /STERM before it knows
+//            and reruns the cycle with /HALT and /BERR if it missed.
+//            An open-drain /STERM could not be taken over that way.
 //
 //   /RAS, /CAS, /WE, RA[10:0], and the refresh flag: push-pull. These
 //            go to the DRAM and to nothing else, and Ramsey is their
@@ -65,9 +71,11 @@ module ramsey_pins #(
     input  var  logic [23:2] mem_addr,
     output wire logic        mem_ack,
 
-    // ---- the 68030's burst handshake ----
+    // ---- the 68030's burst handshake and termination ----
     input  var  logic        cbreq_n,
-    output wire logic        cback_n,     // open drain
+    output wire logic        cback_n,     // tri-state, /WAIT releases it
+    output wire logic        sterm_n,     // tri-state, likewise
+    input  var  logic        wait_n,      // a cache is claiming the cycle
 
     // ---- the DRAM ----
     output wire logic        ras_n,
@@ -79,7 +87,7 @@ module ramsey_pins #(
 
     logic [7:0] dout;
     logic       dout_oe;
-    logic       cback_core_n;
+    logic       cback_core_n, sterm_core_n, term_oe;
 
     ramsey #(
         .VERSION   (VERSION),
@@ -101,6 +109,9 @@ module ramsey_pins #(
         .mem_ack     (mem_ack),
         .cbreq_n     (cbreq_n),
         .cback_n     (cback_core_n),
+        .wait_n      (wait_n),
+        .sterm_n     (sterm_core_n),
+        .term_oe     (term_oe),
         .ras_n       (ras_n),
         .cas_n       (cas_n),
         .we_n        (we_n),
@@ -112,8 +123,10 @@ module ramsey_pins #(
     // chip's own registers -- which is what `dout_oe` means.
     assign d = dout_oe ? dout : 8'bz;
 
-    // Pull low or let go; never drive high. See doc/pads.md.
-    assign cback_n = cback_core_n ? 1'bz : 1'b0;
+    // Driven both ways while this chip owns them, released while a
+    // cache does. Not open drain: see the note above.
+    assign cback_n = term_oe ? cback_core_n : 1'bz;
+    assign sterm_n = term_oe ? sterm_core_n : 1'bz;
 
 endmodule
 

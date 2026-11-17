@@ -88,6 +88,7 @@ static void reset_chip() {
     top->rst = 1; top->as_n = 1; top->rw = 1; top->addr = 0; top->din = 0;
     top->mem_req = 0; top->mem_wr = 0; top->mem_addr = 0;
     top->cbreq_n = 1;
+    top->wait_n = 1;
     clear_counts(); prev_ras_low = false; prev_cas_low = false;
     clk1(); clk1();
     top->rst = 0; clk1();
@@ -315,7 +316,8 @@ int main(int argc, char **argv) {
         clk1();
         if (acks >= 1) { top->mem_req = 0; top->eval(); }
     }
-    top->cbreq_n = 1; top->eval();
+    top->cbreq_n = 1;
+    top->wait_n = 1; top->eval();
     printf("       %d acknowledgements, %d /RAS falls, %d /CAS falls\n",
            acks, ras_falls, cas_falls);
     ckx("a burst answers four times", acks, 4);
@@ -384,7 +386,8 @@ int main(int argc, char **argv) {
         clk1();
         if (acks >= 1) { top->mem_req = 0; top->eval(); }
     }
-    top->cbreq_n = 1; top->eval();
+    top->cbreq_n = 1;
+    top->wait_n = 1; top->eval();
     printf("       starting at long word 2 with WRAP clear: %d transfers\n",
            acks);
     ckx("the burst stops at the end of the line", acks, 2);
@@ -400,7 +403,8 @@ int main(int argc, char **argv) {
         clk1();
         if (acks >= 1) { top->mem_req = 0; top->eval(); }
     }
-    top->cbreq_n = 1; top->eval();
+    top->cbreq_n = 1;
+    top->wait_n = 1; top->eval();
     printf("       with WRAP set: %d transfers\n", acks);
     ckx("with WRAP the line wraps round and all four are supplied",
         acks, 4);
@@ -419,10 +423,83 @@ int main(int argc, char **argv) {
         clk1();
         if (acks >= 1) { top->mem_req = 0; top->eval(); }
     }
-    top->cbreq_n = 1; top->eval();       // the CPU has had enough
+    top->cbreq_n = 1;
+    top->wait_n = 1; top->eval();       // the CPU has had enough
     for (int i = 0; i < 40; i++) clk1();
     printf("       the CPU stopped after %d transfers\n", acks);
     ck("dropping /CBREQ ends the burst", acks >= 2 && acks <= 3);
+
+    // ---- /STERM, and the cache's hold-off --------------------------------------
+    //
+    // From the A4000/A3000 Hardware Developer Notes §11.1: /WAIT
+    // disables RAMSEY's decoding of onboard fast RAM, and keeps /STERM
+    // and /CBACK tristated. Both halves of that are checked, because a
+    // core that only withheld the answer would still strobe /RAS on a
+    // row the cache was about to supply itself.
+    printf("\n/STERM, and the cache's hold-off on /WAIT\n");
+    reset_chip();
+    ck("both terminations are driven while /WAIT is released", top->term_oe);
+    ck("and /STERM is idle before any access", top->sterm_n);
+
+    clear_counts();
+    bool sterm_with_ack = true, sterm_without_ack = false;
+    top->mem_addr = 0x100; top->mem_wr = 0; top->mem_req = 1;
+    for (int i = 0; i < 40; i++) {
+        clk1();
+        if (top->mem_ack && top->sterm_n)  sterm_with_ack = false;
+        if (!top->mem_ack && !top->sterm_n) sterm_without_ack = true;
+        if (top->mem_ack) { top->mem_req = 0; top->eval(); }
+    }
+    ck("/STERM is asserted with every acknowledgement", sterm_with_ack);
+    ck("and at no other time", !sterm_without_ack);
+
+    // /WAIT asserted: the access must not start at all.
+    reset_chip();
+    top->wait_n = 0; top->eval();
+    ck("/WAIT releases both terminations", !top->term_oe);
+    clear_counts();
+    top->mem_addr = 0x200; top->mem_wr = 0; top->mem_req = 1;
+    run(40);
+    printf("       with /WAIT asserted: %d acknowledgements, %d /RAS falls\n",
+           acks, ras_falls);
+    ck("a held-off access is not acknowledged", acks == 0);
+    ck("and does not strobe /RAS either -- the decode is disabled",
+       ras_falls == 0);
+
+    // ...and the rerun the document describes: /WAIT released, the same
+    // cycle runs.
+    top->wait_n = 1; top->eval();
+    clear_counts();
+    bool ran = false;
+    for (int i = 0; i < 60; i++) { clk1(); if (top->mem_ack) { ran = true; break; } }
+    top->mem_req = 0; top->eval();
+    ck("releasing /WAIT lets the rerun through", ran);
+
+    // The scope of /WAIT is the RAM decode. The registers are a
+    // different space and still answer: a cache claiming an address in
+    // fast RAM has nothing to say about $00DE0003.
+    reset_chip();
+    wr_reg(0xDE0003, 0x05);
+    top->wait_n = 0; top->eval();
+    ckx("a register still reads back under /WAIT", rd_reg(0xDE0003), 0x05);
+    top->wait_n = 1; top->eval();
+
+    // A burst terminates every transfer, not just the first.
+    reset_chip();
+    wr_reg(0xDE0003, 0x06);              // BURST | WRAP
+    top->cbreq_n = 0; top->eval();
+    clear_counts();
+    int sterms = 0;
+    top->mem_addr = 0x300; top->mem_wr = 0; top->mem_req = 1;
+    for (int i = 0; i < 80; i++) {
+        clk1();
+        if (!top->sterm_n) sterms++;
+        if (top->mem_ack) { top->mem_req = 0; top->eval(); }
+    }
+    printf("       a four-transfer burst asserted /STERM %d times for %d acks\n",
+           sterms, acks);
+    ck("every transfer of a burst is terminated", sterms == acks && acks == 4);
+    top->cbreq_n = 1; top->eval();
 
     printf("\n%s: %d failure(s)\n", fails ? "FAILED" : "passed", fails);
     delete top;

@@ -92,6 +92,34 @@ module ramsey #(
     input  var logic         cbreq_n,
     output var logic         cback_n,
 
+    // ---- the synchronous termination, and the cache's hold-off ----
+    //
+    // /STERM is the 68030's SYNCHRONOUS termination: data is latched on
+    // the next rising clock edge and the cycle is two clocks instead of
+    // three. It is what makes motherboard RAM faster than anything on
+    // the expansion bus, and it is the pin form of this module's
+    // `mem_ack`.
+    //
+    // /WAIT is a cache's hold-off, and the A4000/A3000 Hardware
+    // Developer Notes §11.1 is explicit about what it does: "Asserting
+    // this signal will disable address decoding of onboard Fast RAM by
+    // the RAMSEY chip and Zorro II/III bus accesses by the BUSTER
+    // chip... Assertion of /WAIT will keep /STERM, /CBACK, etc.
+    // tristated by BUSTER or RAMSEY".
+    //
+    // The reason it exists is a timing one, and the document gives the
+    // number: a 68030 allows only 18 ns to decide a cache hit, so a
+    // cache asserts /STERM before it knows, and reruns the cycle with
+    // /HALT and /BERR if it was a miss. For that to work this chip must
+    // not also be driving /STERM -- hence an output ENABLE and not just
+    // a value, and hence the decode being disabled rather than merely
+    // the answer withheld.
+    input  var logic         wait_n,
+    output var logic         sterm_n,
+    // Both terminations share one enable, because /WAIT disables both
+    // and nothing else does.
+    output var logic         term_oe,
+
     // ---- the DRAM ----
     output var logic         ras_n,
     output var logic         cas_n,
@@ -118,11 +146,8 @@ module ramsey #(
 
     wire       page_mode = ctrl[0];
     wire       burst     = ctrl[1];
-    // BURST and WRAP are stored and read back and NOTHING ACTS ON
-    // THEM: burst mode needs the /CBREQ and /CBACK handshake with a
-    // 68030, which this module has no pins for. A recorded gap with a
-    // named lint waiver -- see doc/ramsey.md -- rather than a dead
-    // alias wire to quiet the linter.
+    // WRAP decides whether the column comes round inside the line; see
+    // the burst section below.
     wire       wrap      = ctrl[2];
     wire       ramwidth  = ctrl[3];
     wire [1:0] refrate   = ctrl[7:6];
@@ -223,6 +248,18 @@ module ramsey #(
 
     assign cback_n = ~(burst & ~cbreq_n);
 
+    // /STERM is `mem_ack` at a pin: the acknowledgement IS the
+    // synchronous termination, and a separate generator for it would be
+    // a second copy of the same decision -- which is the kind of
+    // duplication a mutation cannot tell apart from the real thing.
+    assign sterm_n = ~mem_ack;
+
+    // ...and both terminations are released while a cache holds the
+    // cycle off. This is an enable rather than a value because the
+    // cache drives /STERM itself in that window; two drivers on a
+    // 68030's termination input is not a race, it is a short.
+    assign term_oe = wait_n;
+
     // The column for this transfer: the request's own, with the burst
     // counter replacing its bottom two bits once a burst is running.
     wire [10:0] burst_col = {col_addr[10:2], burst_cnt};
@@ -262,7 +299,15 @@ module ramsey #(
                     state       <= ST_REFRESH;
                     refresh_cyc <= 1'b1;
                     ras_n       <= 1'b0;
-                end else if (mem_req) begin
+                end else if (mem_req && wait_n) begin
+                    // /WAIT DISABLES THE DECODE, not just the answer: a
+                    // cache asserting it is about to claim this address
+                    // itself, so the access must not start at all. A
+                    // version that started the access and withheld the
+                    // acknowledgement would strobe /RAS on a row the
+                    // cache was about to supply from its own copy, and
+                    // the rerun would then find the page open on the
+                    // wrong row.
                     dram_addr <= row_addr;
                     open_row  <= row_addr;
                     page_cnt  <= '0;
@@ -365,7 +410,7 @@ module ramsey #(
                     // DRAM has a maximum /RAS low time, so a page
                     // cannot be held open indefinitely waiting for work.
                     state <= ST_PRECHARGE;
-                end else if (mem_req && !mem_ack) begin
+                end else if (mem_req && !mem_ack && wait_n) begin
                     if (row_addr == open_row) begin
                         // The row is already open and latched, so a
                         // further access starts at the column.

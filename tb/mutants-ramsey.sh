@@ -44,8 +44,8 @@ s = s.replace("""                if (ref_pending && !refresh_off) begin
                     state       <= ST_REFRESH;
                     refresh_cyc <= 1\x27b1;
                     ras_n       <= 1\x27b0;
-                end else if (mem_req) begin""",
-"""                if (mem_req) begin
+                end else if (mem_req && wait_n) begin""",
+"""                if (mem_req && wait_n) begin
                     dram_addr <= row_addr;
                     open_row  <= row_addr;
                     page_cnt  <= \x27""" + chr(48) + """;
@@ -98,13 +98,15 @@ s = s.replace("""            ST_COL: begin
 '
 
 mutate "/RAS falls before the row address is presented" ramsey/ramsey.sv '
-s = s.replace("""                end else if (mem_req) begin
+s = s.replace("""                    dram_addr <= row_addr;
+                    open_row  <= row_addr;
+                    page_cnt  <= \x270;
+                    state     <= ST_ROW;""",
+"""                    ras_n     <= 1\x27b0;
                     dram_addr <= row_addr;
-                    open_row  <= row_addr;""",
-"""                end else if (mem_req) begin
-                    ras_n     <= 1\x27b0;
-                    dram_addr <= row_addr;
-                    open_row  <= row_addr;""")
+                    open_row  <= row_addr;
+                    page_cnt  <= \x270;
+                    state     <= ST_ROW;""")
 '
 
 mutate "/WE is asserted for reads as well as writes" ramsey/ramsey.sv '
@@ -199,6 +201,53 @@ s = s.replace("""            ST_BURST: begin
                 ras_n     <= 1\x27b0;""",
 """            ST_BURST: begin
                 ras_n     <= 1\x27b1;""")
+'
+
+# ---- /STERM and /WAIT --------------------------------------------------------
+#
+# From the A4000/A3000 Hardware Developer Notes §11.1. Each of these is
+# a chip that fights a local-bus cache for the 68030's termination
+# inputs, which the document is explicit about: the cache asserts /STERM
+# before it knows whether it hit, and reruns the cycle if it missed.
+
+mutate "/WAIT is ignored" ramsey/ramsey.sv '
+s = s.replace("                end else if (mem_req && wait_n) begin",
+              "                end else if (mem_req) begin")
+s = s.replace("                end else if (mem_req && !mem_ack && wait_n) begin",
+              "                end else if (mem_req && !mem_ack) begin")
+'
+
+mutate "/WAIT withholds the answer but not the decode" ramsey/ramsey.sv '
+s = s.replace("""            ST_DATA: begin
+                mem_ack <= 1\x27b1;""",
+"""            ST_DATA: begin
+                mem_ack <= wait_n;""")
+s = s.replace("                end else if (mem_req && wait_n) begin",
+              "                end else if (mem_req) begin")
+'
+
+mutate "the terminations are driven whatever /WAIT says" ramsey/ramsey.sv '
+s = s.replace("    assign term_oe = wait_n;", "    assign term_oe = 1\x27b1;")
+'
+
+mutate "the terminations are never driven" ramsey/ramsey.sv '
+s = s.replace("    assign term_oe = wait_n;", "    assign term_oe = 1\x27b0;")
+'
+
+mutate "the output enable is inverted" ramsey/ramsey.sv '
+s = s.replace("    assign term_oe = wait_n;", "    assign term_oe = ~wait_n;")
+'
+
+mutate "/STERM is inverted" ramsey/ramsey.sv '
+s = s.replace("    assign sterm_n = ~mem_ack;", "    assign sterm_n = mem_ack;")
+'
+
+mutate "/STERM only terminates the first transfer of a burst" ramsey/ramsey.sv '
+s = s.replace("    assign sterm_n = ~mem_ack;", "    assign sterm_n = ~(mem_ack & ~bursting);")
+'
+
+mutate "/WAIT blocks the registers too" ramsey/ramsey.sv '
+s = s.replace("    wire acc      = ~as_n;", "    wire acc      = ~as_n & wait_n;")
 '
 
 mut_summary

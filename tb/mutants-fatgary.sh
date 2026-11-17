@@ -193,4 +193,57 @@ mutate "there is no address strobe test" fatgary/fatgary.sv '
 s = s.replace("    wire cycle = ~as_n & bgack_n;", "    wire cycle = bgack_n;")
 '
 
+# ---- /RAMSLOT and /FPUCS -----------------------------------------------------
+#
+# Both from the A4000/A3000 Hardware Developer Notes. /RAMSLOT is the
+# one select here that is deliberately NOT gated on /AS, so the
+# mutations go in both directions: gating it costs a local bus card the
+# time the signal exists to buy, and ungating /BGACK hands it somebody
+# else's address.
+
+mutate "/RAMSLOT is gated on the cycle like every other select" fatgary/fatgary.sv '
+s = s.replace("    assign ramslot_n = ~(page_ramslot & bgack_n);",
+              "    assign ramslot_n = ~(page_ramslot & cycle);")
+'
+
+mutate "/RAMSLOT answers during somebody else's DMA" fatgary/fatgary.sv '
+s = s.replace("    assign ramslot_n = ~(page_ramslot & bgack_n);",
+              "    assign ramslot_n = ~page_ramslot;")
+'
+
+mutate "the local bus window is a byte too big" fatgary/fatgary.sv '
+s = s.replace("    wire page_ramslot = (a31_24 >= 8\x27h08) & (a31_24 <= 8\x27h0F);",
+              "    wire page_ramslot = (a31_24 >= 8\x27h07) & (a31_24 <= 8\x27h0F);")
+'
+
+mutate "the local bus window runs to the top of memory" fatgary/fatgary.sv '
+s = s.replace("    wire page_ramslot = (a31_24 >= 8\x27h08) & (a31_24 <= 8\x27h0F);",
+              "    wire page_ramslot = (a31_24 >= 8\x27h08);")
+'
+
+mutate "/FPUCS ignores the CPU space type" fatgary/fatgary.sv '
+s = s.replace("""    assign fpucs_n = ~(cycle & cpu_space
+                       & (a[19:16] == CPU_SPACE_COPRO)
+                       & (a[15:13] == CPID_FPU));""",
+"""    assign fpucs_n = ~(cycle & cpu_space
+                       & (a[15:13] == CPID_FPU));""")
+'
+
+mutate "/FPUCS ignores the coprocessor ID" fatgary/fatgary.sv '
+s = s.replace("""    assign fpucs_n = ~(cycle & cpu_space
+                       & (a[19:16] == CPU_SPACE_COPRO)
+                       & (a[15:13] == CPID_FPU));""",
+"""    assign fpucs_n = ~(cycle & cpu_space
+                       & (a[19:16] == CPU_SPACE_COPRO));""")
+'
+
+mutate "/FPUCS answers outside CPU space" fatgary/fatgary.sv '
+s = s.replace("    wire cpu_space = (fc == 3\x27b111);", "    wire cpu_space = 1\x27b1;")
+'
+
+mutate "the FPU is coprocessor 2" fatgary/fatgary.sv '
+s = s.replace("    localparam logic [2:0] CPID_FPU        = 3\x27d1;",
+              "    localparam logic [2:0] CPID_FPU        = 3\x27d2;")
+'
+
 mut_summary

@@ -13,20 +13,25 @@
 //
 //   IT HAS TO DO BOTH. An A3000's slots take Zorro II cards as well,
 //   and the same connector carries both protocols. Which one a cycle
-//   uses is decided per cycle, not per machine, so this chip contains
-//   Buster as well as itself.
+//   uses is decided per cycle by the ADDRESS, not per machine, so this
+//   chip contains Buster as well as itself.
 //
-// WHAT IS MODELLED AND WHAT IS KNOWN. The arbitration is the 68000's
-// three-wire protocol, documented in the CPU's manual and the same as
-// Buster's -- see doc/buster.md, and note that this core keeps the
-// round-robin fairness for the same reason. The cycle PHASES below are
-// a model: the Zorro III specification (the "Zorro III Bus
-// Specification" in Commodore's Hardware Developer documents) is not on
-// this machine, so the signal NAMES here are the ones the bus is
-// universally described with and their TIMING is the simplest
-// arrangement that is self-consistent. doc/superbuster.md says which is
-// which, and nothing about the phase lengths is relied on by anything
-// else in this project.
+// THE SOURCE IS NOW PRIMARY. This module used to carry a model of the
+// cycle with its phase lengths invented, and said so. The *Zorro III
+// Bus Specification* revision 1.10 (Dave Haynie, Commodore-Amiga, 20
+// March 1991) and the Zorro III chapters of the *A4000/A3000 Hardware
+// Developer Notes* v1.11 are now on this machine, and what is below is
+// from them -- see doc/zorro.md, which quotes the parts that are
+// load-bearing. Section numbers in the comments are that specification.
+//
+// WHICH SIDE OF A CYCLE THIS CHIP IS ON, because the first version got
+// it backwards. §3.3: the MASTER drives /MTCR, the SLAVE answers with
+// /MTACK. For the ordinary case -- the CPU reaching an expansion card --
+// the bus controller is the master's agent on the backplane: it turns
+// the 68030's cycle into a Zorro III cycle, so it drives /FCS, /MTCR,
+// the strobes and DOE, and it RECEIVES /SLAVEn, /MTACK and /DTACK. A
+// cycle mastered by a card is a pass-through, and this core watches it
+// rather than driving it; `cpu_master` says which case it is in.
 //
 // SPDX-License-Identifier: GPL-2.0-only
 // Copyright (C) 2026 amigachips contributors
@@ -34,13 +39,33 @@
 `default_nettype none
 
 module superbuster #(
-    // Zorro III slots.
-    parameter int SLOTS = 7
+    // Zorro III slots. Seven is the most a backplane can have.
+    parameter int SLOTS = 7,
+
+    // How many 7M clocks a cycle may take before the controller calls
+    // it dead. UNVERIFIED: the specification says a timeout
+    // unregisters the master whose cycle timed out (§3.4) and does not
+    // give the period.
+    parameter int TIMEOUT = 128
 ) (
     input  var logic             clk,
     input  var logic             rst,
 
-    // ---- arbitration, exactly as Buster ----
+    // ---- the Zorro II clocks ----
+    //
+    // A Zorro III cycle has no clock at all (§3.1): "There is no bus
+    // clock visible on the expansion bus; the standard Zorro II clocks
+    // are still active during Zorro III cycles, but they have no
+    // relationship to the Zorro II bus cycle." A Zorro II cycle is
+    // another matter -- it is synchronous to 7M, four clocks minimum,
+    // one clock per wait state -- so the compatibility sequencer below
+    // needs the edges, and takes them as enables in the way every other
+    // chip in this project takes `cck`.
+    input  var logic             c7m_rise,
+    input  var logic             c7m_fall,
+    input  var logic             cdac_fall,
+
+    // ---- Zorro II arbitration ----
     input  var logic [SLOTS-1:0] br_n,
     output var logic [SLOTS-1:0] bg_n,
     output var logic             cpu_br_n,
@@ -50,40 +75,52 @@ module superbuster #(
     input  var logic             dtack_n,
 
     // ---- the cycle ----
-    //
-    // /FCS -- "full cycle strobe" -- frames a Zorro III cycle: it goes
-    // low for the whole of one, address phase and data phase together.
-    // /CCS is the Zorro II compatibility strobe, which is /AS by
-    // another name.
-    input  var logic             fcs_n,
-    input  var logic             z3_cycle,    // this is a Zorro III cycle
-    input  var logic             rw,
-    input  var logic             slave_n,     // a card has claimed it
-    input  var logic             mtcr_n,      // another transfer, please
-    output var logic             mtack_n,     // ...granted
+    input  var logic             fcs_n,       // the full cycle strobe
+    input  var logic             z3_cycle,    // the address is in Zorro III space
+    input  var logic             local_cycle, // ...or on the local bus
+    input  var logic             cpu_master,  // the CPU owns this cycle
+    input  var logic             rw,          // 1 = read
+    input  var logic             xrdy,        // Zorro II: not ready yet
+
+    // Each slot's own /SLAVEn, which is a NON-BUSSED signal (§6.1.4):
+    // one per slot, so the controller can tell which card answered --
+    // and notice when two did.
+    input  var logic [SLOTS-1:0] slave_n,
+
+    // ---- multiple transfer cycles (§3.3) ----
+    input  var logic             mt_want,     // the master can take more
+    input  var logic             mtack_n,     // the slave can supply more
+    output var logic             mtcr_n,      // the master's strobe
+    input  var logic             xfer_done,   // this transfer is acknowledged
 
     // ---- what the backplane needs doing ----
     output var logic             addr_latch,  // latch the address NOW
+    output var logic             addr_hold,   // ...and keep A8-A23 driven
     output var logic             doe,         // data buffers enabled
     output var logic             ddir,        // 1 = towards the card
     output var logic             own_n,       // a card owns the bus
-    output var logic             ccs_n,       // Zorro II strobe, passed on
+    output var logic             ccs_n,       // Zorro II's /AS
+    output var logic [3:0]       ds_n,        // Zorro II's /UDS, /LDS
+    output var logic             data_latch,  // Zorro II: take the data
+    output var logic             auto_dtack_n,// Zorro II: the controller's
+    output var logic             berr_n,      // a bus collision, or a timeout
+
+    // ---- Zorro III registration (§3.4) ----
+    output var logic [SLOTS-1:0] registered,  // who is in the schedule
+    output var logic [2:0]       granted,     // and whose turn it is
 
     // ---- for a testbench, and for anyone debugging a backplane ----
-    output var logic [1:0]       phase
+    output var logic [2:0]       phase
 );
 
-    // ---- the arbiter ---------------------------------------------------------
+    // ---- the Zorro II arbiter ------------------------------------------------
     //
-    // The same as Buster's, and deliberately so: the protocol is the
-    // CPU's, not the backplane's, and it did not change between Zorro
-    // II and Zorro III. Instantiated rather than copied, because a
-    // second copy of an arbiter is a second set of the same bugs.
-    // Its buffer outputs are left unconnected on purpose: the
-    // multiplexed bus has its own rules about when the data buffers may
-    // be on, and they are below. /OWN is the same question on both
-    // buses -- "has a card taken it?" -- so that one comes from the
-    // arbiter.
+    // Instantiated rather than copied: the protocol is the CPU's, not
+    // the backplane's, and it did not change. Its buffer outputs are
+    // unconnected on purpose -- the multiplexed bus has its own rules
+    // about when the data buffers may be on, and they are below. /OWN
+    // is the same question on both buses, "has a card taken it?", so
+    // that one comes from the arbiter.
     buster #(.SLOTS(SLOTS)) u_arb (
         .clk(clk), .rst(rst),
         .br_n(br_n), .bg_n(bg_n),
@@ -93,81 +130,285 @@ module superbuster #(
         .rw(rw)
     );
 
-    // ---- the cycle phases ----------------------------------------------------
-    //
-    // P_IDLE    nothing happening; /FCS high
-    // P_ADDR    /FCS low, the ADDRESS is on the multiplexed bus
-    // P_DATA    the address has been latched; the data is on the bus
-    // P_MULTI   a multiple-transfer cycle: more data, same row
-    //
-    // The address phase is one clock long here. On the real bus its
-    // length is a timing specification rather than a state, and a card
-    // latches the address on /FCS falling; what matters for a
-    // recreation is that the latch pulse happens once, at the start,
-    // and that the data buffers are NOT enabled while the address is
-    // on the wires. Enabling them then is the failure that matters: the
-    // card's data driver and the address would meet.
-    localparam logic [1:0] P_IDLE  = 2'd0;
-    localparam logic [1:0] P_ADDR  = 2'd1;
-    localparam logic [1:0] P_DATA  = 2'd2;
-    localparam logic [1:0] P_MULTI = 2'd3;
+    // ---- edges -----------------------------------------------------------------
+    logic fcs_q;
+    always_ff @(posedge clk) begin
+        if (rst) fcs_q <= 1'b1;
+        else     fcs_q <= fcs_n;
+    end
+    wire fcs_fall = fcs_q & ~fcs_n;
+    wire fcs_rise = ~fcs_q & fcs_n;
 
-    logic [1:0] ph;
-    logic       latch_q;
-    logic       mtack_q;
+    // ---- the bus collision (§3.1.2) ------------------------------------------
+    //
+    // "Only one slave may respond to any given bus address; the bus
+    // controller will generate a /BERR signal if more than one slave
+    // responds to an address, or if a single slave responds to an
+    // address reserved for the local bus (this is called a bus
+    // collision, and should never happen in normal operation)."
+    //
+    // So this is not a wire, it is a count: the controller has each
+    // slot's /SLAVEn separately -- they are non-bussed -- and two of
+    // them low at once is the fault. A controller that took one bussed
+    // /SLAVE signal could not detect it at all, which is why the port
+    // above is a vector.
+    wire [SLOTS-1:0] answering = ~slave_n;
+
+    logic [3:0] answers;
+    always_comb begin
+        answers = 4'd0;
+        for (int i = 0; i < SLOTS; i++)
+            if (answering[i]) answers = answers + 4'd1;
+    end
+
+    wire any_answer  = (answers != 4'd0);
+    wire collision   = ~fcs_n & ((answers > 4'd1) | (any_answer & local_cycle));
+
+    // ---- the cycle ------------------------------------------------------------
+    //
+    // P_IDLE    /FCS high, nothing happening
+    // P_ADDR    /FCS low, the ADDRESS is on the multiplexed bus
+    // P_DATA    the address has been latched; the data phase
+    // P_SHORT   a short cycle of a multiple transfer (§3.3)
+    // the Z2_* states are the Zorro II cycle inscribed in a Zorro III
+    //           one (§3.6), which is synchronous and counts S-states.
+    typedef enum logic [2:0] {
+        P_IDLE  = 3'd0,
+        P_ADDR  = 3'd1,
+        P_DATA  = 3'd2,
+        P_SHORT = 3'd3,
+        Z2_SYNC = 3'd4,   // /FCS seen, waiting for the CDAC edge
+        Z2_S3   = 3'd5,   // /CCS out on rising 7M
+        Z2_S4   = 3'd6,   // DOE, the write strobes, the automatic /DTACK
+        Z2_WAIT = 3'd7    // sampling /DTACK, one wait state per clock
+                          // (and then S6-S7, where the data is taken)
+    } phase_t;
+
+    phase_t ph;
+
+    logic       latch_q, dlatch_q;
+    logic       mtcr_q;
+    logic       mt_run;        // a multiple transfer is in progress
+    logic       mtack_live;    // ...and the slave can still take more
+    logic       ccs_q;
+    logic [3:0] ds_q;
+    logic       doe_q;
+    logic       adtack_q;
+    logic       berr_q;
+    logic       taking;      // answered; the data comes at S7's edge
+    logic [$clog2(TIMEOUT + 1) - 1:0] age;
+
+    // Which strobes a Zorro II access wants. §3.6 names /DS3 and /DS2
+    // as "the /UDS and /LDS replacements, respectively", so a 16-bit
+    // card sees its two strobes on those two lines and the other two
+    // stay high -- a Zorro II card has no use for the upper 16 bits of
+    // a 32-bit bus and must not be told about them.
+    localparam logic [3:0] DS_Z2 = 4'b0011;   // /DS3 and /DS2 low
 
     always_ff @(posedge clk) begin
         if (rst) begin
-            ph      <= P_IDLE;
-            latch_q <= 1'b0;
-            mtack_q <= 1'b0;
+            ph         <= P_IDLE;
+            latch_q    <= 1'b0;
+            dlatch_q   <= 1'b0;
+            mtcr_q     <= 1'b0;
+            mt_run     <= 1'b0;
+            mtack_live <= 1'b0;
+            ccs_q      <= 1'b0;
+            ds_q       <= 4'b1111;
+            doe_q      <= 1'b0;
+            adtack_q   <= 1'b0;
+            berr_q     <= 1'b0;
+            taking     <= 1'b0;
+            age        <= '0;
         end else begin
-            latch_q <= 1'b0;
-            mtack_q <= 1'b0;
+            latch_q  <= 1'b0;
+            dlatch_q <= 1'b0;
+
+            // A collision is reported for as long as it exists; a
+            // timeout latches until the cycle ends.
+            if (fcs_rise) begin
+                berr_q <= 1'b0;
+                age    <= '0;
+            end else if (~fcs_n && c7m_rise) begin
+                if (age == TIMEOUT[$bits(age)-1:0]) berr_q <= 1'b1;
+                else                                age    <= age + 1'b1;
+            end
 
             unique case (ph)
+
             P_IDLE: begin
-                // A Zorro III cycle begins when /FCS falls. A Zorro II
-                // cycle has no address phase at all -- the address has
-                // its own pins -- so it goes straight to data.
-                if (~fcs_n) begin
+                taking   <= 1'b0;
+                ccs_q    <= 1'b0;
+                ds_q     <= 4'b1111;
+                doe_q    <= 1'b0;
+                adtack_q <= 1'b0;
+                mtcr_q   <= 1'b0;
+                mt_run   <= 1'b0;
+                if (fcs_fall) begin
+                    // THE ADDRESS IS LATCHED ON /FCS FALLING (§3.1.2),
+                    // whichever kind of cycle this turns out to be --
+                    // the decode that decides Zorro II or Zorro III is
+                    // asynchronous and is done by the time /FCS
+                    // arrives, but the latch pulse is the strobe's own.
+                    latch_q <= 1'b1;
                     if (z3_cycle) begin
-                        ph      <= P_ADDR;
-                        latch_q <= 1'b1;
+                        ph <= P_ADDR;
+                        // §3.3: the master asserts /MTCR *with* /FCS
+                        // when it can take a multiple transfer.
+                        mtcr_q <= mt_want & cpu_master;
+                        mt_run <= mt_want & cpu_master;
                     end else begin
-                        ph <= P_DATA;
+                        // A Zorro II access: synchronise /FCS on the
+                        // falling edge of CDAC (§3.6) and then run the
+                        // 68000's S-states.
+                        ph <= Z2_SYNC;
                     end
                 end
             end
 
+            // ---- a Zorro III cycle ------------------------------------------
             P_ADDR: begin
-                // One clock with the address on the bus and the data
-                // buffers off, then the data phase.
-                ph <= P_DATA;
+                // "the bus master will tri-state the addressing
+                // information very shortly after /FCS is asserted" --
+                // except in Zorro II space, where A8-A23 stay driven.
+                // One clock, then the data phase: the length is a
+                // timing specification on the real bus rather than a
+                // state, and what matters here is the order.
+                doe_q <= 1'b1;        // DOE starts the data phase
+                ph    <= P_DATA;
             end
 
             P_DATA: begin
+                // The master samples /MTACK on the FALLING EDGE of
+                // /MTCR (§3.3), which here is the clock on which the
+                // strobe is dropped.
                 if (fcs_n) begin
                     ph <= P_IDLE;
-                end else if (~mtcr_n && ~slave_n && z3_cycle) begin
-                    // The card wants another transfer without a new
-                    // address phase -- which is the whole point of a
-                    // multiple-transfer cycle, and why a Zorro III card
-                    // can move a block of data faster than a Zorro II
-                    // one. It is only offered to a card that has
-                    // claimed the cycle.
-                    ph      <= P_MULTI;
-                    mtack_q <= 1'b1;
+                end else if (mt_run && xfer_done) begin
+                    mtcr_q <= 1'b0;
+                    // "If either /MTCR or /MTACK is negated for a
+                    // cycle, that cycle will be a basic full cycle."
+                    // The first transfer is the one case where /MTACK
+                    // is read live rather than from the sample below:
+                    // at /FCS time, when the strobe for this transfer
+                    // fell, no slave had answered yet.
+                    ph <= (~mtack_n & mt_want) ? P_SHORT : P_DATA;
                 end
             end
 
-            P_MULTI: begin
-                if (fcs_n)
+            P_SHORT: begin
+                // A short cycle: /FCS and DOE stay asserted, the master
+                // changes A7-A2 and asserts /MTCR again. This is the
+                // state the strobe is low in.
+                if (fcs_n) begin
                     ph <= P_IDLE;
-                else if (mtcr_n)
-                    ph <= P_DATA;    // that was the last one
-                else
-                    mtack_q <= 1'b1; // and another
+                end else if (~mtcr_q) begin
+                    // The strobe goes low to start the short cycle --
+                    // and THIS is the falling edge of /MTCR, which is
+                    // where §3.3 says the master samples /MTACK. The
+                    // sample is kept, not acted on: a slave that cannot
+                    // take another short cycle "negates /MTACK one
+                    // short cycle ahead of time", so what it says here
+                    // decides whether anything follows the short cycle
+                    // that is only now beginning.
+                    mtcr_q     <= 1'b1;
+                    mtack_live <= ~mtack_n;
+                end else if (xfer_done) begin
+                    mtcr_q <= 1'b0;
+                    // The sample taken at this short cycle's own strobe
+                    // decides what comes after it. Reading /MTACK live
+                    // here instead would work for a slave that answers
+                    // late and fail for one that obeys the
+                    // one-cycle-ahead rule -- it would run one short
+                    // cycle too many into a card that had already said
+                    // no, which is a card driving data into a cycle the
+                    // controller has stopped waiting for.
+                    if (mtack_live && mt_want)
+                        ph <= P_SHORT;
+                    else
+                        ph <= P_DATA;   // that was the last transfer
+                end
+            end
+
+            // ---- a Zorro II cycle inside a Zorro III one (§3.6) -------------
+            Z2_SYNC: begin
+                // "The bus controller synchs the asynchronous /FCS on
+                // the falling edge of CDAC, then drives /CCS... out on
+                // the rising edge of 7M, based on that synched /FCS."
+                if (fcs_n)          ph <= P_IDLE;
+                else if (cdac_fall) ph <= Z2_S3;
+            end
+
+            Z2_S3: begin
+                if (fcs_n) begin
+                    ph <= P_IDLE;
+                end else if (c7m_rise) begin
+                    ccs_q <= 1'b1;
+                    // "For a read cycle, /DS3 and/or /DS2... would be
+                    // asserted along with /CCS; write cycles see those
+                    // lines asserted on the next rising edge of 7M, at
+                    // S4 time."
+                    if (rw) ds_q <= DS_Z2;
+                    ph <= Z2_S4;
+                end
+            end
+
+            Z2_S4: begin
+                if (fcs_n) begin
+                    ph <= P_IDLE;
+                end else if (c7m_rise) begin
+                    if (!rw) ds_q <= DS_Z2;
+                    doe_q <= 1'b1;             // "at the start of S4"
+                    // "The controller will drive its automatic /DTACK
+                    // at the start of S4, leaving plenty of time for
+                    // the sampling to come at S5." XRDY is the Zorro II
+                    // signal a card delays it with.
+                    adtack_q <= xrdy;
+                    ph <= Z2_WAIT;
+                end
+            end
+
+            Z2_WAIT: begin
+                // "The bus controller starts to sample /DTACK on the
+                // falling edge of 7M between S4 and S5, adding wait
+                // states until /DTACK is encountered."
+                if (fcs_n) begin
+                    ph <= P_IDLE;
+                end else begin
+                    // A card that is still not ready holds the
+                    // controller's own /DTACK off.
+                    if (c7m_rise) adtack_q <= adtack_q | xrdy;
+
+                    // The sample and the data latch are a 7M period
+                    // apart, and the specification puts them at named
+                    // edges: sampling starts "on the falling edge of 7M
+                    // between S4 and S5" -- the fall that begins S5 --
+                    // and "the controller latches data on the falling
+                    // 7M edge between S6 and S7", which is the next
+                    // falling edge after that. A controller that
+                    // latched at the sampling edge would take the data
+                    // a whole bus clock before the card is required to
+                    // have it there, which works on the bench with a
+                    // fast card and fails on a slow one.
+                    if (c7m_fall) begin
+                        if (taking) begin
+                            dlatch_q <= 1'b1;
+                            ccs_q    <= 1'b0;
+                            ds_q     <= 4'b1111;
+                            // "Shortly thereafter, the controller
+                            // negates /DTACK (when controlling it),
+                            // DOE, and tri-states the data bus."
+                            adtack_q <= 1'b0;
+                            doe_q    <= 1'b0;
+                            taking   <= 1'b0;
+                            ph       <= P_DATA;  // waiting for /FCS
+                        end else if (~dtack_n || adtack_q) begin
+                            // Answered: this cycle ends at the next
+                            // falling edge, S7's.
+                            taking <= 1'b1;
+                        end
+                    end
+                end
             end
             endcase
         end
@@ -175,20 +416,114 @@ module superbuster #(
 
     assign phase      = ph;
     assign addr_latch = latch_q;
-    assign mtack_n    = ~mtack_q;
+    assign data_latch = dlatch_q;
 
-    // THE DATA BUFFERS ARE OFF DURING THE ADDRESS PHASE. That is the
-    // one rule in this module that is not a guess: the address is on
-    // the same wires, so enabling the data buffers would have two
+    // §3.6: "A Zorro II space access will cause A8-A23 to remain
+    // asserted, rather than being tri-stated along with A24-A31, as the
+    // Zorro III cycle normally does." A Zorro II card's address pins
+    // are not multiplexed, so if the low address went away with the
+    // rest the card would have nothing to decode.
+    assign addr_hold = ~fcs_n & ~z3_cycle;
+
+    assign mtcr_n = ~mtcr_q;
+
+    // THE DATA BUFFERS ARE OFF DURING THE ADDRESS PHASE, and this is
+    // the one rule here that needed no document: the address is on the
+    // same wires, so enabling the data buffers then would have two
     // things driving them.
-    assign doe = (ph == P_DATA) | (ph == P_MULTI);
+    //
+    // ...and off outside a cycle altogether, which is why /FCS gates
+    // the registered enable rather than the state machine clearing it
+    // one clock later: a buffer left on after the cycle frame has gone
+    // is driving a bus whose next owner has already been granted it.
+    assign doe = doe_q & ~fcs_n;
 
-    // Direction follows R/W, as on Zorro II.
+    // Direction follows R/W.
     assign ddir = rw;
 
-    // The Zorro II strobe is passed through, because a Zorro II card in
-    // an A3000 slot still expects /AS to arrive.
-    assign ccs_n = z3_cycle ? 1'b1 : as_n;
+    assign ccs_n = ~ccs_q;
+    assign ds_n  = ds_q;
+
+    assign auto_dtack_n = ~adtack_q;
+
+    // /BERR for a bus collision while it lasts, and for a timed-out
+    // cycle until the cycle ends.
+    assign berr_n = ~(collision | berr_q);
+
+    // ---- Zorro III registration (§3.4) ----------------------------------------
+    //
+    // "In order to register with the bus controller as a bus master, a
+    // PIC asserts its private /BRN strobe on the rising edge of the 7M
+    // clock, and negates it on the next rising edge."
+    //
+    // So a Zorro III master's request is a PULSE, where a Zorro II
+    // master's is a level -- and that is the only way a backplane can
+    // tell the two kinds of card apart. Unregistering is the same
+    // pulse: the bit toggles.
+    //
+    // A grant buys ONE FULL CYCLE, with any number of short cycles
+    // inside it, and "/BGN is negated shortly after the master asserts
+    // /FCS unless the bus controller is planning to grant multiple full
+    // cycles" -- which only a locked bus forces. A bus timeout
+    // unregisters the master whose cycle timed out, "this guarantees
+    // that an inactive registered master can't drag down the system".
+    logic [SLOTS-1:0] br_at_7m, br_prev;
+    logic [SLOTS-1:0] reg_q;
+    logic [2:0]       grant_q;
+
+    always_ff @(posedge clk) begin
+        if (rst) begin
+            br_at_7m <= {SLOTS{1'b1}};
+            br_prev  <= {SLOTS{1'b1}};
+            reg_q    <= '0;
+            grant_q  <= 3'd0;
+        end else begin
+        if (c7m_rise) begin
+            br_prev  <= br_at_7m;
+            br_at_7m <= br_n;
+            for (int i = 0; i < SLOTS; i++) begin
+                // A request that was asserted on one rising edge and
+                // gone on the next: the registration strobe. Sampled at
+                // 7M and not at the core clock, because that is the
+                // clock the specification names and a level held for
+                // several core clocks is a Zorro II request, not this.
+                if (!br_at_7m[i] && br_prev[i])
+                    reg_q[i] <= ~reg_q[i];
+            end
+            // Round robin over the registered masters, one full cycle
+            // each. Starting the search above the current holder is
+            // what makes it fair: a fixed priority would let slot 1
+            // starve slot 7 forever, which the specification is
+            // explicit about avoiding.
+            if (fcs_n) begin
+                for (int k = SLOTS; k > 0; k--) begin
+                    // The slot `k` places after whoever holds the
+                    // grant, wrapping; kept the width of the slot
+                    // index, as in Buster, so there are no unused top
+                    // bits to explain away. Counting down means the
+                    // nearest registered slot is the one that sticks.
+                    logic [2:0] i;
+                    i = 3'((int'({1'b0, grant_q}) + k) % SLOTS);
+                    if (reg_q[i]) grant_q <= i;
+                end
+            end
+        end
+
+        // A timed-out cycle unregisters its master, and this is NOT in
+        // the 7M branch above: the end of a cycle is asynchronous to
+        // 7M, and when the two coincided the registration sampling won
+        // and the unregistering was lost -- which is a dead card
+        // keeping its place in the schedule forever. Written after the
+        // branch so that it wins on a tie, which is the behaviour the
+        // specification asks for: the guarantee is that an inactive
+        // master CANNOT drag the system down.
+        if (berr_q && fcs_rise)
+            reg_q[grant_q] <= 1'b0;
+        end
+    end
+
+    assign registered = reg_q;
+    assign granted    = grant_q;
 
 endmodule
 

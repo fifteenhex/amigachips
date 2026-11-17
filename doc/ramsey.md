@@ -102,11 +102,57 @@ The rate comes from the control register (154, 238 or 380 cycles, or
 off) and a refresh is a /RAS-only cycle — the DRAM's own counter
 supplies the row.
 
+## /STERM, and the cache's hold-off on /WAIT
+
+Both of these are **documented**, in the *A4000/A3000 Hardware Developer
+Notes* §11.1, which is the one place this project has found that says
+what Ramsey's termination pins do.
+
+**/STERM** is the 68030's *synchronous* termination: data is latched on
+the next rising clock edge and the cycle is two clocks rather than
+three. It is why motherboard RAM is faster than anything on the
+expansion bus, and here it is the pin form of `mem_ack` — one decision,
+not two, because a second generator for it would be a copy no mutation
+could tell from the original.
+
+**/WAIT** is a local-bus cache's hold-off, and the document is quotable:
+
+> Asserting this signal will disable address decoding of onboard Fast
+> RAM by the RAMSEY chip and Zorro II/III bus accesses by the BUSTER
+> chip… Assertion of /WAIT will keep /STERM, /CBACK, etc. tristated by
+> BUSTER or RAMSEY and may be controlled by the cache control logic.
+
+Two things follow, and each is a check:
+
+* **the decode is disabled, not just the answer.** A core that started
+  the access and withheld the acknowledgement would strobe /RAS on a row
+  the cache was about to supply from its own copy — and the rerun would
+  then find the page open on the wrong row. So `/WAIT` is tested where
+  the access *starts*.
+* **/CBACK and /STERM are tri-state, not open drain.** This project had
+  /CBACK open-drained on the reasoning that more than one memory might
+  answer a burst request; "tristated by BUSTER or RAMSEY" settles it,
+  and the pad layer now has one enable for the pair, driven by `/WAIT`.
+
+The reason for all of it is a number the same section gives: a 68030
+allows **18 ns** to decide a cache hit, which is not enough, so a cache
+asserts /STERM before it knows and reruns the cycle with /HALT and /BERR
+if it missed. That only works if Ramsey is not also driving the pin.
+
+The scope of /WAIT is the RAM decode. Ramsey's own registers at
+`$00DE0003` and `$00DE0043` still answer under it, which is checked —
+a cache claiming an address in fast RAM has nothing to say about the
+control register.
+
 ## What is not implemented
 
 Nothing in the register set. What is outside it:
 
 **The pad layer's pin numbering**, as for every chip here but two.
+
+**The DMA counter** that `/DMAEN` turns on, which the Developer Notes
+§12.8 lists as an A4000 local bus slot signal and marks "Reserved".
+What it counts is not stated anywhere found.
 
 ## Open questions
 
@@ -120,3 +166,11 @@ Nothing in the register set. What is outside it:
    open.** This core answers on the strength of the mode bit alone,
    which is what the CPU's protocol allows but may not be what the chip
    does.
+4. **Whether /STERM is asserted for a register access** as well as for
+   RAM. This core terminates RAM accesses synchronously and leaves the
+   register cycle to Fat Gary's /DSACK, which is where the A3000's
+   8-bit port sizing lives — but nothing read so far says so.
+5. **How quickly /WAIT must arrive.** The document says "less than 10 ns
+   after address valid" for the cache's own purposes; in a synchronous
+   core it is sampled where the access would start, which is the right
+   behaviour and not the right timing.
