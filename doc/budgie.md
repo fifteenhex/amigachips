@@ -19,15 +19,19 @@ over, and each time the net names say exactly what:
    is Alice's, as it is on every Amiga; Budgie splits her strobes.
    *Implemented.*
 2. **It is the 32-to-16 bridge.** `D(0:31)` faces the CPU, `DRD(0:31)`
-   the chip RAM — and `XD(0:15)` faces the chipset, with `XEN_` and
-   `_BGACK`. So the narrowing an A4000 gives to Bridgette
-   ([bridgette.md](bridgette.md)) is Budgie's here. **Not
-   implemented** — a recorded gap, and not a blocked one.
-3. **It is the clock generator.** `OSC` and `C28MHz` in; `CPUCLK`,
-   `CDAC_`, `C7MHz`, `CCK`, `CCK_4`, `XCLK` and `XCLKEN_` out. That is
-   the same tree Fat Gary makes on an A3000, pin for pin — see
-   [fatgary.md](fatgary.md), where it *is* implemented. **Not
-   implemented here.**
+   the chip RAM — and `XD(0:15)` faces the chipset, with `XEN_`,
+   `UDS_`, `LDS_`, `DS_`, `SIZE_0/1`, `A(0)`, `A(1)` and `R_W`. So the
+   narrowing an A4000 gives to Bridgette
+   ([bridgette.md](bridgette.md)) is Budgie's here, strobes and all.
+   **Implemented**: `rtl/budgie/budgie_xbus.sv`, 26 checks, 19
+   mutations.
+3. **It is the clock generator.** `OSC` and `C28MHz` in and out;
+   `CPUCLK`, `CDAC_`, `C7MHz`, `CCK`, `CCK_4` out; `XCLK` and
+   `XCLKEN_` in. That is the same tree Fat Gary makes on an A3000 —
+   see [fatgary.md](fatgary.md) — one division further down, because
+   Budgie is given the 28 MHz crystal where Fat Gary is given 14.
+   **Implemented**: `rtl/budgie/budgie_clocks.sv`, 14 checks, 14
+   mutations.
 
 The A1200 has a 32-bit CPU (a 68EC020), a 16-bit chipset, no Zorro bus,
 and [Gayle](../rtl/gayle/gayle.sv) for its IDE and PCMCIA. What is left
@@ -169,6 +173,39 @@ mutation suite says so.
 **DRA(0)**, the one DRAM address bit Budgie supplies where Alice
 supplies the rest. What it does is not guessable from the name.
 
+## The chipset's side: /UDS and /LDS from SIZE and A0
+
+`rtl/budgie/budgie_xbus.sv`. The rule is a page of 68030
+dynamic-bus-sizing reasoning and it is worked out once, in
+[bridgette.md](bridgette.md#the-two-ways-of-saying-it) — the A3000 does
+the same job in discrete logic and this project models that too, so
+there is one derivation and two implementations. The four lines are
+written out in both rather than shared, because the two are different
+silicon that happen to contain the same rule; each has its own
+mutation suite, so each is verified.
+
+What is Budgie's own and Bridgette has no equivalent of is **/DBR**:
+the strobes, the buffer enable and the data drivers are all suppressed
+while Alice is using the chip bus, because the chipset is already being
+driven by somebody else. A core that asserted /UDS there would have two
+things talking to Denise at once.
+
+## The clock tree
+
+`rtl/budgie/budgie_clocks.sv`. Three divider stages where Fat Gary has
+two, because `OSC` and `C28MHz` are both on this package: 28 → 14
+(CPUCLK) → 7 (C7MHz) → 3.5 (CCK). A two-bit divider here would make a
+14 MHz C7MHz and a chipset running at twice its design rate, which is
+why the testbench counts the rates **against the oscillator** rather
+than against each other — every ratio is right in that mistake and
+every rate is wrong.
+
+Having the 28 MHz source also means `CDAC_` can be a true quarter-period
+shift of C7MHz, where Fat Gary, given 14 MHz, can only invert 7M. See
+the open questions: whether the real part does the quarter shift is an
+assumption, and the argument for it is that `CDAC_` and `C7MHz` are
+separate pins, which a half-period shift would make redundant.
+
 ## Open questions
 
 1. **Where the trapdoor card's RAM sits.** `$08000000` is the usual
@@ -196,7 +233,20 @@ supplies the rest. What it does is not guessable from the name.
    where Alice supplies the rest. Not guessable from the name, and
    Akiko has `DRA(0)`, `DRA(1)` *and* `BDRA(1)`, which makes it less
    guessable rather than more.
-9. **Whether `XSTORED`-style latching applies here too.** Budgie has
-   no equivalent pin, so its 32-to-16 path is presumably transparent
-   where Bridgette's is latched — worth knowing before implementing
-   item 2 above.
+9. ~~**Whether `XSTORED`-style latching applies here too.**~~ Budgie
+   has no equivalent pin, so its 32-to-16 path is transparent where
+   Bridgette's is latched, and `budgie_xbus.sv` is written that way.
+10. **Whether `CDAC_` is a quarter-period shift of C7MHz or a half.**
+    A half makes it the same waveform as `C7MHz`, which would make one
+    of the two pins pointless; a quarter is what the core does and is
+    an assumption. One scope probe on a real A1200 settles it, and
+    this project has neither the board nor the scope.
+11. **Whether `CCK_4` is CCK a quarter of a period out of phase** —
+    Fat Gary's `CCKQ`, which is the signal the chipset needs — **or CCK
+    divided by four**, 887 kHz, which nothing in the machine has an
+    obvious use for. The first is implemented. Same remark about the
+    scope.
+12. **Whether `XCLK` and `XCLKEN_` are inputs**, as Fat Gary's are.
+    The symbol does not draw directions and the names match Fat Gary's
+    exactly, which is the argument; it is still an argument from a
+    name.

@@ -1,19 +1,30 @@
 # Bridgette 8242 — the bus buffer
 
-Status: **core, pads and a complete pin table** — 23 checks, 15
-mutations, 5 cells / 0 flops. Verified in simulation only.
-`rtl/bridgette/bridgette.sv`.
+Status: **two cores, both with pads, and a complete pin table.**
 
-Pads and pinout: `rtl/bridgette/bridgette_pins.sv` — **100 of 100
-pins**, from the **A4000** Rev B schematic, where U250 is drawn in two
-halves ("chip half" on sheet 6, "expansion half" on sheet 13), read off
-with `tools/sym_find.py` and merged with `tools/sym_merge.py`, no
-conflicts. It is *not* on the A3000 Rev 9 — that schematic has no
-symbol with the name and its `BRIDGE_DIR` and `_BRIDGE` nets drive
-discrete buffers, which is why an A3000 Rev 9 has the function and not
-the chip. See [pads.md](pads.md).
+| Core | What it is | Checks | Mutations |
+|---|---|---|---|
+| `rtl/bridgette/bridgette_8242.sv` | **the part**: a three-bus latching switch, as the 100-pin table describes it | 38 | 25 |
+| `rtl/bridgette/bridgette.sv` | **the function**: the A3000's 32-bit CPU reaching a 16-bit chipset, /UDS and /LDS synthesised from SIZ and A0 | 23 | 15 |
 
-## What the pinout says, and what it costs this core
+Verified in simulation only. Pads: `bridgette_8242_pins.sv`, which
+carries the pin table, and `bridgette_pins.sv`.
+
+Pinout: **100 of 100 pins**, from the **A4000** Rev B schematic, where
+U250 is drawn in two halves ("chip half" on sheet 6, "Expansion half of
+BRIDGETTE" on sheet 13), located with `tools/sym_find.py` and merged
+with `tools/sym_merge.py`, no conflicts. It is *not* on the A3000 Rev 9
+— that schematic has no symbol with the name and its `BRIDGE_DIR` and
+`_BRIDGE` nets drive discrete buffers, which is why an A3000 Rev 9 has
+the function and not the chip. See [pads.md](pads.md).
+
+**Why two cores.** The function is real and an A3000 does it; the part
+is a different thing, and the pin table is what showed that. Keeping
+both is the same pattern as `gayle`/`gayle_a600` and
+`agnus_fat`/`agnus_alice`: one chip's name over two things that are
+genuinely different, each with its own testbench and mutation suite.
+
+## What the pinout says
 
 **The package has three data buses, not two**, and no data strobes at
 all:
@@ -25,7 +36,8 @@ all:
 | expansion | `XD(0:15)` | `XDIR`, `_XOEL`, `_XOEH`, `XSTORED`, `XCLK` |
 
 Three things follow, and the first two contradict what this file said
-before the table was read:
+before the table was read — which is why there are now two cores and
+not one:
 
 1. **The 16-bit side is Zorro, not the chipset.** On an A4000 the chip
    bus is 32 bits wide like everything else — that is where AGA's
@@ -42,16 +54,54 @@ before the table was read:
    `_CLATCH` on the chip side and `XCLK` on the expansion side are
    clocks, and a core with no flip-flops cannot be it.
 
-**RECORDED GAP.** The core below models the A3000's *function* — a
-32-bit CPU talking to a 16-bit chipset through synthesised /UDS and
-/LDS — which is real work that an A3000 Rev 9 does in discrete logic,
-and is a correct model of that. It is **not** a model of the A4000's
-8242, whose pins say it is a three-bus latching switch. Replacing it
-with one is the outstanding behavioural item for this chip; the
-section below is kept because the 68030 byte-lane rule it works out is
-needed either way, by whatever generates the chip bus's strobes.
+## The part: a three-bus latching switch
 
-## The two ways of saying it
+`rtl/bridgette/bridgette_8242.sv`. **The absence on the package is the
+design.** A chip with no address pin, no SIZ, no R/W and no /AS cannot
+decide anything — there is nothing on its pins to decide *from*. So
+every control pin is an input, the chip is a pure slave, and its whole
+behaviour is a switch matrix of **four 16-bit paths**:
+
+| Path | From | To | Enable | Direction |
+|---|---|---|---|---|
+| C low | `PD(15:0)` | `CD(15:0)` | `_COEL` | `CDIR` |
+| C high | `PD(31:16)` | `CD(31:16)` | `_COEH` | `CDIR` |
+| X low | `PD(15:0)` | `XD(15:0)` | `_XOEL` | `XDIR` |
+| X high | `PD(31:16)` | `XD(15:0)` | `_XOEH` | `XDIR` |
+
+Two enables on a side, and a 16-bit bus has no two halves to enable —
+so they are not "this side's halves", they are **which half of the
+32-bit word this side talks to**. That is what makes a longword cross
+the expansion bus in two transfers, and what lets a 16-bit card write
+into one half of 32-bit chip RAM and leave the other alone.
+
+`_CBR` with `CBR_DIR` takes the processor out of it: while it is
+asserted the transfer is between the chip bus and the expansion bus, in
+the direction `CBR_DIR` gives, and `PD` is not driven at all. A core
+that drove it there would put this chip's output stage against the
+CPU's during somebody else's DMA.
+
+`_CLATCH` and `XCLK` are the two clocks, and the chip has no other —
+which is why the core captures on an edge the board supplies rather
+than on a local clock. The latches are what the testbench tests
+hardest: **a transparent path passes every routing check** and fails
+only when the source changes under the hold, so that is the case the
+mutation suite makes sure can fail.
+
+What is inferred, and how strongly, is listed at the top of the core.
+The two weakest are what `_CBR`/`CBR_DIR` mean and which direction
+`XSTORED` points, both of which are open questions below. The
+strongest — that every control pin is an input — is not really an
+inference at all: it is what is left once you notice what the chip
+cannot possibly do.
+
+## The function: /UDS and /LDS from SIZ and A0
+
+`rtl/bridgette/bridgette.sv`, and the rest of this file. The byte-lane
+rule it works out is needed either way, by whatever generates the chip
+bus's strobes.
+
+### The two ways of saying it
 
 | | |
 |---|---|
@@ -88,13 +138,13 @@ means it works until somebody runs a C compiler's output.
 **SIZ = 00 is a LONG WORD, not "nothing".** A core that reads zero as
 the small case gets three sizes out of four right.
 
-## When the strobes may happen at all
+### When the strobes may happen at all
 
 They are what tell a custom chip to look at the bus, so a cycle to fast
 RAM must not produce them — two things would answer. Both conditions
 are needed: a cycle (/AS) *and* a cycle to the chipset.
 
-## The data path
+### The data path
 
 A straight through-connection of the **upper half word**, because that
 is where a 16-bit port lives on this CPU: the chip bus's D15..D0 are the

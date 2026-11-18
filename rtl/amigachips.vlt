@@ -237,3 +237,13 @@ lint_off -rule UNUSEDSIGNAL -file "*/ramsey_pins.sv" -match "*'dram_addr'[10]*"
 // signal and its complement, so the loop Verilator traces has no live
 // path through it.
 lint_off -rule UNOPTFLAT -file "*/budgie_pins.sv"
+
+// And once more for the 8242. The loop Verilator traces leaves the
+// chip bus, crosses the latch and the processor-side driver, and comes
+// back; for it to be live the chip bus would have to be driving PD and
+// PD driving the chip bus at the same instant. The two pad drivers are
+// gated by chip_src and its complement: pd_oe needs the chip bus to be
+// the SOURCE and cd_oe needs it to be the DESTINATION. The expansion
+// side cannot close a loop at all, because from_x comes out of a flop
+// clocked by XCLK.
+lint_off -rule UNOPTFLAT -file "*/bridgette_8242_pins.sv"

@@ -164,11 +164,19 @@ pin tables are what made them visible:
 * **Akiko's memory controller, selects and I/O.** The same job
   `rtl/budgie/budgie.sv` does, on a package that has the pins for it.
   Not blocked on anything.
-* **Budgie's 32-to-16 bridge and its clock tree.** The clock tree is
-  the same one `rtl/fatgary/fatgary.sv` already makes. Not blocked.
-* **Bridgette's real part.** The core models the A3000's *function*
-  correctly and is not a model of the A4000's 8242, which the pins say
-  is a three-bus latching switch. Not blocked.
+* ~~**Budgie's 32-to-16 bridge and its clock tree.**~~ **Closed:**
+  `rtl/budgie/budgie_xbus.sv` makes /UDS and /LDS from SIZE and A0 and
+  narrows the 32-bit bus to XD(0:15), with /DBR suppressing the lot
+  while Alice has the chip bus (26 checks, 19 mutations); and
+  `rtl/budgie/budgie_clocks.sv` is the nine-pin clock tree, three
+  divider stages rather than Fat Gary's two because this chip is given
+  the 28 MHz crystal (14 checks, 14 mutations).
+* ~~**Bridgette's real part.**~~ **Closed:**
+  `rtl/bridgette/bridgette_8242.sv` is the 8242 as its 100 pins
+  describe it — four 16-bit paths, two latches, and /CBR taking the
+  processor out of a chip-to-expansion transfer. 42 checks, 25
+  mutations. `bridgette.sv` stays as the A3000's function, which is a
+  different and also real thing.
 
 Only one gap in the whole list is blocked on a document that does not
 exist: **Akiko's CD register map**. Its eleven pins are known, so the
@@ -187,7 +195,7 @@ happen is not published anywhere citable.
 | **Fat Agnus** | 8370 / 8371 | Agnus plus a DRAM controller and clock generation, 512K chip RAM | ✓ | ✓ | ✓ | — |
 | **Buster** | 5721 (?) | Zorro II arbitration and bus buffers | ✓ | ✓ | ✓* | /SLAVEn and XRDY on an A2000, if they pass through here |
 | **Keyboard MCU** | 6500/1, 6570-036 | the KDAT/KCLK protocol into CIA-A, the handshake and resend, the reset warning | ✓ | ✓ | ✓ | which port bits carry KCLK and KDAT (mask ROM and keyboard wiring) |
-| **Bridgette** | 8242 (?) | A4000 bus buffer: /UDS and /LDS from SIZ and A0, byte lanes | ✓ | ✓ | ✓ | the real part is a three-bus latching switch ([why](bridgette.md#what-the-pinout-says-and-what-it-costs-this-core)); the 8-bit ports' byte lanes |
+| **Bridgette** | 8242 (?) | A4000 three-bus latching switch (PD/CD/XD, half enables, /CBR); and the A3000's function, /UDS and /LDS from SIZ and A0 | ✓ | ✓ | ✓ | what /CBR and CBR_DIR mean; which way XSTORED points; the 8-bit ports' byte lanes |
 
 Docs: [cia8520](cia8520.md), [gary5719](gary5719.md),
 [paula8364](paula8364.md), [denise8362](denise8362.md),
@@ -202,7 +210,7 @@ Docs: [cia8520](cia8520.md), [gary5719](gary5719.md),
 | **Fat(ter) Agnus** | 8372A / 8375 | 1 MB or 2 MB chip RAM, the programmable beam, DIWHIGH | ✓ | ✓ | ✓* | BEAMCON0's sync polarities, HCENTER |
 | **Super Denise** | 8373 | border blank, sprites in the border, KILLEHB, super-hires, the genlock bits and /ZD | ✓ | ✓ | ✓ | ZDCTL/ZDBPSEL (a bitplane as the keying source) |
 | **Gayle** | 5721 / 391010 (?) | Gary's job on an A600/A1200, plus IDE, PCMCIA and ROM mapping, /DSACK and /DTACK | ✓ | ✓ | ✓* | the PCMCIA card-status pins, the IDE strobes |
-| **Budgie** | 391425 | A1200 decode, port sizes, holding the CPU off the chip bus, Alice's strobes fanned out, the 32-bit data path | ✓ | ✓ | ✓ | the 32-to-16 bridge to XD(0:15) and the clock tree ([why](budgie.md)); DRA(0); CAS_XX_ |
+| **Budgie** | 391425 | A1200 decode, port sizes, holding the CPU off the chip bus, Alice's strobes fanned out, the 32-bit data path, the chipset's 16-bit bus and strobes, the clock tree | ✓ | ✓ | ✓ | DRA(0); CAS_XX_; whether CDAC_ is a quarter shift or a half |
 | **Fat Gary** | 390540 | A3000/A4000 32-bit decode, port sizes, the bus timeout, /RAMSLOT and /FPUCS, the clocks | ✓ | ✓ | ✓ | the four byte strobes, the single data pin |
 | **Ramsey** | 390541 | A3000/A4000 DRAM controller: page mode, refresh, 68030 burst cycles, /STERM and /WAIT, four banks, four byte lanes | ✓ | ✓ | ✓ | the DMA counter /DMAEN turns on |
 | **Super Buster** | 390539 | Zorro III: the multiplexed cycle, multiple transfers, the bus collision, Zorro II timing, registration | ✓ | ✓ | ✓ | quick interrupts, bus locking, /CIIN and /WAIT, the buffer control set |

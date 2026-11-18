@@ -44,7 +44,7 @@ BLOCKS := cia8520 cia8520_bus gary5719 \
           agnus_beam agnus_copper agnus_blitter agnus_dma \
           agnus_bpldma agnus_ptrdma agnus_sprdma \
           agnus8367 agnus_fat agnus_ecs agnus_alice \
-          kbd6570 gayle gayle_a600 akiko ramsey dmac dmac_a3000 fatgary amber buster superbuster bridgette budgie
+          kbd6570 gayle gayle_a600 akiko ramsey dmac dmac_a3000 fatgary amber buster superbuster bridgette bridgette_8242 budgie budgie_clocks budgie_xbus
 
 CIA_CORE := rtl/cia8520/cia8520.sv \
             rtl/cia8520/cia8520_timer.sv \
@@ -71,7 +71,10 @@ SRC_amber         := rtl/amber/amber.sv
 SRC_buster        := rtl/buster/buster.sv
 SRC_superbuster   := rtl/superbuster/superbuster.sv $(SRC_buster)
 SRC_bridgette     := rtl/bridgette/bridgette.sv
+SRC_bridgette_8242 := rtl/bridgette/bridgette_8242.sv
 SRC_budgie        := rtl/budgie/budgie.sv
+SRC_budgie_clocks := rtl/budgie/budgie_clocks.sv
+SRC_budgie_xbus   := rtl/budgie/budgie_xbus.sv
 SRC_dmac          := rtl/dmac/dmac.sv
 SRC_dmac_a3000    := rtl/dmac/dmac_a3000.sv $(SRC_dmac)
 
@@ -140,7 +143,7 @@ SRC_paula8364   := rtl/paula8364/paula8364.sv \
 # only, the numbering being absent. See doc/pads.md.
 PINS := cia8520_pins gary5719_pins ramsey_pins fatgary_pins \
         buster_pins gayle_pins kbd6570_pins akiko_pins \
-        dmac_pins superbuster_pins bridgette_pins budgie_pins \
+        dmac_pins superbuster_pins bridgette_pins bridgette_8242_pins budgie_pins \
         amber_pins paula8364_pins denise8362_pins \
         denise_super_pins denise_lisa_pins agnus8367_pins \
         agnus_fat_pins agnus_ecs_pins agnus_alice_pins
@@ -157,7 +160,9 @@ SRC_kbd6570_pins  := $(SRC_kbd6570) rtl/kbd6570/kbd6570_pins.sv
 SRC_akiko_pins    := $(SRC_akiko) rtl/akiko/akiko_pins.sv
 SRC_dmac_pins     := $(SRC_dmac) rtl/dmac/dmac_pins.sv
 SRC_bridgette_pins := $(SRC_bridgette) rtl/bridgette/bridgette_pins.sv
-SRC_budgie_pins   := $(SRC_budgie) rtl/budgie/budgie_pins.sv
+SRC_bridgette_8242_pins := $(SRC_bridgette_8242) rtl/bridgette/bridgette_8242_pins.sv
+SRC_budgie_pins   := $(SRC_budgie) $(SRC_budgie_clocks) \
+                     $(SRC_budgie_xbus) rtl/budgie/budgie_pins.sv
 SRC_amber_pins    := $(SRC_amber) rtl/amber/amber_pins.sv
 SRC_paula8364_pins := $(SRC_paula8364) rtl/paula8364/paula8364_pins.sv
 SRC_denise8362_pins := $(SRC_denise8362) \

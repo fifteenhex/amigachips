@@ -127,9 +127,18 @@ module budgie_pins #(
     parameter logic [31:24] FAST_RAM_TOP  = 8'h0F,
     parameter int           ROM_32BIT     = 1
 ) (
+    // ---- the oscillator, which is this chip's clock domain ----
+    //
+    // OSC (94) is the 28.37516 MHz crystal and C28MHz (95) is it
+    // buffered, so the core runs on the oscillator itself rather than
+    // on a divided copy. See rtl/budgie/budgie_clocks.sv.
+    input  var  logic        osc,
+    input  var  logic        rst,
+
     // ---- the cycle ----
     input  var  logic [31:0] a,
     input  var  logic        as_n,
+    input  var  logic        ds_n,
     input  var  logic        bgack_n,
     input  var  logic        dbr_n,        // Alice is using the chip bus
     input  var  logic        ovl,
@@ -173,6 +182,36 @@ module budgie_pins #(
     inout  tri   logic [31:0] d,          // the CPU's
     inout  tri   logic [31:0] drd,        // the chip RAM's
     input  var  logic         rw,
+
+    // ---- the chipset's 16-bit bus, XD(0:15) ----
+    //
+    // The other half of this chip's data path, and the one this
+    // wrapper did not have until the pin table turned up: the CPU's
+    // bus is 32 bits and the chipset's is 16, and the narrowing is
+    // Budgie's. Tri-state, driven on a write to the chipset and on
+    // nothing else; /UDS and /LDS are push-pull, nobody else drives
+    // them, and /XEN is the chipset-side buffers' enable.
+    inout  tri   logic [15:0] xd,
+    output wire logic        uds_n,
+    output wire logic        lds_n,
+    output wire logic        xen_n,
+
+    // ---- the clock tree, push-pull, one driver each ----
+    //
+    // A clock with two drivers is worse than a strobe with two: the
+    // whole machine is timed off these. XCLK and /XCLKEN come IN, for
+    // genlock, and `osc_sel` says which source the design should be
+    // using -- the switching belongs in a clock manager and not in
+    // logic. See rtl/budgie/budgie_clocks.sv.
+    input  var  logic        xclk,
+    input  var  logic        xclken_n,
+    output wire logic        osc_sel,
+    output wire logic        c28m,
+    output wire logic        cpuclk,
+    output wire logic        c7m,
+    output wire logic        cdac_n,
+    output wire logic        cck,
+    output wire logic        cck_4,
 
     // ---- cycle termination, shared with every other responder ----
     output wire logic [1:0]  dsack_n,      // open drain
@@ -226,8 +265,65 @@ module budgie_pins #(
         .waiting      (waiting)
     );
 
-    assign d   = cpu_doe ? cpu_dout : 32'bz;
+    // ---- the chipset's side -------------------------------------------
+    logic [31:0] x_cpu_dout;
+    logic [15:0] x_dout;
+    logic        x_cpu_doe, x_doe;
+
+    budgie_xbus u_xbus (
+        .as_n     (as_n),
+        .ds_n     (ds_n),
+        .rw       (rw),
+        .siz      (siz),
+        .a0       (a1a0[0]),
+        .rga_n    (rga_n),
+        .dbr_n    (dbr_n),
+        .cpu_din  (d),
+        .cpu_dout (x_cpu_dout),
+        .cpu_doe  (x_cpu_doe),
+        .x_din    (xd),
+        .x_dout   (x_dout),
+        .x_doe    (x_doe),
+        .uds_n    (uds_n),
+        .lds_n    (lds_n),
+        .xen_n    (xen_n)
+    );
+
+    // ---- the clock tree -----------------------------------------------
+    //
+    // XCLK is not used in here: it is an alternative SOURCE, and a
+    // combinational mux between two free-running clocks makes a runt
+    // pulse at every changeover. `osc_sel` hands that choice to the
+    // clock manager, which is the only place it can be made safely --
+    // so XCLK goes to the FPGA's clock input and not through this
+    // module.
+    wire _unused_xclk = xclk;
+
+    budgie_clocks u_clocks (
+        .clk      (osc),
+        .rst      (rst),
+        .xclken_n (xclken_n),
+        .osc_sel  (osc_sel),
+        .c28m     (c28m),
+        .cpuclk   (cpuclk),
+        .c7m      (c7m),
+        .cdac_n   (cdac_n),
+        .cck      (cck),
+        .cck_4    (cck_4)
+    );
+
+    // The CPU's bus has TWO possible sources now -- the chip RAM and
+    // the chipset -- and they are mutually exclusive by the selects
+    // they are gated on: `cpu_doe` needs a chip RAM cycle and
+    // `x_cpu_doe` needs an RGA cycle, and the decode asserts at most
+    // one select. Driving the sum rather than choosing between them
+    // would be two sources on one bus the first time the decode went
+    // wrong, which is exactly the fault a pad layer exists to make
+    // impossible.
+    assign d   = cpu_doe     ? cpu_dout   :
+                 x_cpu_doe   ? x_cpu_dout : 32'bz;
     assign drd = ram_doe ? ram_dout : 32'bz;
+    assign xd  = x_doe   ? x_dout   : 16'bz;
 
     // Pull low or let go; never drive high. See doc/pads.md.
     assign dsack_n[1] = dsack_core_n[1] ? 1'bz : 1'b0;
