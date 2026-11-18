@@ -141,6 +141,40 @@ module superbuster #(
     output var logic [SLOTS-1:0] registered,  // who is in the schedule
     output var logic [2:0]       granted,     // and whose turn it is
 
+    // ---- the quick interrupt cycle (§3.5) ---------------------------------
+    //
+    // A Zorro III card can supply its own interrupt vector, which the
+    // Zorro II chain cannot. The controller starts an interrupt vector
+    // cycle -- FC 7, CPU space type 15, the interrupt number on A1-A3 --
+    // and runs two phases:
+    //
+    //   POLLING   every card asserting that interrupt AND holding a
+    //             vector asserts /SLAVEn. /MTCR is then negated and
+    //             they all release it. The cycle does NOT end.
+    //   VECTOR    the controller asserts ONE /SLAVEn back, with /MTCR
+    //             and /DS0 and no address. That card drives its 8-bit
+    //             vector on AD15-AD8 and /DTACK.
+    //
+    // SO /SLAVEn IS BIDIRECTIONAL, which nothing else in this chip
+    // needs and which is why it is worth saying twice: in every other
+    // cycle the cards drive it and the controller counts, and in the
+    // vector phase the controller drives one of them back. A core with
+    // /SLAVEn as a plain input cannot run this cycle at all.
+    //
+    // The space decode arrives pre-decoded, as `z3_cycle` and
+    // `local_cycle` do -- the pin table's _IOZ2, _MEMZ2, _ADDRZ3 and
+    // _BIGZ are the same information on pins this core does not have.
+    input  var logic             ivec_cycle,  // FC 7, CPU space type 15
+    // A1-A3: which interrupt. Accepted and NOT used, and that is the
+    // division of labour the specification describes rather than an
+    // omission: "every card asserting that interrupt and holding a
+    // vector asserts /SLAVEn" -- the CARD decodes the number. The
+    // controller's part is to run the cycle and pick one answer.
+    input  var logic [2:0]       int_num,
+    output var logic [SLOTS-1:0] slave_out_n, // the controller's turn
+    output var logic [SLOTS-1:0] slave_oe,    // ...and when it is
+    output var logic             ds0_n,       // the vector phase's strobe
+
     // ---- the buffer control set ------------------------------------------
     //
     // The real part drives the address and data transceivers
@@ -166,7 +200,7 @@ module superbuster #(
     output var logic             dblt,        // latch the data
 
     // ---- for a testbench, and for anyone debugging a backplane ----
-    output var logic [2:0]       phase
+    output var logic [3:0]       phase
 );
 
     // ---- the Zorro II arbiter ------------------------------------------------
@@ -235,19 +269,27 @@ module superbuster #(
     // P_SHORT   a short cycle of a multiple transfer (§3.3)
     // the Z2_* states are the Zorro II cycle inscribed in a Zorro III
     //           one (§3.6), which is synchronous and counts S-states.
-    typedef enum logic [2:0] {
-        P_IDLE  = 3'd0,
-        P_ADDR  = 3'd1,
-        P_DATA  = 3'd2,
-        P_SHORT = 3'd3,
-        Z2_SYNC = 3'd4,   // /FCS seen, waiting for the CDAC edge
-        Z2_S3   = 3'd5,   // /CCS out on rising 7M
-        Z2_S4   = 3'd6,   // DOE, the write strobes, the automatic /DTACK
-        Z2_WAIT = 3'd7    // sampling /DTACK, one wait state per clock
+    typedef enum logic [3:0] {
+        P_IDLE  = 4'd0,
+        P_ADDR  = 4'd1,
+        P_DATA  = 4'd2,
+        P_SHORT = 4'd3,
+        Z2_SYNC = 4'd4,   // /FCS seen, waiting for the CDAC edge
+        Z2_S3   = 4'd5,   // /CCS out on rising 7M
+        Z2_S4   = 4'd6,   // DOE, the write strobes, the automatic /DTACK
+        Z2_WAIT = 4'd7,   // sampling /DTACK, one wait state per clock
                           // (and then S6-S7, where the data is taken)
+        // ---- the quick interrupt cycle (§3.5) ----
+        P_IPOLL = 4'd8,   // every card with a vector answers
+        P_IVEC  = 4'd9    // one of them is asked for it
     } phase_t;
 
     phase_t ph;
+
+    // The quick interrupt cycle's own state: who answered the poll,
+    // and a counter for its two short timeouts.
+    logic [SLOTS-1:0] ivec_answers;
+    logic [3:0]       ivec_cnt;
 
     logic       latch_q, dlatch_q;
     logic       mtcr_q;
@@ -311,7 +353,17 @@ module superbuster #(
                 // at all while the cache is deciding. Checked here, at
                 // the one place a cycle begins, rather than sprinkled
                 // through the phases.
-                if (fcs_fall && wait_n) begin
+                if (fcs_fall && wait_n && ivec_cycle) begin
+                    // An interrupt vector cycle, which is neither a
+                    // Zorro III nor a Zorro II access: /MTCR goes out
+                    // with /FCS and every card with a vector for this
+                    // interrupt answers.
+                    latch_q      <= 1'b0;   // no address to latch
+                    mtcr_q       <= 1'b1;
+                    ph           <= P_IPOLL;
+                    ivec_cnt     <= '0;
+                    ivec_answers <= '0;
+                end else if (fcs_fall && wait_n) begin
                     // THE ADDRESS IS LATCHED ON /FCS FALLING (§3.1.2),
                     // whichever kind of cycle this turns out to be --
                     // the decode that decides Zorro II or Zorro III is
@@ -334,6 +386,58 @@ module superbuster #(
             end
 
             // ---- a Zorro III cycle ------------------------------------------
+            // ---- the polling phase (§3.5) --------------------------------
+            //
+            // /MTCR is negated and the cards release /SLAVEn, so the
+            // answers have to be TAKEN before that -- which is why they
+            // are latched here and not read in the next phase. A core
+            // that looked after negating /MTCR would find nobody
+            // answering and autovector a cycle a card had claimed.
+            P_IPOLL: begin
+                ivec_cnt <= ivec_cnt + 1'b1;
+                if (ivec_cnt < 4'd2) begin
+                    // THE POLL IS OPEN: accumulate the answers while
+                    // /MTCR is still asserted. ACCUMULATE and not
+                    // sample, because a card answers in its own time
+                    // and two cards need not answer on the same clock.
+                    //
+                    // And the answers must be taken BEFORE /MTCR is
+                    // negated, because the cards release /SLAVEn when
+                    // it is -- a controller that read them afterwards
+                    // would find nobody answering and autovector a
+                    // cycle a card had claimed. Which is what the first
+                    // version of this block did: it latched every
+                    // clock, so the release overwrote the answers.
+                    ivec_answers <= ivec_answers | answering;
+                end else begin
+                    // Negated; the cards let go and the answers are
+                    // frozen by the condition above.
+                    mtcr_q <= 1'b0;
+                    if (ivec_cnt >= 4'd3)
+                        // Nobody holding a vector means an autovector
+                        // interrupt, and the cycle ends. THE TIMEOUT IS
+                        // SHORT, which the specification is explicit
+                        // about: anything slow here delays the
+                        // autovector response for Zorro II interrupts
+                        // as well.
+                        ph <= (|ivec_answers) ? P_IVEC : P_IDLE;
+                end
+            end
+
+            // ---- the vector phase ----------------------------------------
+            //
+            // ONE /SLAVEn back, with /MTCR and /DS0 and no address.
+            P_IVEC: begin
+                mtcr_q <= 1'b1;
+                if (!dtack_n || ivec_cnt >= 4'd12) begin
+                    // The card has driven its vector, or has not: the
+                    // short timeout again.
+                    mtcr_q <= 1'b0;
+                    ph     <= P_IDLE;
+                end
+                ivec_cnt <= ivec_cnt + 1'b1;
+            end
+
             P_ADDR: begin
                 // "the bus master will tri-state the addressing
                 // information very shortly after /FCS is asserted" --
@@ -482,6 +586,31 @@ module superbuster #(
     end
 
     assign phase      = ph;
+
+    // ---- the vector phase's drive-back ---------------------------------------
+    //
+    // The LOWEST answering slot. The specification does not say which
+    // of several the controller should pick, so this is a choice -- and
+    // picking the lowest makes it deterministic, which matters more
+    // than which one it is: a controller that picked differently from
+    // one cycle to the next would deliver a different card's vector
+    // for the same interrupt.
+    logic [SLOTS-1:0] ivec_pick;
+    always_comb begin
+        ivec_pick = '0;
+        for (int i = SLOTS - 1; i >= 0; i--)
+            if (ivec_answers[i]) ivec_pick = SLOTS'(1) << i;
+    end
+
+    assign slave_out_n = ~ivec_pick;
+    assign slave_oe    = (ph == P_IVEC) ? ivec_pick : '0;
+
+    // /DS0 is the vector phase's strobe, and nothing else in this chip
+    // drives it: Zorro II's four byte strobes are `ds_n`.
+    assign ds0_n = ~(ph == P_IVEC);
+
+    // See the port comment: the cards decode it.
+    wire _unused_int_num = ^int_num;
     assign addr_latch = latch_q;
     assign data_latch = dlatch_q;
 

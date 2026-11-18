@@ -190,10 +190,46 @@ second copy of the same arbiter with the same bugs in it.
 
 ## What is not implemented
 
-**Quick interrupts** (§3.5): a Zorro III card supplying its own
-interrupt vector, through an interrupt vector cycle with a polling phase
-and a vector phase. The sequence is in [zorro.md](zorro.md#quick-interrupts)
-and nothing here runs it.
+~~**Quick interrupts** (§3.5)~~ — **implemented.** A Zorro III card
+supplying its own interrupt vector, which the Zorro II chain cannot.
+The sequence is in [zorro.md](zorro.md#quick-interrupts); the core runs
+it as two phases, `P_IPOLL` and `P_IVEC`.
+
+**/SLAVEn is bidirectional, and only this cycle needs it.** In every
+other cycle the cards drive it and the controller counts; in the vector
+phase the controller drives **one** of them back. A core with /SLAVEn
+as a plain input cannot run this cycle at all — which is worth saying
+because that is what this one had until the pin table showed each slot
+has its own line.
+
+**The poll must be taken before /MTCR is negated**, because the cards
+release /SLAVEn when it is. The first version of this block latched the
+answers every clock, so the release overwrote them and a cycle a card
+had claimed would have been autovectored. It accumulates now — a card
+answers in its own time and two cards need not answer on the same clock
+— and freezes before the negation. The mutation suite reinjects that
+bug.
+
+**Which of several answering cards is asked is a choice**: the
+specification does not say, and the core picks the lowest-numbered
+slot. Which one it is matters less than that it is deterministic — a
+controller that picked differently from one cycle to the next would
+deliver a different card's vector for the same interrupt.
+
+**The interrupt number on A1-A3 is accepted and not used**, and that is
+the division of labour the specification describes rather than an
+omission: "every card asserting that interrupt and holding a vector
+asserts /SLAVEn" — the *card* decodes the number, and the controller's
+part is to run the cycle and pick one answer.
+
+**Nobody answering is an autovector interrupt** and the cycle ends
+without a vector phase. The timeout is short, which §3.5 is explicit
+about: anything slow here delays the autovector response for Zorro II
+interrupts as well.
+
+**And an interrupt cycle has no address**, so nothing is latched and no
+data buffer comes on. A controller that ran its ordinary address phase
+would drive the backplane's address buffers for a cycle that has none.
 
 ~~**Bus locking** (§3.2.1)~~ — **implemented.** /LOCK is asserted by a
 master at address time and held across cycles, and the controller's

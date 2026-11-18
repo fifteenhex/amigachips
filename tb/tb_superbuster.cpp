@@ -630,6 +630,12 @@ int main(int argc, char **argv) {
     top->fcs_n = 0; top->eval(); clk1();
     ck("the address buffers come on for the address phase",
        top->aboe0_n == 0 && top->aboe1_n == 0);
+    // /DS0 belongs to the quick interrupt cycle's vector phase and to
+    // nothing else -- Zorro II's four byte strobes are `ds_n`. A
+    // controller that asserted it for an ordinary cycle would be
+    // telling a card to drive a vector in the middle of a data phase.
+    ck("but /DS0 is not asserted: this is not a vector phase",
+       top->ds0_n == 1);
     ck("including the high group, which is Zorro III's",
        top->aboe2_n == 0);
     ck("and the path is not sixteen bits", top->db16_n == 1);
@@ -749,6 +755,91 @@ int main(int argc, char **argv) {
        top->cache_inhibit == 1);
     top->fcs_n = 1; top->eval(); clk1(); clk1();
     ck("and clears when the cycle ends", top->cache_inhibit == 0);
+
+    printf("\nthe quick interrupt cycle: the polling phase\n");
+    // A Zorro III card supplies its own vector, which the Zorro II
+    // chain cannot. The controller runs two phases, and this testbench
+    // plays the CARDS: they answer the poll with /SLAVEn and the
+    // controller asserts one of them back.
+    reset_chip();
+    top->ivec_cycle = 1; top->int_num = 2; top->cpu_master = 1;
+    top->fcs_n = 0; top->eval(); clk1();
+    ckx("the cycle goes to the polling phase", top->phase, 8);
+    ck("with /MTCR asserted, as it goes out with /FCS",
+       top->mtcr_n == 0);
+    ck("and nothing is latched: there is no address",
+       top->addr_latch == 0);
+
+    // Two cards answer, and /MTCR is negated so they let go. The
+    // answers have to be TAKEN before that -- a controller that looked
+    // afterwards would find nobody answering and autovector a cycle a
+    // card had claimed.
+    top->slave_n = 0x7F & ~((1 << 2) | (1 << 5)); top->eval();
+    clk1(); clk1();
+    // /MTCR is negated once the poll has been taken, and the cards let
+    // go when it is.
+    for (int i = 0; i < 4 && top->mtcr_n == 0; i++) clk1();
+    ck("/MTCR is negated so the cards release /SLAVEn", top->mtcr_n == 1);
+    top->slave_n = 0x7F; top->eval();
+    for (int i = 0; i < 4 && top->phase != 9; i++) clk1();
+
+    printf("\nand the vector phase asks ONE of them\n");
+    ckx("the cycle is in the vector phase", top->phase, 9);
+    // /MTCR is asserted by the phase's own body, so it is there a clock
+    // after the phase is entered rather than on the same one.
+    clk1();
+    ck("/MTCR is asserted again", top->mtcr_n == 0);
+    ck("and /DS0 with it", top->ds0_n == 0);
+    // THE LOWEST answering slot, which is a choice -- the
+    // specification does not say which of several to pick -- but a
+    // deterministic one. A controller that picked differently from one
+    // cycle to the next would deliver a different card's vector for
+    // the same interrupt.
+    ckx("the lowest answering slot is driven, and only it",
+        top->slave_oe & 0x7F, 1 << 2);
+
+    printf("\nthe card drives its vector and acknowledges\n");
+    top->dtack_n = 0; top->eval(); clk1(); clk1();
+    ckx("which ends the cycle", top->phase, 0);
+    ck("and releases /MTCR", top->mtcr_n == 1);
+    ckx("and /SLAVEn", top->slave_oe & 0x7F, 0);
+    ck("and /DS0", top->ds0_n == 1);
+    top->dtack_n = 1; top->fcs_n = 1; top->ivec_cycle = 0; top->eval();
+    clk1();
+
+    printf("\nnobody answering is an autovector interrupt\n");
+    // The cycle ends without a vector phase, and the timeout is SHORT
+    // because anything slow here delays the autovector response for
+    // Zorro II interrupts too.
+    reset_chip();
+    top->ivec_cycle = 1; top->int_num = 6; top->cpu_master = 1;
+    top->fcs_n = 0; top->eval();
+    int clocks = 0;
+    for (int i = 0; i < 40; i++) {
+        clk1(); clocks++;
+        if (top->phase == 0) break;
+    }
+    ckx("the cycle ended", top->phase, 0);
+    ck("and quickly: no vector phase was entered", clocks < 10);
+    ckx("nothing was driven back", top->slave_oe & 0x7F, 0);
+    top->fcs_n = 1; top->ivec_cycle = 0; top->eval();
+
+    printf("\nand an interrupt cycle is not a memory cycle\n");
+    // It has no address, so nothing may be latched and no buffer may
+    // come on: a controller that ran its ordinary address phase would
+    // drive the backplane's address buffers at a cycle that has none.
+    reset_chip();
+    top->ivec_cycle = 1; top->cpu_master = 1; top->fcs_n = 0;
+    top->eval();
+    int latched = 0, buffers = 0;
+    for (int i = 0; i < 8; i++) {
+        clk1();
+        if (top->addr_latch) latched++;
+        if (top->doe) buffers++;
+    }
+    ckx("no address was latched", latched, 0);
+    ckx("and no data buffer came on", buffers, 0);
+    top->fcs_n = 1; top->ivec_cycle = 0; top->eval();
 
     printf("\nDBLT is the data latch under the package's name\n");
     // Checked across everything this testbench has run: the two must

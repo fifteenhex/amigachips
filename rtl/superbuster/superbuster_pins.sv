@@ -206,7 +206,21 @@ module superbuster_pins #(
     output wire logic             d2p_n,
     output wire logic             db16_n,
     output wire logic             dblt,
-    input  var  logic [SLOTS-1:0] slave_n,
+    // /SLAVEn IS BIDIRECTIONAL, which only the quick interrupt cycle
+    // needs: in every other cycle the cards drive it and this chip
+    // counts, and in the vector phase this chip drives ONE of them
+    // back. So it is a tri-state pad per slot and not an input --
+    // which is the one place this project's pad layer has a
+    // bidirectional line that is not a bus or a wired-OR.
+    inout  tri   logic [SLOTS-1:0] slave_n,
+
+    // ---- the quick interrupt cycle (§3.5) ----
+    //
+    // The space decode arrives pre-decoded, as the rest of this chip's
+    // does. /DS0 is push-pull and is the vector phase's own strobe.
+    input  var  logic             ivec_cycle,
+    input  var  logic [2:0]       int_num,
+    output wire logic             ds0_n,
 
     // ---- multiple transfers ----
     input  var  logic             mt_want,
@@ -229,10 +243,11 @@ module superbuster_pins #(
     // ---- the schedule, for a backplane's debugging ----
     output wire logic [SLOTS-1:0] registered,
     output wire logic [2:0]       granted,
-    output wire logic [2:0]       phase
+    output wire logic [3:0]       phase
 );
 
     logic cpu_br_core_n, own_core_n, mtcr_core_n;
+    logic [SLOTS-1:0] slave_out_n, slave_oe;
     logic ccs_core_n, adtack_core_n, berr_core_n;
     logic [3:0] ds_core_n;
 
@@ -268,6 +283,11 @@ module superbuster_pins #(
         .db16_n       (db16_n),
         .dblt         (dblt),
         .slave_n      (slave_n),
+        .ivec_cycle   (ivec_cycle),
+        .int_num      (int_num),
+        .slave_out_n  (slave_out_n),
+        .slave_oe     (slave_oe),
+        .ds0_n        (ds0_n),
         .mt_want      (mt_want),
         .mtack_n      (mtack_n),
         .mtcr_n       (mtcr_core_n),
@@ -300,6 +320,13 @@ module superbuster_pins #(
     assign mtcr_n = cpu_master ? mtcr_core_n : 1'bz;
     assign ccs_n  = cpu_master ? ccs_core_n  : 1'bz;
     assign ds_n   = cpu_master ? ds_core_n   : 4'bz;
+
+    // Pull low or let go; never drive high. /SLAVEn is a wired-OR
+    // line like the rest of this backplane's -- the cards pull it and
+    // so, in the vector phase, does this chip. See doc/pads.md.
+    for (genvar i = 0; i < SLOTS; i++) begin : g_slave
+        assign slave_n[i] = (slave_oe[i] & ~slave_out_n[i]) ? 1'b0 : 1'bz;
+    end
 
 endmodule
 

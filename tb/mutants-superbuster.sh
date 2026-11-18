@@ -39,7 +39,7 @@ s = s.replace("    assign doe = doe_q & ~fcs_n;", "    assign doe = doe_q;")
 '
 
 mutate "the address is latched on /FCS rising" superbuster/superbuster.sv '
-s = s.replace("                if (fcs_fall && wait_n) begin", "                if (fcs_rise && wait_n) begin")
+s = s.replace("                end else if (fcs_fall && wait_n) begin", "                end else if (fcs_rise && wait_n) begin")
 '
 
 mutate "the address is latched every clock of the cycle" superbuster/superbuster.sv '
@@ -246,11 +246,11 @@ s = s.replace("    assign ddir = rw;", "    assign ddir = ~rw;")
 '
 
 mutate "/WAIT is ignored and the cycle starts anyway" superbuster/superbuster.sv '
-s = s.replace("                if (fcs_fall && wait_n) begin", "                if (fcs_fall) begin")
+s = s.replace("                end else if (fcs_fall && wait_n) begin", "                end else if (fcs_fall) begin")
 '
 
 mutate "/WAIT is read the wrong way round" superbuster/superbuster.sv '
-s = s.replace("                if (fcs_fall && wait_n) begin", "                if (fcs_fall && ~wait_n) begin")
+s = s.replace("                end else if (fcs_fall && wait_n) begin", "                end else if (fcs_fall && ~wait_n) begin")
 '
 
 mutate "/LOCK does not hold the grant" superbuster/superbuster.sv '
@@ -311,6 +311,64 @@ s = s.replace("    assign d2p_n = ~to_processor;", "    assign d2p_n = to_proces
 
 mutate "DBLT latches at the wrong moment" superbuster/superbuster.sv '
 s = s.replace("    assign dblt = data_latch;", "    assign dblt = ~data_latch;")
+'
+
+# THE BUG THIS BLOCK WAS WRITTEN WITH, reinjected: latching the poll
+# every clock means the cards releasing /SLAVEn overwrites the
+# answers, so a cycle a card had claimed is autovectored.
+mutate "the poll is latched after the cards let go" superbuster/superbuster.sv '
+s = s.replace("                    ivec_answers <= ivec_answers | answering;",
+              "                    ivec_answers <= answering;")
+s = s.replace("                if (ivec_cnt < 4\x27d2) begin", "                if (1\x27b1) begin")
+'
+
+mutate "the vector phase is entered with nobody answering" superbuster/superbuster.sv '
+s = s.replace("                        ph <= (|ivec_answers) ? P_IVEC : P_IDLE;",
+              "                        ph <= P_IVEC;")
+'
+
+mutate "an answered poll is autovectored anyway" superbuster/superbuster.sv '
+s = s.replace("                        ph <= (|ivec_answers) ? P_IVEC : P_IDLE;",
+              "                        ph <= P_IDLE;")
+'
+
+mutate "/MTCR is never negated for the poll" superbuster/superbuster.sv '
+s = s.replace("                    mtcr_q <= 1\x27b0;\n                    if (ivec_cnt >= 4\x27d3)",
+              "                    if (ivec_cnt >= 4\x27d3)")
+'
+
+mutate "the HIGHEST answering slot is picked" superbuster/superbuster.sv '
+s = s.replace("        for (int i = SLOTS - 1; i >= 0; i--)",
+              "        for (int i = 0; i < SLOTS; i++)")
+'
+
+mutate "every answering slot is driven back" superbuster/superbuster.sv '
+s = s.replace("    assign slave_oe    = (ph == P_IVEC) ? ivec_pick : \x270;",
+              "    assign slave_oe    = (ph == P_IVEC) ? ivec_answers : \x270;")
+'
+
+mutate "/SLAVEn is driven back outside the vector phase" superbuster/superbuster.sv '
+s = s.replace("    assign slave_oe    = (ph == P_IVEC) ? ivec_pick : \x270;",
+              "    assign slave_oe    = ivec_pick;")
+'
+
+mutate "/DS0 is asserted for every cycle" superbuster/superbuster.sv '
+s = s.replace("    assign ds0_n = ~(ph == P_IVEC);", "    assign ds0_n = ~(ph != P_IDLE);")
+'
+
+mutate "an interrupt cycle latches an address it does not have" superbuster/superbuster.sv '
+s = s.replace("                    latch_q      <= 1\x27b0;   // no address to latch",
+              "                    latch_q      <= 1\x27b1;")
+'
+
+mutate "an interrupt cycle is run as an ordinary one" superbuster/superbuster.sv '
+s = s.replace("                if (fcs_fall && wait_n && ivec_cycle) begin",
+              "                if (1\x27b0) begin")
+'
+
+mutate "the vector phase never ends" superbuster/superbuster.sv '
+s = s.replace("                if (!dtack_n || ivec_cnt >= 4\x27d12) begin",
+              "                if (1\x27b0) begin")
 '
 
 mut_summary
