@@ -101,6 +101,10 @@ static void reset_chip() {
     top->cpu_master = 1; top->slave_n = 0x7F;
     top->mt_want = 0; top->mtack_n = 1; top->xfer_done = 0;
     top->xrdy = 1;
+    // Released, all three: these are wired-OR lines a card pulls
+    // low. /WAIT in particular disables this chip's decoding, so
+    // leaving it asserted stops every cycle before it starts.
+    top->wait_n = 1; top->lock_n = 1; top->ciin_n = 1;
     top->c7m_rise = top->c7m_fall = top->cdac_fall = 0;
     clkphase = 0;
     clear();
@@ -596,6 +600,80 @@ int main(int argc, char **argv) {
         clk1();
     }
     ckx("and it is granted", (top->bg_n >> 2) & 1, 0);
+
+    printf("\n/WAIT disables the decoding, it does not hold the cycle off\n");
+    // The Developer Notes §11.1: asserting it "will disable address
+    // decoding ... by the BUSTER chip". A controller that started the
+    // cycle and then withheld the acknowledgement would have the
+    // backplane driven while the cache was still deciding whether it
+    // owned the address, which is the thing /WAIT exists to prevent.
+    reset_chip();
+    top->wait_n = 0;
+    top->z3_cycle = 1; top->cpu_master = 1; top->rw = 1;
+    top->fcs_n = 0; top->eval();
+    for (int i = 0; i < 8; i++) clk1();
+    ckx("no cycle started at all", top->phase, 0);
+    ck("and nothing was latched", top->addr_latch == 0);
+    ck("nor are the buffers on", top->doe == 0);
+
+    top->fcs_n = 1; top->eval(); clk1();
+    top->wait_n = 1;
+    top->fcs_n = 0; top->eval();
+    for (int i = 0; i < 4; i++) clk1();
+    ck("and released, the same cycle runs", top->phase != 0);
+
+    printf("\n/LOCK holds the grant where it is\n");
+    // A master asserts it at address time and keeps it across cycles.
+    // A read-modify-write that lost the bus between its halves is not a
+    // read-modify-write, which is the whole point of the signal.
+    reset_chip();
+    // Register two masters so there is somewhere to rotate to.
+    // Register two masters, so there is somewhere to rotate to. A
+    // registration is a one-7M-period strobe, not a level -- see the
+    // section above.
+    for (int slot : {1, 2}) {
+        top->br_n = 0x7F & ~(1 << slot); top->eval();
+        bus_cycle(1);
+        top->br_n = 0x7F; top->eval();
+        bus_cycle(2);
+    }
+    int first = top->granted;
+    // The rotation happens on a 7M edge, which is what `bus_cycle`
+    // generates -- a plain clock does not reach it.
+    // Checked at EVERY step, not only at the end: with two masters the
+    // grant alternates, so an even number of rotations lands back where
+    // it started and a final-state check cannot tell that from not
+    // having moved at all.
+    top->lock_n = 0; top->fcs_n = 1; top->eval();
+    int moves = 0;
+    for (int i = 0; i < 8; i++) {
+        bus_cycle(3 + i);
+        if (top->granted != first) moves++;
+    }
+    ckx("the grant did not move, at any point", moves, 0);
+    top->lock_n = 1; top->eval();
+    bool rotated = false;
+    for (int i = 0; i < 8 && !rotated; i++) {
+        bus_cycle(20 + i);
+        if (top->granted != first) rotated = true;
+    }
+    ck("and released, it rotates again", rotated);
+
+    printf("\n/CINH is passed on, not acted on\n");
+    // A slave says "do not cache this cycle" at slave time; the chip
+    // that needs to know is the CPU's cache controller, not this one.
+    // Latched for the whole cycle, because a cache needs it for the
+    // access and not for the one clock the slave held it.
+    reset_chip();
+    ck("nothing inhibited to begin with", top->cache_inhibit == 0);
+    top->z3_cycle = 1; top->cpu_master = 1; top->fcs_n = 0; top->eval();
+    clk1(); clk1();
+    top->ciin_n = 0; top->eval(); clk1();
+    top->ciin_n = 1; top->eval(); clk1();
+    ck("asserted once, it stays asserted for the cycle",
+       top->cache_inhibit == 1);
+    top->fcs_n = 1; top->eval(); clk1(); clk1();
+    ck("and clears when the cycle ends", top->cache_inhibit == 0);
 
     printf("\n%s: %d failure(s)\n", fails ? "FAILED" : "passed", fails);
     delete top;

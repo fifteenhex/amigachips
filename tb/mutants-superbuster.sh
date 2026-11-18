@@ -39,7 +39,7 @@ s = s.replace("    assign doe = doe_q & ~fcs_n;", "    assign doe = doe_q;")
 '
 
 mutate "the address is latched on /FCS rising" superbuster/superbuster.sv '
-s = s.replace("                if (fcs_fall) begin", "                if (fcs_rise) begin")
+s = s.replace("                if (fcs_fall && wait_n) begin", "                if (fcs_rise && wait_n) begin")
 '
 
 mutate "the address is latched every clock of the cycle" superbuster/superbuster.sv '
@@ -235,7 +235,7 @@ s = s.replace("                    if (reg_q[i]) grant_q <= i;", "              
 '
 
 mutate "the grant moves in the middle of a cycle" superbuster/superbuster.sv '
-s = s.replace("            if (fcs_n) begin\n                for (int k = SLOTS; k > 0; k--) begin",
+s = s.replace("            if (fcs_n && lock_n) begin\n                for (int k = SLOTS; k > 0; k--) begin",
               "            if (1\x27b1) begin\n                for (int k = SLOTS; k > 0; k--) begin")
 '
 
@@ -243,6 +243,34 @@ s = s.replace("            if (fcs_n) begin\n                for (int k = SLOTS;
 
 mutate "the direction is inverted" superbuster/superbuster.sv '
 s = s.replace("    assign ddir = rw;", "    assign ddir = ~rw;")
+'
+
+mutate "/WAIT is ignored and the cycle starts anyway" superbuster/superbuster.sv '
+s = s.replace("                if (fcs_fall && wait_n) begin", "                if (fcs_fall) begin")
+'
+
+mutate "/WAIT is read the wrong way round" superbuster/superbuster.sv '
+s = s.replace("                if (fcs_fall && wait_n) begin", "                if (fcs_fall && ~wait_n) begin")
+'
+
+mutate "/LOCK does not hold the grant" superbuster/superbuster.sv '
+s = s.replace("            if (fcs_n && lock_n) begin", "            if (fcs_n) begin")
+'
+
+mutate "/LOCK is read the wrong way round" superbuster/superbuster.sv '
+s = s.replace("            if (fcs_n && lock_n) begin", "            if (fcs_n && ~lock_n) begin")
+'
+
+mutate "the cache inhibit is not latched for the cycle" superbuster/superbuster.sv '
+s = s.replace("    assign cache_inhibit = cinh_q;", "    assign cache_inhibit = ~ciin_n;")
+'
+
+mutate "the cache inhibit never clears" superbuster/superbuster.sv '
+s = s.replace("        else if (fcs_rise)   cinh_q <= 1\x27b0;   // the cycle is over", "")
+'
+
+mutate "the cache inhibit is never set" superbuster/superbuster.sv '
+s = s.replace("        else if (~ciin_n)    cinh_q <= 1\x27b1;", "")
 '
 
 mut_summary

@@ -195,20 +195,37 @@ interrupt vector, through an interrupt vector cycle with a polling phase
 and a vector phase. The sequence is in [zorro.md](zorro.md#quick-interrupts)
 and nothing here runs it.
 
-**Bus locking** (§3.2.1): /LOCK is asserted by a master at address time
-and held across cycles, and the controller's part is to grant that
-master multiple consecutive full cycles. This core grants one cycle at
-a time.
+~~**Bus locking** (§3.2.1)~~ — **implemented.** /LOCK is asserted by a
+master at address time and held across cycles, and the controller's
+part is to grant that master consecutive full cycles rather than
+rotating. A read-modify-write that lost the bus between its halves is
+not a read-modify-write, which is the whole point of the signal.
 
-**/CINH** (§3.2.2), the per-cycle cache inhibit a slave asserts at slave
-time. It is an input to whatever caches, not to the controller — and the
-schematic names the pin it arrives on, `_CIIN` (18).
+It is checked in the arbiter's rotation, which is the only place the
+grant moves — and the testbench checks the grant at **every** step
+rather than only at the end: with two masters registered the grant
+alternates, so an even number of rotations lands back where it started
+and a final-state check cannot tell that from not having moved.
 
-**/WAIT** (pin 22), the cache hold-off the *A4000/A3000 Hardware
-Developer Notes* §11.1 describes: "Asserting this signal will disable
-address decoding of onboard Fast RAM by the RAMSEY chip and Zorro II/III
-bus accesses by the BUSTER chip." It is implemented in
-[Ramsey](ramsey.md#sterm-and-the-caches-hold-off-on-wait) and not here.
+~~**/CINH** (§3.2.2)~~ — **passed through.** The per-cycle cache inhibit
+a slave asserts at slave time, arriving on `_CIIN` (18). It is an input
+to whatever **caches** and not to this controller, so acting on it here
+would be wrong; passing it on is not. It is latched for the whole
+cycle, because a cache needs it for the access and not for the one
+clock the slave held it.
+
+~~**/WAIT** (pin 22)~~ — **implemented**, which leaves Ramsey and Buster
+agreeing at last. The *A4000/A3000 Hardware Developer Notes* §11.1:
+"Asserting this signal will disable address decoding of onboard Fast
+RAM by the RAMSEY chip and Zorro II/III bus accesses by the BUSTER
+chip."
+
+**Disable the decoding, not withhold the acknowledgement.** A
+controller that started the cycle and then held it off would have the
+backplane driven while the cache was still deciding whether it owned
+the address, which is the thing /WAIT exists to prevent. So it is
+checked at the one place a cycle begins, and with it asserted no
+address is latched and no buffer comes on.
 
 **The buffer control set**: `_DBOE0/1`, `_ABOE0..2`, `_D2P`, `_DB16`,
 `DBLT`. This core emits one DOE and one direction; the real part drives

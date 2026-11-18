@@ -82,6 +82,38 @@ module superbuster #(
     input  var logic             rw,          // 1 = read
     input  var logic             xrdy,        // Zorro II: not ready yet
 
+    // ---- /WAIT (pin 22), the cache's hold-off ----------------------------
+    //
+    // The A4000/A3000 Hardware Developer Notes §11.1: "Asserting this
+    // signal will disable address decoding of onboard Fast RAM by the
+    // RAMSEY chip and Zorro II/III bus accesses by the BUSTER chip."
+    // Ramsey has implemented its half for a while; this is Buster's.
+    //
+    // DISABLE DECODING, not withhold the acknowledgement. A controller
+    // that started the cycle and then held it off would have the
+    // backplane driven while the cache was still deciding whether it
+    // owned the address -- which is the whole thing /WAIT exists to
+    // prevent.
+    input  var logic             wait_n,
+
+    // ---- /LOCK (§3.2.1), a master holding the bus across cycles ----------
+    //
+    // Asserted by the master at ADDRESS TIME and held, and the
+    // controller's part is to grant that master consecutive full cycles
+    // rather than rotating to the next. A read-modify-write that lost
+    // the bus between its halves is not a read-modify-write.
+    input  var logic             lock_n,
+
+    // ---- /CINH (§3.2.2) on pin 18, _CIIN -------------------------------
+    //
+    // A slave saying "do not cache this cycle", asserted at slave time.
+    // It is an input to whatever CACHES and not to this controller, so
+    // the honest thing is to pass it on rather than act on it: the pin
+    // exists, the information is real, and the chip that needs it is
+    // the CPU's cache controller.
+    input  var logic             ciin_n,
+    output var logic             cache_inhibit,
+
     // Each slot's own /SLAVEn, which is a NON-BUSSED signal (§6.1.4):
     // one per slot, so the controller can tell which card answered --
     // and notice when two did.
@@ -251,7 +283,11 @@ module superbuster #(
                 adtack_q <= 1'b0;
                 mtcr_q   <= 1'b0;
                 mt_run   <= 1'b0;
-                if (fcs_fall) begin
+                // /WAIT DISABLES THE DECODE, so a cycle does not start
+                // at all while the cache is deciding. Checked here, at
+                // the one place a cycle begins, rather than sprinkled
+                // through the phases.
+                if (fcs_fall && wait_n) begin
                     // THE ADDRESS IS LATCHED ON /FCS FALLING (§3.1.2),
                     // whichever kind of cycle this turns out to be --
                     // the decode that decides Zorro II or Zorro III is
@@ -432,6 +468,19 @@ module superbuster #(
     // rest the card would have nothing to decode.
     assign addr_hold = ~fcs_n & ~z3_cycle;
 
+    // ---- /CINH passed on ----------------------------------------------------
+    //
+    // Latched for the cycle it belongs to: a slave asserts it at slave
+    // time and the cache needs it for the whole access, not for the one
+    // clock the slave held it.
+    logic cinh_q;
+    always_ff @(posedge clk) begin
+        if (rst)             cinh_q <= 1'b0;
+        else if (fcs_rise)   cinh_q <= 1'b0;   // the cycle is over
+        else if (~ciin_n)    cinh_q <= 1'b1;
+    end
+    assign cache_inhibit = cinh_q;
+
     assign mtcr_n = ~mtcr_q;
 
     // THE DATA BUFFERS ARE OFF DURING THE ADDRESS PHASE, and this is
@@ -502,7 +551,18 @@ module superbuster #(
             // what makes it fair: a fixed priority would let slot 1
             // starve slot 7 forever, which the specification is
             // explicit about avoiding.
-            if (fcs_n) begin
+            // /LOCK HOLDS THE GRANT WHERE IT IS (§3.2.1). A master
+            // asserts it at address time and keeps it asserted across
+            // cycles; the controller's part is to give that master
+            // consecutive full cycles instead of rotating. A
+            // read-modify-write that lost the bus between its halves
+            // is not a read-modify-write, which is the whole point of
+            // the signal.
+            //
+            // Checked here rather than at the cycle start because the
+            // rotation is the thing being suppressed, and this is the
+            // only place it happens.
+            if (fcs_n && lock_n) begin
                 for (int k = SLOTS; k > 0; k--) begin
                     // The slot `k` places after whoever holds the
                     // grant, wrapping; kept the width of the slot

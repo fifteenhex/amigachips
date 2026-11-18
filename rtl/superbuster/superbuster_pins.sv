@@ -170,6 +170,23 @@ module superbuster_pins #(
     input  var  logic             cpu_master,
     input  var  logic             rw,
     input  var  logic             xrdy,
+
+    // ---- three more of the package's pins ----
+    //
+    // /WAIT (22) disables this chip's decoding while a cache decides
+    // whether it owns the address -- the Developer Notes §11.1 word it
+    // as disabling "Zorro II/III bus accesses by the BUSTER chip".
+    // /LOCK is a master holding the bus across cycles (§3.2.1). _CIIN
+    // (18) is a slave's cache inhibit, which belongs to whatever
+    // caches and is passed through rather than acted on.
+    //
+    // All three are inputs with pull-ups on the backplane: they are in
+    // the Zorro III specification's wired-OR group, so a card asserts
+    // one and lets go.
+    input  var  logic             wait_n,
+    input  var  logic             lock_n,
+    input  var  logic             ciin_n,
+    output wire logic             cache_inhibit,
     input  var  logic [SLOTS-1:0] slave_n,
 
     // ---- multiple transfers ----
@@ -219,6 +236,10 @@ module superbuster_pins #(
         .cpu_master   (cpu_master),
         .rw           (rw),
         .xrdy         (xrdy),
+        .wait_n       (wait_n),
+        .lock_n       (lock_n),
+        .ciin_n       (ciin_n),
+        .cache_inhibit(cache_inhibit),
         .slave_n      (slave_n),
         .mt_want      (mt_want),
         .mtack_n      (mtack_n),
