@@ -484,6 +484,50 @@ int main(int argc, char **argv) {
     // core reports the selection rather than switching a clock -- an
     // FPGA does that in a clock manager -- and the report is what a
     // board needs to drive its multiplexer.
+    printf("\nthe four byte strobes, every size at every offset\n");
+    // The 68030 emits a SIZE and an offset and the memory controller
+    // works out which bytes those mean. Sixteen combinations, all
+    // enumerated: a wrong strobe writes a byte to the wrong address,
+    // which is the most destructive thing this chip can get wrong.
+    //
+    // UUDS is the byte at the LOWEST address -- a 68k is big endian --
+    // so in pin order {UUDS, UMDS, LMDS, LLDS} an offset-0 byte is
+    // 0b1000.
+    top->bgack_n = 1; top->rw = 1; top->ds_n = 0;
+    top->a = 0x00000000; top->as_n = 0; top->eval();
+    for (int siz = 0; siz < 4; siz++) {
+        static const char *nm[4] = { "a longword", "one byte",
+                                     "two bytes", "three bytes" };
+        for (int off = 0; off < 4; off++) {
+            int bytes = (siz == 0) ? 4 : siz;
+            int want = 0;
+            for (int b = 0; b < 4; b++)
+                if (b >= off && b < off + bytes) want |= 1 << (3 - b);
+            top->siz = siz;
+            top->a = (uint32_t)off;
+            top->eval();
+            int got = (~top->byte_ds_n) & 0xf;
+            char msg[80];
+            snprintf(msg, sizeof msg, "%s at offset %d", nm[siz], off);
+            ckx(msg, got, want);
+        }
+    }
+
+    printf("\nand a strobe needs the data phase\n");
+    // A byte strobe tells a device its byte is on the bus. Asserting
+    // one in the address phase would have memory answering before the
+    // data existed.
+    top->siz = 0; top->a = 0x00000000; top->ds_n = 1; top->eval();
+    ckx("no /DS, no strobes", (~top->byte_ds_n) & 0xf, 0x0);
+    top->ds_n = 0; top->eval();
+    ckx("and with it, all four for a longword", (~top->byte_ds_n) & 0xf, 0xf);
+    top->as_n = 1; top->eval();
+    ckx("no cycle, no strobes", (~top->byte_ds_n) & 0xf, 0x0);
+    top->as_n = 0; top->bgack_n = 0; top->eval();
+    ckx("and none while another master has the bus",
+        (~top->byte_ds_n) & 0xf, 0x0);
+    top->bgack_n = 1; top->as_n = 1; top->ds_n = 1; top->eval();
+
     printf("\nXCLKEN reports which clock the board should use\n");
     top->xclken_n = 1; top->eval();
     ck("the crystal, with XCLKEN released", !top->xclk_sel);

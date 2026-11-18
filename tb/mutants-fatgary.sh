@@ -293,4 +293,45 @@ mutate "XCLKEN is read the wrong way round" fatgary/fatgary.sv '
 s = s.replace("    assign xclk_sel = ~xclken_n;", "    assign xclk_sel = xclken_n;")
 '
 
+mutate "the byte strobe order is reversed" fatgary/fatgary.sv '
+s = s.replace("        assign byte_ds_n[b] = ~(ds_active & lanes[3 - b]);",
+              "        assign byte_ds_n[b] = ~(ds_active & lanes[b]);")
+'
+
+mutate "SIZ = 00 is read as nothing rather than four" fatgary/fatgary.sv '
+s = s.replace("    wire [2:0] siz_bytes = (siz == 2'"'"'b00) ? 3'"'"'d4 : 3'"'"'(siz);",
+              "    wire [2:0] siz_bytes = 3'"'"'(siz);")
+'
+
+mutate "the offset is ignored: strobes start at zero" fatgary/fatgary.sv '
+s = s.replace("            if (3'"'"'(b) >= 3'"'"'({1'"'"'b0, a1a0}) && 3'"'"'(b) < 3'"'"'({1'"'"'b0, a1a0}) + siz_bytes)",
+              "            if (3'"'"'(b) < siz_bytes)")
+'
+
+mutate "the size is ignored: one strobe a cycle" fatgary/fatgary.sv '
+s = s.replace("            if (3'"'"'(b) >= 3'"'"'({1'"'"'b0, a1a0}) && 3'"'"'(b) < 3'"'"'({1'"'"'b0, a1a0}) + siz_bytes)",
+              "            if (3'"'"'(b) == 3'"'"'({1'"'"'b0, a1a0}))")
+'
+
+mutate "the strobe sum wraps in two bits" fatgary/fatgary.sv '
+s = s.replace("3'"'"'(b) < 3'"'"'({1'"'"'b0, a1a0}) + siz_bytes)",
+              "2'"'"'(b) < a1a0 + 2'"'"'(siz_bytes))")
+'
+
+mutate "a byte strobe does not wait for the data phase" fatgary/fatgary.sv '
+s = s.replace("    wire ds_active = cycle & ~ds_n;", "    wire ds_active = cycle;")
+'
+
+mutate "a byte strobe ignores the cycle entirely" fatgary/fatgary.sv '
+s = s.replace("    wire ds_active = cycle & ~ds_n;", "    wire ds_active = ~ds_n;")
+'
+
+# NOT "the one data pin carries bit 0 rather than bit 7". The pin is
+# in fatgary_pins.sv and this suite drives the CORE, so a change in
+# the wrapper cannot reach the testbench -- which is the honest
+# limit doc/pads.md already states: a pad layer is linted as a top
+# module and is not simulated. The claim that the register bit sits
+# on D31 rests on the schematic (the bus-index column against pin
+# 71 reads 31), not on a test.
+
 mut_summary

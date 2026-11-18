@@ -292,4 +292,61 @@ s = s.replace("        assign cas_lane_n[l] = cas_n | ~lanes[l];",
               "        assign cas_lane_n[l] = refresh_cyc ? ras_n : (cas_n | ~lanes[l]);")
 '
 
+mutate "RSPEED is ignored: every access runs at the fast timing" ramsey/ramsey.sv '
+s = s.replace("    wire slow_ram = rspeed ^ (RSPEED_ACTIVE_LOW != 0);",
+              "    wire slow_ram = 1'"'"'b0;")
+'
+
+mutate "RSPEED reads the wrong way round" ramsey/ramsey.sv '
+s = s.replace("    wire slow_ram = rspeed ^ (RSPEED_ACTIVE_LOW != 0);",
+              "    wire slow_ram = rspeed;")
+'
+
+mutate "slow RAM pays the extra clock every time through the row" ramsey/ramsey.sv '
+s = s.replace("                state <= (slow_ram && !row_held) ? ST_ROW : ST_COL;",
+              "                state <= slow_ram ? ST_ROW : ST_COL;")
+'
+
+mutate "the extra row clock is never taken" ramsey/ramsey.sv '
+s = s.replace("                state <= (slow_ram && !row_held) ? ST_ROW : ST_COL;",
+              "                state <= ST_COL;")
+'
+
+mutate "/BUFEN is on in precharge too" ramsey/ramsey.sv '
+s = s.replace("    assign bufen_n = ~(state != ST_IDLE && state != ST_PRECHARGE);",
+              "    assign bufen_n = ~(state != ST_IDLE);")
+'
+
+mutate "/BUFEN is off during a refresh" ramsey/ramsey.sv '
+s = s.replace("    assign bufen_n = ~(state != ST_IDLE && state != ST_PRECHARGE);",
+              "    assign bufen_n = ~(state != ST_IDLE && state != ST_PRECHARGE && state != ST_REFRESH);")
+'
+
+mutate "/BUFEN is never asserted" ramsey/ramsey.sv '
+s = s.replace("    assign bufen_n = ~(state != ST_IDLE && state != ST_PRECHARGE);",
+              "    assign bufen_n = 1'"'"'b1;")
+'
+
+mutate "/BUFEN is inverted" ramsey/ramsey.sv '
+s = s.replace("    assign bufen_n = ~(state != ST_IDLE && state != ST_PRECHARGE);",
+              "    assign bufen_n = (state != ST_IDLE && state != ST_PRECHARGE);")
+'
+
+mutate "CLK90 is CPUCLK undelayed" ramsey/ramsey.sv '
+s = s.replace("    assign clk90 = cpuclk_q;", "    assign clk90 = cpuclk;")
+'
+
+mutate "CLK90 is CPUCLK inverted" ramsey/ramsey.sv '
+s = s.replace("    assign clk90 = cpuclk_q;", "    assign clk90 = ~cpuclk_q;")
+'
+
+# THE DESIGN ERROR A MUTATION FOUND, reinjected: a free-running divider
+# gives a waveform of the right RATE whose phase relative to the CPU
+# clock is whatever reset left it at. Nothing at the pins could measure
+# that until the core took CPUCLK and the testbench compared against it.
+mutate "CLK90 comes from a free-running divider, not from CPUCLK" ramsey/ramsey.sv '
+s = s.replace("    always_ff @(posedge clk) begin\n        if (rst) cpuclk_q <= 1'"'"'b0;\n        else     cpuclk_q <= cpuclk;\n    end",
+              "    always_ff @(posedge clk) begin\n        if (rst) cpuclk_q <= 1'"'"'b0;\n        else     cpuclk_q <= ~cpuclk_q;\n    end")
+'
+
 mut_summary

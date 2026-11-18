@@ -187,39 +187,60 @@ sheet), `_DMAEN`, `_BUFEN` and `CLK90`, plus FC0-FC2.
 
 Nothing in the register set. What is outside it:
 
-**The DMA counter** that `/DMAEN` turns on, which the Developer Notes
-§12.8 lists as an A4000 local bus slot signal and marks "Reserved".
-What it counts is not stated anywhere found.
+**`/DMAEN` (pin 13), the DMA counter.** The *A4000/A3000 Hardware
+Developer Notes* §12.8 list it as a local bus slot signal and mark it
+**"Reserved"**. What it counts is not stated there or anywhere else
+found, so this is a gap blocked on a document rather than work waiting
+to be built — and the distinction matters, because the other pins on
+this list were the latter and are done.
 
-**Five pins with no equivalent here**: `_PWRUP`, `RSPEED`, `_DMAEN`,
-`_BUFEN` and `CLK90`, plus FC0-FC2.
+**`_PWRUP` (15) and FC0-FC2 (16-18).** The function codes would let
+this chip see a CPU-space cycle, which it has no register in; `_PWRUP`
+is a cold-start indication with no stated effect on anything Ramsey
+does. Both are accepted by the package and used by nothing, which is a
+statement about the chip rather than an omission.
 
-**The DMA counter** that `/DMAEN` turns on, which the Developer Notes
-§12.8 lists as an A4000 local bus slot signal and marks "Reserved".
-What it counts is not stated anywhere found.
+## What was on this list and is not any more
 
-## Open questions
+**`/BUFEN` (pin 1)** — the memory data buffers' enable. On through
+every state of a cycle **including a refresh**, which drives the array
+even though it drives no data, and off in idle and precharge. Precharge
+is the interesting exclusion: it is where the array stops driving, so
+buffers held on there would leave the memory's data on the CPU bus
+into whatever came next.
 
-1. **Which revision is which.** Rev 4 and rev 7 are both quoted with
-   version `$0D` and `$0F`; which value goes with which revision, and
-   what else changed, needs a board.
-2. **The refresh rates' exact units.** 154, 238 and 380 are the figures
-   usually quoted; whether they are in CPU clocks or bus cycles is not
-   settled here.
-3. **Whether /CBACK may be asserted before the memory knows the row is
-   open.** This core answers on the strength of the mode bit alone,
-   which is what the CPU's protocol allows but may not be what the chip
-   does.
-4. **Whether /STERM is asserted for a register access** as well as for
-   RAM. This core terminates RAM accesses synchronously and leaves the
-   register cycle to Fat Gary's /DSACK, which is where the A3000's
-   8-bit port sizing lives — but nothing read so far says so.
-5. **Whether /WAIT and _DISRAM are the same signal.** The Developer
-   Notes call the cache's hold-off /WAIT; the schematic's pin 7 is
-   `_DISRAM`, "disable RAM", which is what /WAIT is described as doing.
-   Nothing found reconciles the two names, so this core's port is
-   `wait_n` after the document and the pin is noted in the wrapper.
-6. **How quickly /WAIT must arrive.** The document says "less than 10 ns
-   after address valid" for the cache's own purposes; in a synchronous
-   core it is sampled where the access would start, which is the right
-   behaviour and not the right timing.
+**`CLK90` (pin 63)** — CPUCLK a quarter period late, which is the edge
+a DRAM controller places its strobes against. And **a mutation found a
+design error here**, which is worth the space:
+
+The first version made it from a free-running internal divider, the
+same expression as Fat Gary's CCKQ — one counter bit XORed with the one
+below. That produces a waveform of exactly the right *rate*, and the
+mutation "CLK90 is in phase rather than a quarter late" could not be
+caught, because **phase is only meaningful against another signal** and
+there was none: the divider's phase relative to the CPU's clock was
+whatever reset happened to leave it at.
+
+The whole point of the pin is its relationship to CPUCLK, so CPUCLK —
+pin 10, which this core did not take — is what it has to come from.
+It does now, as a single flip-flop: the CPU clock is a quarter of the
+core clock, so a quarter period is one core clock and the delay is one
+register. The testbench compares the two exactly, and a second check
+starts CPUCLK in the opposite phase, which a divider would ignore and
+a delay cannot.
+
+**`RSPEED` (pin 73)** — the RAM speed strap, the companion to RAMWIDTH;
+the A3000's J851 jumper block is on the same schematic sheet. Slow RAM
+gets **one extra clock in the row phase**, which is where a slower
+array needs it: the row address has to be stable for longer before
+`/RAS` falls.
+
+Two things about it are honest rather than tidy. **Which jumper
+position means slow is a parameter**, because no document found says —
+the default takes the bar in the name at face value. And the testbench
+shows the penalty is in the *row phase specifically* by measuring an
+access that has no row phase: with page mode on, a second access in
+the row already open costs the same whether the strap says fast or
+slow. That is a better check than counting a burst, which is what it
+replaced after the burst measurement turned out to be timing four
+separate accesses rather than one burst of four.

@@ -101,10 +101,20 @@ lint_off -rule UNUSEDSIGNAL -file "*/agnus_copper.sv" -match "*'hpos'[8]*"
 lint_off -rule UNUSEDSIGNAL -file "*/denise_colortable.sv" -match "*'din'[15:12]*"
 
 // BPLCON2's highest used bit on OCS Denise is 6 (PF2PRI), and bit 9 is
-// ECS KILLEHB, which this module stores and reports. Bits 8..7 are
-// ZDCTL and ZDBPSEL -- genlock control, which belongs to the pad layer
-// and the /ZD pin -- and 15..10 are AGA's extra sprite priority field
-// and belong to Lisa.
+// ECS KILLEHB, which this module stores and reports.
+//
+// WHAT THE OTHER BITS ARE IS NOT SETTLED, and this comment used to
+// assert that bits 8..7 were ZDCTL and ZDBPSEL and 15..10 an AGA
+// sprite priority field. Neither claim has a source, and the first is
+// contradicted by the reference core: minimig's denise.v has
+// `rdram = bplcon2[8] & aga` -- bit 8 is the colour-table read-back
+// enable -- and implements no ZD keying bits at all.
+//
+// So the /ZD keying source (ZDCTL/ZDBPSEL, keying on a bitplane rather
+// than on the colour index) is a gap BLOCKED on a register layout
+// nobody here can cite, not work waiting to be done. Guessing the
+// positions would put a keying signal on the wrong pin for whatever
+// software sets those bits. See doc/denise_super.md.
 lint_off -rule UNUSEDSIGNAL -file "*/denise_priority.sv" -match "*'din'[15:10]*"
 lint_off -rule UNUSEDSIGNAL -file "*/denise_priority.sv" -match "*'bplcon2'[8:7]*"
 
@@ -267,3 +277,12 @@ lint_off -rule UNOPTFLAT -file "*/bridgette_8242_pins.sv"
 // and "cpu_cycle and not rw" -- one signal and its complement, so the
 // loop Verilator traces has no live path through it.
 lint_off -rule UNOPTFLAT -file "*/akiko_pins.sv"
+
+// Fat Gary has ONE data pin. D0 is pin 71 of the A3000 Rev 9 symbol and
+// there is no D1-D7, and the bus-index column against it reads 31 -- so
+// the chip drives the CPU bus bit D31, which is bit 7 of the
+// upper-upper byte and the bit an A500 Gary uses for its registers too.
+// The core keeps an 8-bit register port because that is what the Gary
+// Specification describes; the wrapper takes bit 7 of it and leaves the
+// other seven, which this waiver names rather than hides.
+lint_off -rule UNUSEDSIGNAL -file "*/fatgary_pins.sv" -match "*'dout'[6:0]*"

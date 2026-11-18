@@ -78,11 +78,26 @@
 //     the document and the pin is noted here. An open question in
 //     doc/ramsey.md.
 //
-//   * _PWRUP (15), RSPEED (73), _DMAEN (13), _BUFEN (1), CLK90 (63) and
-//     FC0-FC2 (16-18) have no equivalent in this core at all. _DMAEN is
-//     the DMA counter the Developer Notes §12.8 marks "Reserved";
-//     RSPEED is presumably the RAM speed strap that goes with the J851
-//     jumper on the same sheet.
+//   * **_BUFEN (1), CLK90 (63) and RSPEED (73) are implemented now.**
+//     /BUFEN is the memory data buffers' enable -- on through every
+//     state of a cycle including a refresh, off in idle and precharge,
+//     because precharge is where the array stops driving. CLK90 is the
+//     CPU clock a quarter period late, which is the edge a DRAM
+//     controller places its strobes against. RSPEED is the RAM speed
+//     strap that goes with the J851 jumper on the same sheet: slow RAM
+//     gets an extra clock in the row phase, and which jumper position
+//     means slow is a parameter because no document found says.
+//
+//   * _PWRUP (15) and FC0-FC2 (16-18) have no equivalent here. The
+//     function codes would let this chip see a CPU-space cycle, which
+//     it has no register in; _PWRUP is a cold-start indication with no
+//     stated effect on anything Ramsey does.
+//
+//   * _DMAEN (13) is the DMA counter the Developer Notes §12.8 list as
+//     an A4000 local bus slot signal and mark **"Reserved"**. What it
+//     counts is not stated there or anywhere else found, so this one is
+//     blocked on a document rather than waiting to be built -- see
+//     doc/ramsey.md.
 //
 // Package: PLCC-84, from the symbol's pin count.
 //
@@ -164,7 +179,16 @@ module ramsey_pins #(
     output wire logic [3:0]  cas_n,      // _CASLL.._CASHH, pins 64-67
     output wire logic        we_n,       // RRW
     output wire logic [9:0]  ma,         // MA0-MA9, pins 74-83
-    output wire logic        refresh_cyc
+    output wire logic        refresh_cyc,
+
+    // ---- three more of the package's pins ----
+    //
+    // /BUFEN and CLK90 are push-pull, one load each; RSPEED is a strap
+    // and so an input, with a pull-up on the board.
+    output wire logic        bufen_n,
+    input  var  logic        cpuclk,
+    output wire logic        clk90,
+    input  var  logic        rspeed
 );
 
     logic [7:0]  dout;
@@ -206,7 +230,11 @@ module ramsey_pins #(
         .cas_lane_n  (cas_n),
         .we_n        (we_n),
         .dram_addr   (dram_addr),
-        .refresh_cyc (refresh_cyc)
+        .refresh_cyc (refresh_cyc),
+        .bufen_n     (bufen_n),
+        .cpuclk      (cpuclk),
+        .clk90       (clk90),
+        .rspeed      (rspeed)
     );
 
     // The data bus, driven only while answering a read of one of this

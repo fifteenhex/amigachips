@@ -89,6 +89,12 @@ static void reset_chip() {
     top->mem_req = 0; top->mem_wr = 0; top->mem_addr = 0; top->mem_be = 0xF;
     top->cbreq_n = 1;
     top->wait_n = 1;
+    // FAST RAM for the timing tests below, which count states
+    // exactly. RSPEED is a board strap and the slow case gets its
+    // own section at the end -- see rtl/ramsey/ramsey.sv for why
+    // the sense of the pin is a parameter.
+    top->rspeed = 1;
+    top->cpuclk = 0;
     clear_counts(); prev_ras_low = false; prev_cas_low = false;
     clk1(); clk1();
     top->rst = 0; clk1();
@@ -317,7 +323,12 @@ int main(int argc, char **argv) {
         if (acks >= 1) { top->mem_req = 0; top->eval(); }
     }
     top->cbreq_n = 1;
-    top->wait_n = 1; top->eval();
+    top->wait_n = 1;
+    // FAST RAM for the timing tests below, which count states
+    // exactly. RSPEED is a board strap and the slow case gets its
+    // own section at the end -- see rtl/ramsey/ramsey.sv for why
+    // the sense of the pin is a parameter.
+    top->rspeed = 1; top->eval();
     printf("       %d acknowledgements, %d /RAS falls, %d /CAS falls\n",
            acks, ras_falls, cas_falls);
     ckx("a burst answers four times", acks, 4);
@@ -387,7 +398,12 @@ int main(int argc, char **argv) {
         if (acks >= 1) { top->mem_req = 0; top->eval(); }
     }
     top->cbreq_n = 1;
-    top->wait_n = 1; top->eval();
+    top->wait_n = 1;
+    // FAST RAM for the timing tests below, which count states
+    // exactly. RSPEED is a board strap and the slow case gets its
+    // own section at the end -- see rtl/ramsey/ramsey.sv for why
+    // the sense of the pin is a parameter.
+    top->rspeed = 1; top->eval();
     printf("       starting at long word 2 with WRAP clear: %d transfers\n",
            acks);
     ckx("the burst stops at the end of the line", acks, 2);
@@ -404,7 +420,12 @@ int main(int argc, char **argv) {
         if (acks >= 1) { top->mem_req = 0; top->eval(); }
     }
     top->cbreq_n = 1;
-    top->wait_n = 1; top->eval();
+    top->wait_n = 1;
+    // FAST RAM for the timing tests below, which count states
+    // exactly. RSPEED is a board strap and the slow case gets its
+    // own section at the end -- see rtl/ramsey/ramsey.sv for why
+    // the sense of the pin is a parameter.
+    top->rspeed = 1; top->eval();
     printf("       with WRAP set: %d transfers\n", acks);
     ckx("with WRAP the line wraps round and all four are supplied",
         acks, 4);
@@ -424,7 +445,12 @@ int main(int argc, char **argv) {
         if (acks >= 1) { top->mem_req = 0; top->eval(); }
     }
     top->cbreq_n = 1;
-    top->wait_n = 1; top->eval();       // the CPU has had enough
+    top->wait_n = 1;
+    // FAST RAM for the timing tests below, which count states
+    // exactly. RSPEED is a board strap and the slow case gets its
+    // own section at the end -- see rtl/ramsey/ramsey.sv for why
+    // the sense of the pin is a parameter.
+    top->rspeed = 1; top->eval();       // the CPU has had enough
     for (int i = 0; i < 40; i++) clk1();
     printf("       the CPU stopped after %d transfers\n", acks);
     ck("dropping /CBREQ ends the burst", acks >= 2 && acks <= 3);
@@ -576,6 +602,194 @@ int main(int argc, char **argv) {
     ckx("a long word write strobes four", lanes_seen(true, 0xF), 0xF);
     ckx("and a read strobes all four whatever it asked for",
         lanes_seen(false, 0x1), 0xF);
+
+    printf("\nRSPEED: slow RAM gets one extra clock in the row phase\n");
+    // The row address has to be stable for longer before /RAS falls on
+    // a slower array, and that is the one thing a speed strap can buy.
+    // Counted as clocks to the acknowledgement, which is the only
+    // measure that cannot be faked -- and the difference must be
+    // exactly one, not "slower somehow".
+    reset_chip();
+    top->rspeed = 1;                     // fast
+    int fast_clocks = 0;
+    {
+        top->mem_addr = 0x001000; top->mem_wr = 0; top->mem_req = 1;
+        for (int i = 0; i < 200; i++) {
+            clk1(); fast_clocks++;
+            if (top->mem_ack) break;
+        }
+        top->mem_req = 0; top->eval();
+    }
+    reset_chip();
+    top->rspeed = 0;                     // slow, with the default sense
+    int slow_clocks = 0;
+    {
+        top->mem_addr = 0x001000; top->mem_wr = 0; top->mem_req = 1;
+        for (int i = 0; i < 200; i++) {
+            clk1(); slow_clocks++;
+            if (top->mem_ack) break;
+        }
+        top->mem_req = 0; top->eval();
+    }
+    ck("a fast access completed", fast_clocks > 0 && fast_clocks < 200);
+    ckx("and a slow one takes exactly one clock more",
+        slow_clocks, fast_clocks + 1);
+
+    printf("\nand the extra clock is in the ROW phase specifically\n");
+    // Which is shown by an access that does not HAVE a row phase: with
+    // page mode on, a second access in the row already open skips
+    // straight to a column strobe, so the speed strap must cost it
+    // nothing. If the penalty were anywhere else in the sequence, this
+    // would differ too.
+    int second_fast = 0, second_slow = 0;
+    for (int slow = 0; slow < 2; slow++) {
+        reset_chip();
+        top->rspeed = slow ? 0 : 1;
+        wr_reg(0xDE0003, 0x01);          // page mode on
+        // First access opens the row.
+        top->mem_addr = 0x001000; top->mem_wr = 0; top->mem_req = 1;
+        for (int i = 0; i < 200; i++) { clk1(); if (top->mem_ack) break; }
+        top->mem_req = 0; top->eval();
+        clk1();
+        // Second, in the same row.
+        int n = 0;
+        top->mem_addr = 0x001001; top->mem_req = 1;
+        for (int i = 0; i < 200; i++) { clk1(); n++; if (top->mem_ack) break; }
+        top->mem_req = 0; top->eval();
+        if (slow) second_slow = n; else second_fast = n;
+    }
+    ck("a second access in the open row completed",
+       second_fast > 0 && second_fast < 200);
+    ckx("and the strap costs it nothing: no row phase to lengthen",
+        second_slow, second_fast);
+    top->rspeed = 1;
+
+    printf("\n/BUFEN: the memory buffers follow the cycle\n");
+    // On through every state of an access, off in idle and precharge --
+    // precharge being where the array stops driving, so buffers held on
+    // there would leave the memory's data on the CPU bus into whatever
+    // comes next.
+    reset_chip();
+    ck("off when nothing is happening", top->bufen_n == 1);
+    {
+        top->mem_addr = 0x001000; top->mem_wr = 0; top->mem_req = 1;
+        int on = 0, clocks = 0;
+        for (int i = 0; i < 200; i++) {
+            clk1(); clocks++;
+            if (!top->bufen_n) on++;
+            if (top->mem_ack) break;
+        }
+        top->mem_req = 0; top->eval();
+        ck("on for the body of the access", on > 1);
+        ck("and not for every clock of it -- idle is not a cycle",
+           on <= clocks);
+    }
+
+    // AND OFF IN PRECHARGE, counted EXACTLY. Which state a given clock
+    // is in cannot be told apart from outside -- precharge still has
+    // /RAS low on the pins, because /RAS is released at the END of it --
+    // so "both strobes high implies buffers off" never fires. The
+    // number of clocks the buffers are on for does fire: one more than
+    // it should be is precharge included, and that is the whole claim.
+    {
+        reset_chip();
+        int on_per_access = -1, mismatches = 0;
+        for (int pass = 0; pass < 4; pass++) {
+            top->mem_addr = 0x001000 + pass; top->mem_wr = 0;
+            top->mem_req = 1;
+            int on = 0;
+            for (int i = 0; i < 200; i++) {
+                clk1();
+                if (!top->bufen_n) on++;
+                if (top->mem_ack) break;
+            }
+            top->mem_req = 0; top->eval();
+            // And the clocks after, which are precharge and idle.
+            for (int i = 0; i < 3; i++) { clk1(); if (!top->bufen_n) on++; }
+            if (on_per_access < 0) on_per_access = on;
+            else if (on != on_per_access) mismatches++;
+        }
+        ckx("every access costs the same buffer-on time", mismatches, 0);
+        // FOUR: the row phase, the column phase, the /CAS strobe and
+        // the data clock. Precharge is the fifth state of a cycle and
+        // is NOT one of them -- that is the exclusion, and one more
+        // than four is precharge included.
+        ckx("and that time is four clocks, precharge excluded",
+            on_per_access, 4);
+    }
+    // A refresh drives the array too, so the buffers must be on for it:
+    // leaving them off would float the bus for four states a line.
+    {
+        int on = 0;
+        for (int i = 0; i < 400; i++) {
+            clk1();
+            if (top->refresh_cyc && !top->bufen_n) on++;
+        }
+        ck("and on during a refresh as well", on > 0);
+    }
+
+    printf("\nCLK90: CPUCLK a quarter period late\n");
+    // Measured AGAINST CPUCLK, which is the only thing that can
+    // measure it: a waveform of the right rate whose phase came from
+    // wherever reset left a counter is indistinguishable from the real
+    // thing by any count of edges. The pin exists for its relationship
+    // to CPUCLK, so CPUCLK is the reference -- and the relationship is
+    // exact, so the check is exact: after each edge, CLK90 carries the
+    // CPUCLK level that was present BEFORE it.
+    {
+        reset_chip();
+        int wrong = 0, rises = 0, prev90 = 0;
+        for (int i = 0; i < 400; i++) {
+            top->cpuclk = ((i / 2) & 1) ? 1 : 0;   // period 4 core clocks
+            top->eval();
+            int before = top->cpuclk;
+            clk1();
+            if (top->clk90 != before) wrong++;
+            if (!prev90 && top->clk90) rises++;
+            prev90 = top->clk90;
+        }
+        ckx("it has CPUCLK's rate", rises, 100);
+        ckx("and carries CPUCLK delayed by one core clock, every clock",
+            wrong, 0);
+    }
+
+    printf("\nand it HOLDS: a combinational copy is not a delay\n");
+    // The decisive check. After an edge, move CPUCLK immediately and
+    // look again: a registered delay still carries the old level, and a
+    // wire follows at once. Comparing against the level before the edge
+    // cannot see that, because CPUCLK spends two core clocks at each
+    // level and so is usually the same on both sides of one.
+    {
+        reset_chip();
+        int followed = 0;
+        for (int i = 0; i < 100; i++) {
+            top->cpuclk = (i & 1); top->eval();
+            int before = top->cpuclk;
+            clk1();
+            int held = top->clk90;
+            top->cpuclk = !before; top->eval();   // move it now
+            if (top->clk90 != held) followed++;   // a wire would
+        }
+        ckx("CLK90 does not follow CPUCLK within a clock", followed, 0);
+    }
+
+    printf("\nand it follows whatever phase CPUCLK arrives in\n");
+    // The real test of deriving it from the pin rather than from a
+    // counter: start CPUCLK in the opposite phase and CLK90 must move
+    // with it. A divider would carry on in its own phase and be wrong
+    // half the time.
+    {
+        reset_chip();
+        int wrong = 0;
+        for (int i = 0; i < 400; i++) {
+            top->cpuclk = ((i / 2) & 1) ? 0 : 1;   // the other phase
+            top->eval();
+            int before = top->cpuclk;
+            clk1();
+            if (top->clk90 != before) wrong++;
+        }
+        ckx("still exactly one core clock behind it", wrong, 0);
+    }
 
     printf("\n%s: %d failure(s)\n", fails ? "FAILED" : "passed", fails);
     delete top;

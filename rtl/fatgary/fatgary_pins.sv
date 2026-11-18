@@ -60,12 +60,14 @@
 //
 // AND WHAT IT ADDS, each a RECORDED GAP:
 //
-//   * **ONE DATA PIN.** D0 is pin 71 and there is no D1-D7. So Fat
-//     Gary's registers are single bits on D0, where this core has an
-//     8-bit port -- which is the kind of thing only a pinout tells
-//     you, and it changes what a replacement has to drive.
-//   * **the four byte strobes** LLDS, LMDS, UMDS, UUDS (76-79), which
-//     is how a 32-bit bus addresses bytes; this core emits none.
+//   * ~~**ONE DATA PIN.**~~ D0 is pin 71 and there is no D1-D7, and the
+//     symbol's bus-index column against that pin reads **31** -- so
+//     the chip's D0 is the CPU bus's D31, which is bit 7 of the
+//     upper-upper byte and the same bit an A500's Gary uses. The
+//     wrapper now has a single `d31` pin carrying it.
+//   * ~~**the four byte strobes**~~ LLDS, LMDS, UMDS, UUDS (76-79):
+//     **implemented**, from SIZ and A1/A0 as the 68030 requires, gated
+//     on the data phase. Push-pull, one driver each.
 //   * **the clocks.** CPUCLK (43), CLKOUT (80), CLK90 (70), XCLK (82),
 //     XCLKEN (81), 28M (68), 7M (67), CCK (65), CCKQ (75), CDAC (66),
 //     ECLK (64). Fat Gary distributes the machine's clocks and this
@@ -139,7 +141,29 @@ module fatgary_pins #(
     input  var  logic [2:0]  fc,
 
     // ---- the register port ----
-    inout  tri   logic [7:0] d,          // tri-state
+    // ---- THE ONE DATA PIN ----
+    //
+    // D0 is pin 71 and there is no D1-D7: Fat Gary's registers are
+    // single bits. And the A3000 Rev 9 schematic says WHICH bus bit it
+    // is -- the symbol's bus-index column against that pin reads 31,
+    // so the chip's D0 is the CPU bus's **D31**.
+    //
+    // Which is bit 7 of the upper-upper byte, and that is the same
+    // convention an A500's Gary uses: its registers are read and
+    // written in bit 7 of a byte. The core keeps its 8-bit port, bit 7
+    // carrying the register, and this layer puts that bit where the
+    // package puts it. A replacement that drove a whole byte would
+    // fight seven other drivers on the bus.
+    inout  tri   logic       d31,
+
+    // ---- the cycle's size and data phase, and the four byte strobes ----
+    //
+    // Push-pull, one driver each: a strobe with two drivers is not a
+    // strobe. {UUDS, UMDS, LMDS, LLDS}, pins 79 down to 76, and UUDS
+    // is the byte at the LOWEST address because a 68k is big endian.
+    input  var  logic [1:0]  siz,
+    input  var  logic        ds_n,
+    output wire logic [3:0]  byte_ds_n,
 
     input  var  logic        ovl,
 
@@ -196,8 +220,12 @@ module fatgary_pins #(
         .as_n       (as_n),
         .rw         (rw),
         .bgack_n    (bgack_n),
-        .din        (d),
+        // The register bit, in the position the core uses.
+        .din        ({d31, 7'b0000000}),
         .dout       (dout),
+        .siz        (siz),
+        .ds_n       (ds_n),
+        .byte_ds_n  (byte_ds_n),
         .ovl        (ovl),
         .chipram_n  (chipram_n),
         .slowram_n  (slowram_n),
@@ -234,7 +262,8 @@ module fatgary_pins #(
     // read of this chip leaves the bus alone.
     wire reading = ~as_n & rw & ~gary_n & bgack_n;
 
-    assign d = reading ? dout : 8'bz;
+    // One pin, carrying bit 7 of the core's register byte.
+    assign d31 = reading ? dout[7] : 1'bz;
 
     // Pull low or let go; never drive high. See doc/pads.md.
     assign dsack_n[1] = dsack_core_n[1] ? 1'bz : 1'b0;

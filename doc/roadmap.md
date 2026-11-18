@@ -230,8 +230,16 @@ which is worth recording as a method:
   right: a core clock faster than a bit cell expresses a fraction of a
   cell as a whole number of clocks.
 
-**One is blocked on a document that does not exist**: the *addresses*
-in **Akiko's CD register map**. Its eleven pins are modelled and so is
+**Two are blocked on documents that do not exist.** The *addresses* in
+**Akiko's CD register map**, and the **bit positions** of Super
+Denise's ZDCTL/ZDBPSEL — this file listed the latter as work not done
+until the claim it rested on ("BPLCON2 bits 8..7") turned out to have
+no source and to be contradicted by the reference core, which puts bit
+8 elsewhere. The behaviour is four lines once the positions are known;
+guessing them would put a keying signal on the pin for whatever those
+bits really select.
+
+On Akiko: Its eleven pins are modelled and so is
 the protocol's shape -- a serial command link, a subcode receiver, an
 I²S audio path -- so what remains is narrow: which offset starts a
 transfer, and what the command bytes mean. Every offset in
@@ -245,10 +253,10 @@ missing for any of them -- they are work, not obstacles:
 | Chip | What is not built |
 |---|---|
 | Fat(ter) Agnus | BEAMCON0's sync polarities, HCENTER |
-| Super Denise | ZDCTL/ZDBPSEL, a bitplane as the keying source |
+| ~~Super Denise~~ | moved to the blocked list: ZDCTL/ZDBPSEL's **bit positions** are not citable from anything on hand — see [denise_super.md](denise_super.md) |
 | Gayle | the PCMCIA card-status pins, the IDE strobes |
-| Fat Gary | the four byte strobes, the single data pin |
-| Ramsey | the DMA counter /DMAEN turns on |
+| ~~Fat Gary~~ | **closed**: the four byte strobes from SIZ and A1/A0, and the one data pin, which the schematic's bus-index column puts on **D31** -- bit 7 of the upper-upper byte, the same bit an A500 Gary uses |
+| ~~Ramsey~~ | **closed** for /BUFEN, CLK90 and RSPEED; /DMAEN moves to the blocked list -- the Developer Notes mark it "Reserved" and say nothing about what it counts |
 | Super Buster | quick interrupts, bus locking, /CIIN and /WAIT, the buffer control set |
 | Amber | the two external line buffers, FIELD0-2, field weaving |
 | DMAC | the A3000 part's 32-bit bus and its I/O port, DAWR's pulse width |
@@ -285,11 +293,11 @@ Docs: [cia8520](cia8520.md), [gary5719](gary5719.md),
 | Chip | Part | Function | core | pads | pinout | gaps |
 |---|---|---|---|---|---|---|
 | **Fat(ter) Agnus** | 8372A / 8375 | 1 MB or 2 MB chip RAM, the programmable beam, DIWHIGH | ✓ | ✓ | ✓* | BEAMCON0's sync polarities, HCENTER |
-| **Super Denise** | 8373 | border blank, sprites in the border, KILLEHB, super-hires, the genlock bits and /ZD | ✓ | ✓ | ✓ | ZDCTL/ZDBPSEL (a bitplane as the keying source) |
+| **Super Denise** | 8373 | border blank, sprites in the border, KILLEHB, super-hires, the genlock bits and /ZD | ✓ | ✓ | ✓ | ZDCTL/ZDBPSEL — **blocked**: the bit positions are not citable ([why](denise_super.md)) |
 | **Gayle** | 5721 / 391010 (?) | Gary's job on an A600/A1200, plus IDE, PCMCIA and ROM mapping, /DSACK and /DTACK | ✓ | ✓ | ✓* | the PCMCIA card-status pins, the IDE strobes |
 | **Budgie** | 391425 | A1200 decode, port sizes, holding the CPU off the chip bus, Alice's strobes fanned out, the 32-bit data path, the chipset's 16-bit bus and strobes, the clock tree, all five /CAS | ✓ | ✓ | ✓ | DRA(0) (one pin, no derivable purpose) — (unverified: what CAS_XX_ denotes; whether CDAC_ shifts a quarter period or a half) |
-| **Fat Gary** | 390540 | A3000/A4000 32-bit decode, port sizes, the bus timeout, /RAMSLOT and /FPUCS, the clocks | ✓ | ✓ | ✓ | the four byte strobes, the single data pin |
-| **Ramsey** | 390541 | A3000/A4000 DRAM controller: page mode, refresh, 68030 burst cycles, /STERM and /WAIT, four banks, four byte lanes | ✓ | ✓ | ✓ | the DMA counter /DMAEN turns on |
+| **Fat Gary** | 390540 | A3000/A4000 32-bit decode, port sizes, the bus timeout, /RAMSLOT and /FPUCS, the clocks, the four byte strobes, the one data pin on D31 | ✓ | ✓ | ✓ | — |
+| **Ramsey** | 390541 | A3000/A4000 DRAM controller: page mode, refresh, 68030 burst cycles, /STERM and /WAIT, four banks, four byte lanes, /BUFEN, CLK90, the RSPEED strap | ✓ | ✓ | ✓ | /DMAEN — **blocked**: the Developer Notes mark it "Reserved" and say nothing of what it counts |
 | **Super Buster** | 390539 | Zorro III: the multiplexed cycle, multiple transfers, the bus collision, Zorro II timing, registration | ✓ | ✓ | ✓ | quick interrupts, bus locking, /CIIN and /WAIT, the buffer control set |
 | **Amber** | 390538 | the A3000's line doubler | ✓ | ✓ | ✓ | the two external line buffers, FIELD0-2, field weaving |
 | **DMAC** | 390563 / 8727 (?) | SCSI DMA for the A590, A2091 and A3000 | ✓ | ✓ | ✓* | the A3000 part's 32-bit bus and its I/O port; DAWR's pulse width |

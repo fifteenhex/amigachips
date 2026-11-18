@@ -212,11 +212,29 @@ Agnus, Denise and the monitor; Denise's contribution is SHRES and the
 shifter rate, which are here. Nothing in this core sets a pixel clock,
 by design — see the two deliverables in [the roadmap](roadmap.md).
 
-**ZDCTL/ZDBPSEL** (BPLCON2 bits 8..7), the same genlock story one
-register along: they select a *bitplane* as the keying source instead of
-the colour index, which needs the plane bits at the pin and not the
-index — a different path through the priority resolver, not a different
-decision at the end of it.
+**ZDCTL/ZDBPSEL**, the same genlock story one register along: they
+select a *bitplane* as the keying source instead of the colour index,
+which is a different path through the priority resolver rather than a
+different decision at the end of it. The use is a dedicated overlay
+plane — one bitplane decides where the external picture shows through,
+independently of what colour the other planes happen to make, so the
+keying survives a palette change.
+
+**THE BIT POSITIONS ARE NOT KNOWN, and this file used to say "BPLCON2
+bits 8..7" with no source.** That claim is wrong on at least one count:
+the reference core has `rdram = bplcon2[8] & aga` — bit 8 is the
+colour-table read-back enable — and implements no ZD keying bits at
+all, so it is no help for the rest either. The *Hardware Reference
+Manual* does not describe them, and the only bits of BPLCON2 this
+project can cite are 6..0 (priority) and 9 (KILLEHB).
+
+So this is a gap **blocked on a register layout nobody here can cite**,
+not work waiting to be done. It was listed as the latter for a while,
+and the difference matters: guessing two bit positions would put a
+keying signal on the pin for whatever *other* feature those bits really
+select, which is worse than leaving the feature out. The behaviour
+itself is four lines once the positions are known — a mux on the /ZD
+pin, selecting `planes[n]` instead of the zero detect.
 
 ## Open questions
 

@@ -77,6 +77,12 @@ module fatgary #(
     input  var logic        rw,           // 1 = read
     input  var logic        bgack_n,      // someone else has the bus
 
+    // The 68030 says how many bytes it wants (SIZ) and where they
+    // start (A1, A0); the four byte strobes below follow from the
+    // pair. /DS is the data phase, which is when a strobe is real.
+    input  var logic [1:0]  siz,
+    input  var logic        ds_n,
+
     // The 68030's function codes. FC = 7 is CPU space, which is where
     // a coprocessor access lives, and Fat Gary decodes the FPU out of
     // it -- see /FPUCS below.
@@ -127,6 +133,22 @@ module fatgary #(
     // local bus card is allowed to use it as a chip select before the
     // cycle is qualified, which is the whole point of having it rather
     // than decoding the address on the card.
+    // ---- the four byte strobes, pins 76 to 79 ----------------------------
+    //
+    // LLDS, LMDS, UMDS, UUDS: how a 32-bit bus addresses bytes, and
+    // the 68030 does not emit them -- it emits a SIZE and an offset,
+    // and the memory controller works out which lanes those mean.
+    // Same rule as rtl/budgie/budgie.sv and rtl/akiko/akiko_mem.sv,
+    // and the derivation is in doc/budgie.md. Written out a third
+    // time rather than shared, for the same reason: three different
+    // chips contain it.
+    //
+    // UUDS is the byte at the LOWEST address, because a 68k is big
+    // endian -- so the strobe order runs the other way from the lane
+    // numbering, and getting that backwards writes every byte of
+    // every structure to the wrong offset.
+    output var logic [3:0]  byte_ds_n,    // {UUDS, UMDS, LMDS, LLDS}
+
     output var logic        ramslot_n,
 
     // The FPU's chip select, §12.5: "This is a decode for the
@@ -348,6 +370,35 @@ module fatgary #(
         if (sel_toenb)          dout = {toenb, 7'b0000000};
         else if (sel_coldstart) dout = {coldstart_q, 7'b0000000};
         else                    dout = 8'h00;
+    end
+
+    // ---- the four byte strobes -------------------------------------------------
+    //
+    // SIZ = 00 is a LONG WORD, which is the encoding trap: zero is the
+    // biggest size and not the smallest.
+    wire [2:0] siz_bytes = (siz == 2'b00) ? 3'd4 : 3'(siz);
+    wire [1:0] a1a0      = a[1:0];
+
+    logic [3:0] lanes;
+    always_comb begin
+        lanes = 4'b0000;
+        for (int b = 0; b < 4; b++)
+            // Wanted when at or after the first byte and before the
+            // end. Widened deliberately: the sum reaches seven, and a
+            // two-bit add wraps an offset-3 longword round to the
+            // first lane.
+            if (3'(b) >= 3'({1'b0, a1a0}) && 3'(b) < 3'({1'b0, a1a0}) + siz_bytes)
+                lanes[b] = 1'b1;
+    end
+
+    // Gated on the DATA phase, not merely on a cycle: a byte strobe is
+    // what tells a device its byte is on the bus, and asserting one
+    // during the address phase would have memory answering before the
+    // data existed.
+    wire ds_active = cycle & ~ds_n;
+
+    for (genvar b = 0; b < 4; b++) begin : g_byte_ds
+        assign byte_ds_n[b] = ~(ds_active & lanes[3 - b]);
     end
 
     // ---- port sizes and cycle termination -------------------------------------

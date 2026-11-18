@@ -49,6 +49,14 @@ module ramsey #(
     // this to decide whether page mode is safe.
     parameter logic [7:0] VERSION = 8'h0F,
 
+    // WHICH WAY ROUND RSPEED (pin 73) READS. The A3000's J851 jumper
+    // block is on the same schematic sheet as the RAM size jumper and
+    // nothing found says which position means which, so the sense is a
+    // parameter rather than a guess dressed as a fact. Default:
+    // asserted low means slow, which is the usual convention for a
+    // strap named with a bar on a Commodore schematic.
+    parameter int RSPEED_ACTIVE_LOW = 1,
+
     // Clocks between refreshes, selected by the rate field.
     parameter int REFRESH_0 = 154,
     parameter int REFRESH_1 = 238,
@@ -153,7 +161,39 @@ module ramsey #(
     output var logic [3:0]   cas_lane_n,  // _CASLL.._CASHH
     output var logic         we_n,
     output var logic [10:0]  dram_addr,   // the multiplexed half
-    output var logic         refresh_cyc  // this is a refresh, not an access
+    output var logic         refresh_cyc, // this is a refresh, not an access
+
+    // ---- three more pins the table turned up -------------------------------
+    //
+    // /BUFEN (pin 1): the memory data buffers' enable. The array's data
+    // pins are buffered from the CPU bus, and the buffers may only be
+    // on while this chip is driving a memory cycle -- including a
+    // refresh, which drives no data but does drive the address, and
+    // excluding everything else. Push-pull, one load.
+    output var logic         bufen_n,
+
+    // CPUCLK (pin 10) in, CLK90 (pin 63) out: the CPU clock and a copy
+    // of it a quarter period late. A DRAM controller needs a clock edge
+    // inside the CPU's cycle to place /RAS and /CAS against, which is
+    // what a quadrature copy is for.
+    //
+    // DERIVED FROM CPUCLK AND NOT FROM AN INTERNAL COUNTER, which took
+    // a mutation to get right. A free-running divider produces a
+    // waveform of the correct RATE whose phase relative to the CPU's
+    // clock is whatever reset left it at -- and nothing at the pins can
+    // measure it, because phase is only meaningful against another
+    // signal. The whole point of the pin is its relationship to CPUCLK,
+    // so CPUCLK is what it has to come from.
+    input  var logic         cpuclk,
+    output var logic         clk90,
+
+    // RSPEED (pin 73): the RAM SPEED strap, an input, and the companion
+    // to RAMWIDTH -- the A3000's J851 jumper block is on the same
+    // schematic sheet. Fast RAM gets the short cycle, slow RAM an extra
+    // clock in the row phase. Which jumper position means which is not
+    // in any document found, so the SENSE is a parameter and the pin is
+    // honoured either way.
+    input  var logic         rspeed
 );
 
     localparam logic [23:1] A_CTRL = 23'(24'hDE0003 >> 1);
@@ -274,6 +314,9 @@ module ramsey #(
     logic [2:0] burst_left;    // transfers still to come in this burst
     logic       bursting;
 
+    // One extra row clock has been taken for slow RAM.
+    logic       row_held;
+
     // ---- the four banks and the four byte lanes ------------------------------
     //
     // A refresh must reach EVERY BANK. The DRAM's internal counter
@@ -284,6 +327,39 @@ module ramsey #(
     // not actively touching. That is the one bug in this file worth
     // being frightened of, and it is a mutation.
     wire [1:0] bank = mem_addr[BANK_BIT+1 -: 2];
+
+    // ---- /BUFEN and CLK90 ----------------------------------------------------
+    //
+    // The buffers are on whenever this chip is running a memory cycle
+    // and off otherwise, which is every state but idle and precharge.
+    // A refresh counts: it drives the array, and leaving the buffers
+    // off through one would be a bus that floats for four states a
+    // line. Precharge does NOT count -- the strobes are high and the
+    // array is not driving, so holding the buffers on there would
+    // leave the memory's data on the CPU bus into the next access.
+    assign bufen_n = ~(state != ST_IDLE && state != ST_PRECHARGE);
+
+    // CPUCLK delayed by a quarter of its period. The CPU clock is a
+    // quarter of the core clock here -- four core clocks to its period
+    // -- so a quarter period is one core clock, and the delay is one
+    // flip-flop.
+    //
+    // A shift register and not a counter: the delay has to be of THIS
+    // clock, whatever phase it arrives in, and a counter would be
+    // right only if it happened to start in step.
+    logic cpuclk_q;
+    always_ff @(posedge clk) begin
+        if (rst) cpuclk_q <= 1'b0;
+        else     cpuclk_q <= cpuclk;
+    end
+    assign clk90 = cpuclk_q;
+
+    // RSPEED is honoured by the sequencer: slow RAM gets an extra
+    // clock in the row phase, which is where a slower array needs it --
+    // the row address has to be stable for longer before /RAS falls.
+    // Which jumper position means "slow" is not documented, so the
+    // sense is a parameter.
+    wire slow_ram = rspeed ^ (RSPEED_ACTIVE_LOW != 0);
 
     for (genvar b = 0; b < 4; b++) begin : g_bank
         assign ras_bank_n[b] = ras_n | ~(refresh_cyc | (bank == 2'(b)));
@@ -337,6 +413,7 @@ module ramsey #(
             page_cnt    <= '0;
             mem_ack     <= 1'b0;
             refresh_cyc <= 1'b0;
+            row_held    <= 1'b0;
         end else begin
             mem_ack <= 1'b0;
 
@@ -374,7 +451,13 @@ module ramsey #(
                 // edge would give the DRAM a changing address at the
                 // instant it samples.
                 ras_n <= 1'b0;
-                state <= ST_COL;
+                // SLOW RAM GETS AN EXTRA CLOCK HERE, which is what
+                // RSPEED is for: a slower array needs the row address
+                // stable for longer before the column replaces it. One
+                // state, taken once per access and not once per word of
+                // a burst, because the row is addressed once.
+                state <= (slow_ram && !row_held) ? ST_ROW : ST_COL;
+                row_held <= slow_ram ? ~row_held : 1'b0;
             end
 
             ST_COL: begin
