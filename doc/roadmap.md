@@ -203,19 +203,63 @@ new blocks between them:
   mutations. `bridgette.sv` stays as the A3000's function, which is a
   different and also real thing.
 
-**What is left in the gaps column is four items across 21 chips**, and
-each is a thing no document on hand describes: Paula's MFM write
-precompensation (an analogue pin delay), Buster's /SLAVEn and XRDY,
-Alice's sprite fetch width and BPAGEM, Lisa's /BURST, MDAT and /MLD,
-Budgie's DRA(0), and the addresses in **Akiko's CD register map**.
+## What is left in the gaps column
 
-That last one is the only gap in the project where the information is
-known to exist and to be unpublished. Its eleven pins are modelled now
-and so is the protocol's shape -- a serial command link, a subcode
-receiver, an I²S audio path -- so what remains is narrow and precise:
-which offset starts a transfer, and what the command bytes mean. Every
-offset in `akiko_cd.sv` is a parameter with a default, marked in
-[akiko.md](akiko.md) as a choice rather than a fact.
+Eleven of the 21 chips still have an entry. They are not all the same
+kind of thing, and the difference is what to do about each:
+
+**Four were closed by asking a document a question nobody had asked**,
+which is worth recording as a method:
+
+* **Buster's /SLAVEn and XRDY.** /SLAVEn was in this chip's own pin
+  table all along (pins 12-16) and is implemented now -- counted, so a
+  bus collision is detectable. XRDY turned out to be **Gary's** pin
+  (A2000 U102 pin 31) and was already implemented in
+  `rtl/gary5719/gary5719.sv`. The question was not open, it was
+  unasked.
+* **Alice's BPAGEM.** Implemented: chip RAM page mode, a row already
+  open not addressed again. The project's own lint waiver had the bit
+  assignment recorded and it was followed rather than re-derived.
+* **Lisa's /BURST, MDAT and /MLD.** All three were read wrong here.
+  /BURST is the **colour** burst, not a memory burst -- the A4000
+  schematic puts the net in a group with BLANK and the syncs. MDAT and
+  /MLD are a serial read of the board's option straps through a
+  74HCT166 fed by a jumper block labelled OPTIONS.
+* **Paula's MFM write precompensation**, whose stated reason ("an
+  analogue pin delay, so no digital behaviour to model") was half
+  right: a core clock faster than a bit cell expresses a fraction of a
+  cell as a whole number of clocks.
+
+**One is blocked on a document that does not exist**: the *addresses*
+in **Akiko's CD register map**. Its eleven pins are modelled and so is
+the protocol's shape -- a serial command link, a subcode receiver, an
+I²S audio path -- so what remains is narrow: which offset starts a
+transfer, and what the command bytes mean. Every offset in
+`akiko_cd.sv` is a parameter whose default [akiko.md](akiko.md) marks
+as a choice rather than a fact.
+
+**The rest are behaviour that could be built and has not been.** Each
+is named in its chip's doc with what it would take, and no document is
+missing for any of them -- they are work, not obstacles:
+
+| Chip | What is not built |
+|---|---|
+| Fat(ter) Agnus | BEAMCON0's sync polarities, HCENTER |
+| Super Denise | ZDCTL/ZDBPSEL, a bitplane as the keying source |
+| Gayle | the PCMCIA card-status pins, the IDE strobes |
+| Fat Gary | the four byte strobes, the single data pin |
+| Ramsey | the DMA counter /DMAEN turns on |
+| Super Buster | quick interrupts, bus locking, /CIIN and /WAIT, the buffer control set |
+| Amber | the two external line buffers, FIELD0-2, field weaving |
+| DMAC | the A3000 part's 32-bit bus and its I/O port, DAWR's pulse width |
+| Alice | the sprite fetch width (FMODE 3..2) |
+| Budgie | DRA(0) |
+| Keyboard MCU | which port bits carry KCLK and KDAT -- in the mask ROM, so this one IS blocked |
+
+**And none of it is validated against hardware.** Every figure in this
+file comes from simulation. Nothing here has been on an FPGA or in an
+Amiga, and no amount of RTL changes that -- it needs a board, a
+machine and a dead chip to replace.
 
 ## OCS — A1000, A500, A2000
 
@@ -223,11 +267,11 @@ offset in `akiko_cd.sv` is a parameter with a default, marked in
 |---|---|---|---|---|---|---|
 | **CIA** | 8520 ×2 | keyboard, mouse buttons, parallel + serial handshake, floppy control latch, timers, /INT2 and /INT6 | ✓ | ✓ | ✓ | — |
 | **Gary** | 5719 | bus glue: chip-select decode, /DTACK and /VPA generation, ROM overlay, floppy signal steering, reset | ✓ | ✓ | ✓ | — |
-| **Paula** | 8364 | 4-channel audio DMA with modulation, the disk bit shifter, serial UART, the interrupt controller, paddle inputs, DMAL | ✓ | ✓ | ✓ | MFM write precompensation (an analogue pin delay) |
+| **Paula** | 8364 | 4-channel audio DMA with modulation, the disk bit shifter with MFM write precompensation, serial UART, the interrupt controller, paddle inputs, DMAL | ✓ | ✓ | ✓ | — (unverified: the four precompensation amounts, and how wide a window the real part looks at) |
 | **Denise** | 8362 | bitplane shifters, 8 sprites, playfield priority, collision detection, HAM, the colour table | ✓ | ✓ | ✓ | — |
 | **Agnus** | 8361/8367 | DMA slots, beam counters, copper, blitter (fill and line), bitplane and sprite DMA, audio and disk pointers, refresh, ERSY external sync | ✓ | ✓ | ✓ | — |
 | **Fat Agnus** | 8370 / 8371 | Agnus plus a DRAM controller and clock generation, 512K chip RAM | ✓ | ✓ | ✓ | — |
-| **Buster** | 5721 (?) | Zorro II arbitration and bus buffers | ✓ | ✓ | ✓* | /SLAVEn and XRDY on an A2000, if they pass through here |
+| **Buster** | 5721 (?) | Zorro II arbitration, bus buffers, and each slot's /SLAVEn counted so a bus collision is detectable | ✓ | ✓ | ✓* | — (unverified: what changed between revisions 7, 9 and 11) |
 | **Keyboard MCU** | 6500/1, 6570-036 | the KDAT/KCLK protocol into CIA-A, the handshake and resend, the reset warning | ✓ | ✓ | ✓ | which port bits carry KCLK and KDAT (mask ROM and keyboard wiring) |
 
 Docs: [cia8520](cia8520.md), [gary5719](gary5719.md),
@@ -260,8 +304,8 @@ expansion bus itself, which Buster and Super Buster share.
 
 | Chip | Part | Function | core | pads | pinout | gaps |
 |---|---|---|---|---|---|---|
-| **Alice** | 8374 | the AGA Agnus: eight bitplanes, FMODE's wide fetch, 2 MB chip RAM | ✓ | ✓ | ✓ | the sprite fetch width, BPAGEM |
-| **Lisa** | 391227 (?) | the AGA Denise: eight bitplanes, 64-bit shifters, 256 colours of 24 bits, HAM8, BPLAM, PF2OF, sprite palettes, the 32-bit data bus | ✓ | ✓ | ✓ | /BURST, MDAT, /MLD |
+| **Alice** | 8374 | the AGA Agnus: eight bitplanes, FMODE's wide bitplane fetch, BSCAN2, BPAGEM (chip RAM page mode), 2 MB chip RAM | ✓ | ✓ | ✓ | the sprite fetch width (FMODE 3..2) |
+| **Lisa** | 391227 (?) | the AGA Denise: eight bitplanes, 64-bit shifters, 256 colours of 24 bits, HAM8, BPLAM, PF2OF, the 32-bit data bus, the colour burst gate, and the serial read of the board's option straps | ✓ | ✓ | ✓ | — (unverified: where the burst window falls, in colour clocks) |
 | **Bridgette** | 8242 (?) | A4000 three-bus latching switch: PD(0:31), CD(0:31), XD(0:15), half enables each side, two latches, /CBR | ✓ | ✓ | ✓ | — (unverified: which way /CBR, CBR_DIR and XSTORED point) |
 | **Akiko** | 391563 | CD32 only: chunky-to-planar, the NVRAM's two wires, the identification, the 32-bit chip RAM controller, the address decode, the joypads, the keyboard, /LED, /MUTE, the interrupts, **and the CD interface** -- the drive's serial command link, its subcode receiver and the I²S audio path | ✓ | ✓ | ✓ | the CD register map's *addresses* and the command bytes' meaning ([why](akiko.md#what-is-not-implemented)) — (unverified: the serial clock edges; what _CPU carries) |
 

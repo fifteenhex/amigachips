@@ -2,9 +2,9 @@
 
 Status: **done** — core, pads and the pin numbering — all six blocks
 done and wired together as a chip. Verified
-in simulation only. The floppy block's MFM precompensation and
-word-sync-gated DMA are deliberately not implemented and are recorded
-below; everything else, audio modulation included, is here.
+in simulation only. Everything is here, audio modulation and the
+floppy's MFM write precompensation included; what is recorded below is
+a handful of open questions rather than missing behaviour.
 
 Pads: `rtl/paula8364/paula8364_pins.sv` — the electrical layer **and the
 pin numbering**, from the Hardware Reference Manual's Appendix J. See
@@ -381,11 +381,47 @@ and real tracks carry `$AAAA` gaps around it.
 
 ### What is not implemented
 
-**MFM precompensation** (ADKCON bits 14..13) shifts write pulses
-slightly on the inner tracks, where the bit cells are closest together.
-It affects nothing in simulation and everything on real media, and what
-it needs is an analogue delay on a pin — so it belongs to the pad layer
-rather than to the core. A named lint waiver covers the bits.
+~~**MFM precompensation** (ADKCON bits 14..13)~~ — **implemented**, in
+`rtl/paula8364/paula_precomp.sv`. 20 checks, 15 mutations, 54 cells /
+12 flops.
+
+This was a gap for a long time with a reason that was half right: "it
+is a sub-bit-cell analogue timing adjustment, so it has no digital
+behaviour to model". The first half is true; the second does not
+follow. A recreation runs on a core clock far faster than a bit cell,
+so a fraction of a cell is a whole number of clocks — quantised, but
+expressible.
+
+**What peak shift is.** Two magnetic transitions written close together
+repel each other, so on read-back each appears further from its
+neighbour than it was written. The cells are closest on the inner
+tracks, where the same bit count goes round a shorter circumference —
+which is why ADKCON has four amounts rather than one. The compensation
+is to displace each transition the other way: one with a close
+neighbour *after* it is written early, one with a close neighbour
+*before* it is written late, and one with neighbours either side or
+neither is written where it belongs, because the two pulls cancel.
+
+That last case is most of a track, and it is the one the mutation suite
+guards hardest: a compensator that shifted it would make the common
+case worse while fixing the rare one.
+
+**It is off by default.** `PRECOMP_CLOCKS` is zero, which puts the raw
+bit stream on the pin — what an emulated drive wants. Non-zero builds
+the compensator, for a recreation writing to real media.
+
+**What is inferred**, because it matters here more than usual:
+
+* the three-cell rule above is the **general** MFM one, from how peak
+  shift works and from disk-controller literature of the era, not
+  Commodore's own. Whether Paula looks at a wider window is not in any
+  document on hand.
+* the four amounts are commonly quoted as 0, 140, 280 and 560 ns. They
+  are **parameters**, in core clocks, because those figures are not
+  from a citable document and because the conversion depends on the
+  clock the recreation runs at.
+* one bit cell of latency is unavoidable rather than chosen: the rule
+  needs the next cell to decide where to put this one.
 
 ## Open questions about the floppy
 
@@ -393,4 +429,6 @@ rather than to the core. A named lint waiver covers the bits.
    which is the common reading; some documentation implies the word
    after the match is the second of a `$4489` pair, which amounts to
    the same thing for a standard track and not for a hand-made one.
-2. **The precompensation amounts**, as above.
+2. **The precompensation amounts**, and the width of the window the
+   real part looks at — as above. Both are parameters, and both are
+   settled by a scope on a real Paula rather than by more RTL.

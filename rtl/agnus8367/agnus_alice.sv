@@ -22,21 +22,38 @@
 //   THE PROGRAMMABLE BEAM and DIWHIGH, inherited from the ECS Agnus --
 //   see doc/agnus_ecs.md. AGA did not take anything away.
 //
-// WHAT IS NOT HERE, and it is the big one:
+// FMODE ($1FC) IS THE REGISTER THIS CHIP EXISTS FOR, and three of its
+// four fields are implemented. This comment used to say none of them
+// were, which stopped being true and is worth correcting loudly: the
+// wide fetch is where AGA's bandwidth comes from -- eight planes at
+// 640 pixels do not fit in 16-bit fetches -- so a chip that stored
+// FMODE and ignored it would not be an Alice.
 //
-//   FMODE ($1FC), the wide fetch. A real Alice reads 32 or 64 bits of
-//   bitplane data in one memory cycle on a 32-bit chip RAM bus, which
-//   is where AGA's bandwidth comes from -- eight planes at 640 pixels
-//   do not fit in 16-bit fetches. This core keeps the 16-bit bus of
-//   every earlier part, so FMODE is STORED AND READ BACK and nothing
-//   acts on it: the machine behaves as though FMODE were zero.
+//   bits 1..0  the BITPLANE fetch width: 16, 32 or 64 bits in one
+//              fetch. Implemented in rtl/agnus8367/agnus_bpldma.sv,
+//              with Lisa assembling the words at the other end (see
+//              rtl/denise8362/denise_bitplanes.sv).
+//   bit 14     BSCAN2, the alternating modulo. Implemented.
+//   bit 15     BPAGEM, chip RAM page mode: a DRAM row already open is
+//              not addressed again, which is what makes a wide fetch
+//              affordable. Implemented -- agnus_bpldma decodes it,
+//              agnus8367 resolves it against WHICH client was granted
+//              the slot, and the DRAM controller in agnus_fat.sv acts
+//              on it.
 //
-//   That is a recorded gap and not a disguised one. Doing it properly
-//   means a 32-bit memory interface here AND 64-bit shifters in Lisa,
-//   because the data has to arrive somewhere; both are named in
-//   doc/agnus_alice.md as the next piece of work. What this core gets
-//   right is every address Alice generates in FMODE 0, which is also
-//   the mode an AGA machine uses for a plain 320-pixel screen.
+// WHAT IS NOT HERE:
+//
+//   bits 3..2  the SPRITE fetch width. The same three widths as the
+//              bitplanes and the same reason, and it needs the same
+//              two halves: the slot allocator to hold the slot and
+//              Lisa to have wide sprite shifters. Half of it would be
+//              worse than none -- the extra words would arrive and
+//              overwrite SPRxDATA -- so it is a recorded gap in
+//              doc/agnus_alice.md rather than a partial build.
+//
+//   What this core gets right is every address Alice generates at
+//   every bitplane width, which includes the mode an AGA machine uses
+//   for a plain 320-pixel screen.
 //
 // SPDX-License-Identifier: GPL-2.0-only
 // Copyright (C) 2026 amigachips contributors

@@ -119,4 +119,32 @@ mutate "the buffer direction is inverted" buster/buster.sv '
 s = s.replace("    assign ddir = rw;", "    assign ddir = ~rw;")
 '
 
+mutate "/SLAVEn is read the wrong way round" buster/buster.sv '
+s = s.replace("    wire [SLOTS-1:0] answering = ~slave_n;", "    wire [SLOTS-1:0] answering = slave_n;")
+'
+
+mutate "one answering card is reported as a collision" buster/buster.sv '
+s = s.replace("    assign collision = ~as_n & (answers > 4'"'"'d1);",
+              "    assign collision = ~as_n & (answers > 4'"'"'d0);")
+'
+
+mutate "two answering cards are not a collision" buster/buster.sv '
+s = s.replace("    assign collision = ~as_n & (answers > 4'"'"'d1);",
+              "    assign collision = ~as_n & (answers > 4'"'"'d2);")
+'
+
+mutate "a collision is reported without a cycle" buster/buster.sv '
+s = s.replace("    assign collision = ~as_n & (answers > 4'"'"'d1);",
+              "    assign collision = (answers > 4'"'"'d1);")
+'
+
+mutate "any_slave needs more than one card" buster/buster.sv '
+s = s.replace("    assign any_slave = (answers != 4'"'"'d0);", "    assign any_slave = (answers > 4'"'"'d1);")
+'
+
+mutate "the answers are counted as one bussed line" buster/buster.sv '
+s = s.replace("""            if (answering[i]) answers = answers + 4'"'"'d1;""",
+              """            if (answering[i]) answers = 4'"'"'d1;""")
+'
+
 mut_summary

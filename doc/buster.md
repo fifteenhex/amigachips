@@ -121,11 +121,29 @@ The arbitration protocol above is solid. These are not:
    does on an A3000. An A2000 is usually said not to have a bus
    timeout at all. (On a Zorro III backplane the timeout is
    [Super Buster](superbuster.md)'s and the specification requires it.)
-4. **The /SLAVEn and XRDY signals.** A Zorro II card claims a cycle
-   with /SLAVEn and can extend it with XRDY — pin 18, which a Zorro III
-   cycle uses for /MTCR. Whether Buster is in that path on an A2000 or
-   it goes straight to Gary is not settled here; on an A3000 both are
-   Super Buster's and are implemented there.
+4. ~~**The /SLAVEn and XRDY signals.**~~ **Both settled, and the
+   answer was in two documents this project already had.**
+
+   **/SLAVEn is Buster's**: pins 12 to 16 of the DIP-48, one per slot,
+   non-bussed — which is in the pin table at the top of
+   `rtl/buster/buster_pins.sv` and had been since it was read. It is
+   implemented now: the core counts them, because counting is the
+   point. Super Buster's specification (§6.1.4) says the controller
+   raises /BERR if more than one slave answers an address, and a
+   controller with a single bussed /SLAVE could not detect that at
+   all. Two cards answering is what two cards configured to the same
+   address look like, which is a broken autoconfig chain.
+
+   **XRDY is not Buster's, it is GARY's** — U102 pin 31 on the A2000
+   Rev 6 schematic, where the slot's pin 18 goes. And it is already
+   implemented, in `rtl/gary5719/gary5719.sv`, where `xrdy` is one of
+   the terms of `dtack_want`: a card pulls it low and Gary withholds
+   the acknowledgement. The Gary Specification's own wording is quoted
+   there — "XRDY can only deassert NDTACK, so nonexistent memory
+   cannot be made to respond".
+
+   So the question was not open, it was unasked: one signal was in this
+   chip's pin table and the other was in another chip's core.
 5. **The revisions.** A2000 Busters are usually quoted as revisions 7, 9
    and 11, with 11 the one people fit. What changed between them is not
    recorded anywhere found so far — and since this project is partly

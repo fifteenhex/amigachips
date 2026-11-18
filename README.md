@@ -88,13 +88,36 @@ data wire and a direction cannot be anything but a shift register, and
 subcode and I²S are specified by the drive and the DAC rather than by
 Commodore. So the engines are there and every offset is a parameter.
 
-What is left in the **gaps** column across all 21 chips: Paula's MFM
-write precompensation (an analogue pin delay), Buster's `/SLAVEn` and
-`XRDY`, Alice's sprite fetch width and `BPAGEM`, Lisa's `/BURST`,
-`MDAT` and `/MLD`, Budgie's `DRA(0)`, and the **addresses** in Akiko's
-CD register map. That last is the only one where the information is
-known to exist and to be unpublished; the rest are things no document
-on hand describes.
+**What is left in the gaps column** is eleven of the 21 chips, and the
+entries are three different kinds of thing:
+
+* **Work not done**, with no document missing: Fat(ter) Agnus's sync
+  polarities and HCENTER, Super Denise's ZDCTL/ZDBPSEL, Gayle's PCMCIA
+  card-status pins and IDE strobes, Fat Gary's byte strobes, Ramsey's
+  DMA counter, Super Buster's bus locking and quick interrupts,
+  Amber's line buffers and field weaving, the DMAC's 32-bit bus,
+  Alice's sprite fetch width, Budgie's `DRA(0)`. Each is named in its
+  chip's doc with what it would take.
+* **Blocked on a document that does not exist**: the *addresses* in
+  Akiko's CD register map, and which port bits of the keyboard MCU
+  carry KCLK and KDAT (that one is in the mask ROM).
+* **Not gaps at all but unverified facts**, which the roadmap now keeps
+  in a separate category — a pin's direction, a clock edge, a window's
+  position in colour clocks. No amount of RTL settles those; they need
+  a scope.
+
+Four entries were closed in the last round by asking a document a
+question nobody had asked, which is the method this project keeps
+rediscovering: Buster's `/SLAVEn` was in its own pin table and `XRDY`
+turned out to be *Gary's* pin, already implemented; Lisa's `/BURST` is
+the **colour** burst and its `MDAT`/`/MLD` are a serial read of the
+board's option straps through a 74HCT166; Alice's `BPAGEM` is chip RAM
+page mode; and Paula's write precompensation was excused as "analogue"
+when a fast core clock expresses it perfectly well.
+
+**Nothing here is validated against hardware.** Every figure is from
+simulation. That is the largest gap in the project and the only one no
+amount of RTL can close.
 
 The **Zorro II and III slot** is fully known as well — all 100 pins in
 all four bus modes, and the four drive groups, from the *Zorro III Bus

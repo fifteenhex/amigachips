@@ -215,4 +215,52 @@ s = s.replace("    assign dout_oe = agnus_oe | (~cpu_we & (cpu_addr == A_FMODE[8
               "    assign dout_oe = 1\x27b1;")
 '
 
+mutate "BPAGEM is ignored: every word addresses its row" agnus8367/agnus_fat.sv '
+s = s.replace("    wire       page_next = mem_page & mem_req & same_row;",
+              "    wire       page_next = 1'"'"'b0;")
+'
+
+mutate "page mode is on whatever FMODE says" agnus8367/agnus_fat.sv '
+s = s.replace("    wire       page_next = mem_page & mem_req & same_row;",
+              "    wire       page_next = mem_req & same_row;")
+'
+
+mutate "page mode does not check the row" agnus8367/agnus_fat.sv '
+s = s.replace("    wire       page_next = mem_page & mem_req & same_row;",
+              "    wire       page_next = mem_page & mem_req;")
+'
+
+mutate "BPAGEM is read from the bitplane width bits" agnus8367/agnus_bpldma.sv '
+s = s.replace("    assign bpagem = (PLANES >= 8) & fmode[15];",
+              "    assign bpagem = (PLANES >= 8) & fmode[0];")
+'
+
+mutate "BPAGEM is always set" agnus8367/agnus_bpldma.sv '
+s = s.replace("    assign bpagem = (PLANES >= 8) & fmode[15];", "    assign bpagem = 1'"'"'b1;")
+'
+
+mutate "page mode skips the column as well as the row" agnus8367/agnus_fat.sv '
+s = s.replace("""                if (page_next) begin
+                    // The row stays open and /RAS stays LOW. Straight
+                    // to the next column, which is three states saved
+                    // out of six.
+                    addr_q    <= wrapped_addr;
+                    dram_we_n <= 1'"'"'b1;
+                    dstate    <= D_COL;""",
+"""                if (page_next) begin
+                    addr_q    <= wrapped_addr;
+                    dram_we_n <= 1'"'"'b1;
+                    dstate    <= D_CAS;""")
+'
+
+mutate "page mode is granted to the copper and the blitter too" agnus8367/agnus8367.sv '
+s = s.replace("""        end else if (s_cop) begin
+            mem_req  = 1'"'"'b1;
+            mem_addr = cop_dma_addr;""",
+"""        end else if (s_cop) begin
+            mem_req  = 1'"'"'b1;
+            mem_page = bpagem;
+            mem_addr = cop_dma_addr;""")
+'
+
 mut_summary

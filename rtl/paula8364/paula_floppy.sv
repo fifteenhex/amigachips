@@ -57,6 +57,13 @@ module paula_floppy #(
     // measured from hardware can replace them without touching the
     // logic.
     parameter int CCK_PER_BIT_FAST = 7,
+
+    // Core clocks per 140 ns, which is the smallest of the four
+    // precompensation amounts. ZERO disables the compensator and
+    // puts the raw bit stream on the pin -- see the note by
+    // `wr_data` below, and doc/paula8364.md for why the amounts
+    // are parameters at all.
+    parameter int PRECOMP_CLOCKS = 0,
     parameter int CCK_PER_BIT_SLOW = 14
 ) (
     input  var logic        clk,
@@ -314,15 +321,38 @@ module paula_floppy #(
 
     // ---- the drive's write pin -----------------------------------------------
     //
-    // Write precompensation (ADKCON bits 14..13 and MFMPREC) shifts write
-    // pulses slightly earlier or later on the inner tracks to counter
-    // the media's peak shift. It is a sub-bit-cell ANALOGUE timing
-    // adjustment, so it has no digital behaviour to model and is NOT
-    // implemented -- the bits are stored and read back, and nothing uses
-    // them. That is fine in simulation and in an FPGA talking to an
-    // emulated drive, and is a real gap for writing to physical media on
-    // inner tracks. See doc/paula8364.md.
-    assign wr_data = writing & shifter[15];
+    // WRITE PRECOMPENSATION, ADKCON bits 14..13. This used to be a
+    // recorded gap with the reason "it is a sub-bit-cell ANALOGUE
+    // timing adjustment, so it has no digital behaviour to model" --
+    // whose first half is true and whose second half does not follow.
+    // A core clock far faster than a bit cell can express a fraction
+    // of a cell as a whole number of clocks, which is what
+    // rtl/paula8364/paula_precomp.sv does.
+    //
+    // PRECOMP_CLOCKS says whether to use it. Zero -- the default --
+    // leaves the raw stream on the pin, which is what an emulated
+    // drive wants and what every testbench here assumes. Non-zero
+    // builds the compensator, for a recreation that writes to real
+    // media on inner tracks.
+    if (PRECOMP_CLOCKS == 0) begin : g_raw
+        assign wr_data = writing & shifter[15];
+    end else begin : g_precomp
+        paula_precomp #(
+            .SHIFT1  (PRECOMP_CLOCKS),
+            .SHIFT2  (2 * PRECOMP_CLOCKS),
+            .SHIFT3  (4 * PRECOMP_CLOCKS),
+            .NOMINAL (8 * PRECOMP_CLOCKS),
+            .CELL    (16 * PRECOMP_CLOCKS)
+        ) u_precomp (
+            .clk     (clk),
+            .rst     (rst),
+            .cell_en (bit_tick),
+            .bit_in  (shifter[15]),
+            .precomp (adkcon[14:13]),
+            .writing (writing),
+            .wr_data (wr_data)
+        );
+    end
 
     // ---- reads -----------------------------------------------------------------
     always_comb begin

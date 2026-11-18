@@ -78,6 +78,29 @@ module agnus_bpldma #(
     // can write it to the right BPLxDAT.
     output var logic [2:0]   fetch_plane,
 
+    // BPAGEM, FMODE bit 15: chip RAM PAGE MODE. Successive words of
+    // one wide fetch are in the same DRAM row, so with this set the row
+    // does not have to be re-addressed between them -- which is what
+    // makes a 64-bit fetch affordable in the slot a 16-bit one used to
+    // take. The memory controller is what acts on it; see
+    // rtl/agnus8367/agnus_fat.sv.
+    //
+    // Bit 15 and not bit 2: bits 3..2 are the SPRITE fetch width. That
+    // assignment is the one this project already recorded, in
+    // rtl/amigachips.vlt's waiver for this file, and it is followed
+    // here rather than re-derived.
+    output var logic         bpagem,
+
+    // FMODE bits 3..2, the SPRITE fetch width, are NOT brought out
+    // here, and that is deliberate rather than an omission: widening a
+    // sprite fetch needs the slot allocator to hold the slot and Lisa
+    // to have wide sprite shifters, exactly as the bitplane fetch
+    // needed both halves. Half of it would be worse than none -- the
+    // extra words would arrive and overwrite SPRxDATA. It stays a
+    // recorded gap in doc/agnus_alice.md; what this file fixes is
+    // which bits it is, which the project had recorded as 3..2 and is
+    // followed here.
+
     output var logic         display_window,  // for the DMA allocator
     output var logic         diw_active,      // for Denise: both axes
     output var logic         diw_line         // this LINE is displayed
@@ -119,6 +142,10 @@ module agnus_bpldma #(
             endcase
         end
     end
+
+    // Only an AGA part has it, for the same reason it is the only one
+    // with a wide fetch: there is nothing to page through otherwise.
+    assign bpagem = (PLANES >= 8) & fmode[15];
 
     // THE DISPLAY WINDOW'S HIGH BITS, which on OCS are not stored
     // anywhere: the hardware makes them up (see the +256 rule above).

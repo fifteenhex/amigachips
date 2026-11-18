@@ -117,7 +117,7 @@ module agnus_fat #(
 );
 
     // ---- the Agnus inside ---------------------------------------------------
-    logic        mem_req, mem_wr;
+    logic        mem_req, mem_wr, mem_page;
     logic [20:1] mem_addr;
     logic [15:0] agnus_dout;
     logic        mem_ack;
@@ -131,6 +131,7 @@ module agnus_fat #(
         .dout_oe(dout_oe),
         .rga_we(rga_we), .rga_addr(rga_addr), .rga_data(rga_data),
         .mem_req(mem_req), .mem_wr(mem_wr), .mem_addr(mem_addr),
+        .mem_page(mem_page),
         .mem_dout(mem_dout), .mem_din(mem_din), .mem_ack(mem_ack),
         .dsk_req(dsk_req), .aud_req(aud_req), .aud_reload(aud_reload),
         .dsk_ack(dsk_ack), .aud_ack(aud_ack), .spr_ack(spr_ack),
@@ -233,6 +234,26 @@ module agnus_fat #(
     wire [9:0] row_half = addr_q[20:11];
     wire [9:0] col_half = addr_q[10:1];
 
+    // ---- PAGE MODE, which is what FMODE's BPAGEM asks for -------------------
+    //
+    // A DRAM access is a row and then a column. Successive words of one
+    // wide bitplane fetch are consecutive addresses, so they are in the
+    // SAME ROW -- and a row that is already open does not have to be
+    // addressed again. Skipping it is what makes a 64-bit fetch fit in
+    // the slot a 16-bit one used to take, which is where AGA's
+    // bandwidth comes from.
+    //
+    // Two conditions, and both are necessary. BPAGEM, because page mode
+    // is a mode the programmer chooses -- and it costs something, in
+    // that a row held open cannot be refreshed. And THE SAME ROW,
+    // because the hardware cannot help: strobing a column against the
+    // wrong open row reads the wrong word, silently, and only when a
+    // fetch happens to straddle a row boundary. That is the bug this
+    // comparison exists to make impossible.
+    wire [9:0] next_row  = wrapped_addr[20:11];
+    wire       same_row  = (next_row == row_half);
+    wire       page_next = mem_page & mem_req & same_row;
+
     always_ff @(posedge clk) begin
         if (rst) begin
             dstate    <= D_IDLE;
@@ -273,10 +294,21 @@ module agnus_fat #(
                 dstate  <= D_PRE;
             end
             D_PRE: begin
-                ras_n     <= 1'b1;
-                cas_n     <= 1'b1;
-                dram_we_n <= 1'b1;
-                dstate    <= D_IDLE;
+                // /CAS always rises here: one column strobe per word,
+                // whatever happens to the row.
+                cas_n <= 1'b1;
+                if (page_next) begin
+                    // The row stays open and /RAS stays LOW. Straight
+                    // to the next column, which is three states saved
+                    // out of six.
+                    addr_q    <= wrapped_addr;
+                    dram_we_n <= 1'b1;
+                    dstate    <= D_COL;
+                end else begin
+                    ras_n     <= 1'b1;
+                    dram_we_n <= 1'b1;
+                    dstate    <= D_IDLE;
+                end
             end
             endcase
         end

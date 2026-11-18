@@ -25,6 +25,10 @@
 static Vbuster *top;
 static int fails;
 
+// The default, which is the most a backplane can have. An A2000's
+// Buster has five; see rtl/buster/buster_pins.sv.
+enum { SLOTS = 7 };
+
 static void ck(const char *w, bool ok) {
     if (ok) printf("  ok   %s\n", w);
     else { printf("  FAIL %s\n", w); fails++; }
@@ -61,6 +65,7 @@ static void reset_chip() {
     top->rst = 1;
     top->br_n = 0x7F; top->cpu_bg_n = 1; top->bgack_n = 1;
     top->as_n = 1; top->dtack_n = 1; top->rw = 1;
+    top->slave_n = (1u << SLOTS) - 1;   // nobody answering
     clk1(); clk1();
     top->rst = 0; clk1();
 }
@@ -307,6 +312,45 @@ int main(int argc, char **argv) {
     ck("/OWN is released", top->own_n == 1);
     clocks = handover(0);
     ck("and the next card can do the same", clocks >= 0);
+
+    printf("\nwhich card is answering, from its own /SLAVEn\n");
+    // Non-bussed, one per slot, which is the whole reason a collision
+    // is detectable at all: a controller with one bussed /SLAVE could
+    // not tell one card from two.
+    top->as_n = 0; top->slave_n = (1u << SLOTS) - 1; top->eval();
+    ck("nobody answering", top->any_slave == 0);
+    ck("and no collision", top->collision == 0);
+
+    top->slave_n = ((1u << SLOTS) - 1) & ~1u;      // slot 0 answers
+    top->eval();
+    ck("one card answering", top->any_slave == 1);
+    ck("still no collision", top->collision == 0);
+
+    top->slave_n = ((1u << SLOTS) - 1) & ~2u;      // slot 1 instead
+    top->eval();
+    ck("a different card, same answer", top->any_slave == 1);
+    ck("and no collision", top->collision == 0);
+
+    top->slave_n = ((1u << SLOTS) - 1) & ~3u;      // both at once
+    top->eval();
+    ck("two cards answering is a COLLISION", top->collision == 1);
+    ck("and still reads as answering", top->any_slave == 1);
+
+    // Which the specification says should never happen in normal
+    // operation -- it is what two cards configured to the same address
+    // look like, i.e. a broken autoconfig chain.
+    top->slave_n = ((1u << SLOTS) - 1) & ~7u;      // three
+    top->eval();
+    ck("three likewise", top->collision == 1);
+
+    printf("\nand a collision needs a cycle to collide in\n");
+    // Two /SLAVEn lines low between cycles is two cards that have not
+    // released yet, not a fault. Reporting it would fault a machine
+    // for a timing detail of the previous access.
+    top->as_n = 1; top->eval();
+    ck("no /AS, no collision", top->collision == 0);
+    ck("though the lines are still low", top->any_slave == 1);
+    top->slave_n = (1u << SLOTS) - 1; top->as_n = 1; top->eval();
 
     printf("\n%s: %d failure(s)\n", fails ? "FAILED" : "passed", fails);
     delete top;

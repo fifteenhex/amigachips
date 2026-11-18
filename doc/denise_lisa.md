@@ -189,9 +189,39 @@ other chip here, which means a 64-bit FMODE fetch arrives as four
 register writes where the real part takes two. The shifter assembly
 above is right either way; what differs is how many writes it counts.
 
-**/BURST (58), WIDE (11), MDAT (20) and /MLD (21)**, which have no
-equivalent here. A burst request and a bus-width strap are guessable
-from the names; the other two are not.
+~~**/BURST (58), WIDE (11), MDAT (20) and /MLD (21)**~~ — all four
+are implemented, and two of them were read wrong here until the A4000
+schematic was asked where the nets go rather than what they sound like.
+
+**/BURST is the COLOUR burst**, not a memory burst. On sheet 10 the net
+is in a group with BLANK, ZD, /HSYNC, /XCLKEN, ABLUE and /BCSYNC —
+every one of them a video signal going to the encoder side of the
+board. Burst in a video context is the reference a receiver
+phase-locks its subcarrier oscillator to, sent on the back porch of
+every line; without it a composite receiver has nothing to measure
+chroma against and shows a monochrome picture. `denise_burst.sv` gates
+it in a window after the line starts, suppressed through vertical sync
+because the broad pulses carry no burst in either standard.
+
+**MDAT and /MLD are a serial read of the board's option straps**, with
+SCLK (22) as the clock. On sheet 16 MDAT comes from the QH pin of
+**U976, a 74HCT166** — parallel in, serial out — whose parallel inputs
+are **SOPT(7:0)** from **J975, a jumper block labelled OPTIONS**. So
+MDAT is an input, /MLD and SCLK are outputs, and a 74HCT166 can only
+be used one way round. The core loads once after reset and shifts eight
+bits in, MSB first; jumpers do not move, so re-reading would be a waste
+of a clock.
+
+That one is worth recording as a method as well as a result: the part
+number, the jumper block's label and the net names all agreed, which
+is as close to a datasheet as a schematic gets. Guessing from "MDAT"
+and "MLD" produced "a data/load pair for the external colour RAM",
+which was wrong in both halves.
+
+The testbench models the 74HCT166 on the other end of the wire rather
+than watching the core's shift register — the same reason
+`tb_akiko_cd.cpp` plays the CD drive. 16 checks, 17 mutations, 165
+cells / 50 flops.
 
 ## Area, and what the figure means
 

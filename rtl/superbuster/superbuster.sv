@@ -121,9 +121,16 @@ module superbuster #(
     // about when the data buffers may be on, and they are below. /OWN
     // is the same question on both buses, "has a card taken it?", so
     // that one comes from the arbiter.
+    // /SLAVEn goes to the arbiter as well as being counted here. The
+    // two counts are the same count, and this one is kept because the
+    // Zorro III cycle needs it in a state machine the Zorro II arbiter
+    // has no business knowing about -- but the arbiter's copy is what
+    // reports a collision on a Zorro II cycle, which is the bus this
+    // chip inherits.
     buster #(.SLOTS(SLOTS)) u_arb (
         .clk(clk), .rst(rst),
         .br_n(br_n), .bg_n(bg_n),
+        .slave_n(slave_n), .any_slave(), .collision(),
         .cpu_br_n(cpu_br_n), .cpu_bg_n(cpu_bg_n),
         .bgack_n(bgack_n), .as_n(as_n), .dtack_n(dtack_n),
         .own_n(own_n), .doe(), .ddir(),

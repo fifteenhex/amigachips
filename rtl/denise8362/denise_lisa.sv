@@ -95,8 +95,38 @@ module denise_lisa (
     // showing BACKGROUND, so another picture can be keyed through
     // there. BPLCON3's three remaining bits say what it carries.
     output var logic        zd,
-    input  var logic        ext_blank    // an external source's blanking
+    input  var logic        ext_blank,   // an external source's blanking
+
+    // ---- the colour burst, and the board's option straps ----
+    //
+    // Two of Lisa's own pins, and both were read wrong until the A4000
+    // schematic settled them: _BURST (58) is the COLOUR burst gate,
+    // which sits in the video group with BLANK and the syncs, and
+    // MDAT (20) / _MLD (21) with SCLK are a serial read of the eight
+    // jumpers on J975 through a 74HCT166. See
+    // rtl/denise8362/denise_burst.sv.
+    input  var logic        vsync,       // for suppressing the burst
+    output var logic        burst,
+    output var logic        mld,
+    output var logic        sclk,
+    input  var logic        mdat,        // THE PIN
+    output var logic [7:0]  opts,
+    output var logic        opts_valid
 );
+
+    denise_burst u_burst (
+        .clk        (clk),
+        .rst        (rst),
+        .pix_en     (pix_en),
+        .line_start (line_start),
+        .vsync      (vsync),
+        .burst      (burst),
+        .mld        (mld),
+        .sclk       (sclk),
+        .mdat       (mdat),
+        .opts       (opts),
+        .opts_valid (opts_valid)
+    );
 
     denise8362 #(.ECS(1), .AGA(1)) u_denise (
         .clk(clk),

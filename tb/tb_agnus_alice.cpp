@@ -81,6 +81,8 @@ static std::deque<int> row_queue;
 static std::vector<std::pair<int,int>> row_of_plane;
 static std::vector<int> line_of_fetch;
 static int line_no;
+static int ras_falls, cas_falls;
+static int prev_cas = 1;
 
 static void clk1(bool cck) {
     top->cck = cck; top->eval();
@@ -91,7 +93,10 @@ static void clk1(bool cck) {
         if (first_row < 0) first_row = top->dram_addr;
         rows_seen.insert(top->dram_addr);
         row_queue.push_back(top->dram_addr);
+        ras_falls++;
     }
+    if (prev_cas && !top->cas_n) cas_falls++;   // a FALL: 1 then 0
+    prev_cas = top->cas_n;
     prev_ras = top->ras_n;
     if (top->line_start) { line_starts++; line_no++; }
     if (top->rga_we) {
@@ -504,6 +509,56 @@ int main(int argc, char **argv) {
            rows_seen.size() > 1);
         ckx("and the first fetch of the frame was at word 0", first_row, 0);
     }
+    // ---- BPAGEM: chip RAM page mode -------------------------------------------
+    //
+    // FMODE bit 15. A DRAM access is a row and then a column, and a row
+    // that is already open need not be addressed again -- which is what
+    // makes a wide fetch fit in the slot a narrow one used to take.
+    //
+    // The measurement is the pair of strobes, which cannot be faked:
+    // one COLUMN strobe per word either way, and the ROW strobes are
+    // what page mode saves. And the thing that must NOT change is the
+    // data: page mode is a timing optimisation, so the same planes must
+    // be written with it as without.
+    printf("\nBPAGEM: a row already open is not addressed again\n");
+    CLKS_PER_CCK = 40;
+
+    reset_chip();
+    wr(A_FMODE, 0x0003);                 // 64-bit fetches, BPAGEM clear
+    set_up_display(1);
+    ras_falls = 0; cas_falls = 0;
+    for (int i = 0; i < 227 * 60; i++) colour();
+    int ras_off = ras_falls, cas_off = cas_falls;
+    int writes_off = writes;
+    ck("words were fetched", cas_off > 0);
+    ckx("and without it, every word addresses its row", ras_off, cas_off);
+
+    reset_chip();
+    wr(A_FMODE, 0x8003);                 // the same fetch, BPAGEM set
+    set_up_display(1);
+    ras_falls = 0; cas_falls = 0;
+    for (int i = 0; i < 227 * 60; i++) colour();
+    int ras_on = ras_falls, cas_on = cas_falls;
+    ck("with it, far fewer rows are addressed", ras_on * 3 < cas_on);
+    ck("but some still are -- a row has to be opened at all",
+       ras_on > 0);
+    ckx("and the same planes are written: this is timing, not data",
+        writes, writes_off);
+
+    printf("\nthe saving is about the ROW, not the fetch width\n");
+    // Consecutive single-word fetches are in the same row too, so page
+    // mode saves strobes there as well. Worth testing because it says
+    // what the condition in the controller really is -- "the row is
+    // already open" -- rather than "this is the second word of a
+    // fetch", which is what a narrower implementation would check.
+    reset_chip();
+    wr(A_FMODE, 0x8000);                 // BPAGEM with a 16-bit fetch
+    set_up_display(1);
+    ras_falls = 0; cas_falls = 0;
+    for (int i = 0; i < 227 * 60; i++) colour();
+    ck("words were fetched", cas_falls > 0);
+    ck("and rows were still saved", ras_falls < cas_falls);
+
     CLKS_PER_CCK = 8;
 
     // ---- the ECS features are still there ------------------------------------

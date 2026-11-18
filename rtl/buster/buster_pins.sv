@@ -121,6 +121,10 @@ module buster_pins #(
     // ---- the cards ----
     input  var  logic [SLOTS-1:0] br_n,       // wired-OR per slot, in
     output wire logic [SLOTS-1:0] bg_n,       // push-pull, one each
+    // Pins 12 to 16. NON-BUSSED, one per slot, and each is driven by
+    // its card alone -- so they are inputs with nothing wired-OR about
+    // them, unlike /BRn. That is what lets this chip count them.
+    input  var  logic [SLOTS-1:0] slave_n,
 
     // ---- the CPU ----
     output wire logic             cpu_br_n,   // open drain
@@ -133,7 +137,19 @@ module buster_pins #(
     // ---- the buffers ----
     output wire logic             own_n,      // open drain
     output wire logic             doe,
-    output wire logic             ddir
+    output wire logic             ddir,
+
+    // ---- what the slaves say ----
+    //
+    // Push-pull, neither of them a bus line: `any_slave` reports that
+    // a card has claimed this cycle, and `collision` that more than
+    // one has, which the Zorro III specification says the controller
+    // answers with /BERR. /BEER is pin 26 of this package and is
+    // OPEN DRAIN -- shared with Gary and with every other thing that
+    // can fault a cycle -- so the board's /BERR driver is the
+    // collision's destination and not this output.
+    output wire logic             any_slave,
+    output wire logic             collision
 );
 
     logic cpu_br_core_n, own_core_n;
@@ -143,6 +159,9 @@ module buster_pins #(
         .rst      (rst),
         .br_n     (br_n),
         .bg_n     (bg_n),
+        .slave_n  (slave_n),
+        .any_slave (any_slave),
+        .collision (collision),
         .cpu_br_n (cpu_br_core_n),
         .cpu_bg_n (cpu_bg_n),
         .bgack_n  (bgack_n),

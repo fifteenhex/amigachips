@@ -76,6 +76,21 @@ module buster #(
     output var logic             doe,        // data buffers enabled
     output var logic             ddir,       // 1 = towards the card
 
+    // Each slot's own /SLAVEn, pins 12 to 16 of the DIP-48 (see
+    // rtl/buster/buster_pins.sv). NON-BUSSED, which is why this is a
+    // vector and not a wire: the Zorro III specification's §6.1.4 says
+    // the controller has each slot's separately, and the whole point of
+    // that is below.
+    input  var logic [SLOTS-1:0] slave_n,
+
+    // A card is answering this cycle, and how many are.
+    output var logic             any_slave,
+    // Two cards answering one address, which the specification calls a
+    // bus collision and says "should never happen in normal
+    // operation". It happens when two cards are configured to the same
+    // address, which is what a broken autoconfig chain produces.
+    output var logic             collision,
+
     input  var logic             rw          // R/W as driven by whoever
                                              // has the bus
 );
@@ -149,6 +164,34 @@ module buster #(
         if (granted)
             bg_n[last] = 1'b0;
     end
+
+    // ---- who is answering ----------------------------------------------------
+    //
+    // /SLAVEn is a card saying "this address is mine". Having one per
+    // slot rather than one bussed line is what lets the controller
+    // COUNT them, and counting is the point: Super Buster's
+    // specification (§6.1.4, quoted in rtl/superbuster/superbuster.sv)
+    // says the controller raises /BERR if more than one slave responds
+    // to an address. A controller with a single bussed /SLAVE could not
+    // detect that at all.
+    //
+    // The same reasoning applies to this chip, which has the same
+    // five non-bussed pins -- and it is why this core took them as a
+    // vector the moment the pin table turned up. See doc/buster.md.
+    wire [SLOTS-1:0] answering = ~slave_n;
+
+    logic [3:0] answers;
+    always_comb begin
+        answers = 4'd0;
+        for (int i = 0; i < SLOTS; i++)
+            if (answering[i]) answers = answers + 4'd1;
+    end
+
+    assign any_slave = (answers != 4'd0);
+
+    // Qualified by the cycle: two /SLAVEn lines low between cycles is
+    // not a collision, it is two cards that have not released yet.
+    assign collision = ~as_n & (answers > 4'd1);
 
     // ---- the buffers ---------------------------------------------------------
     //

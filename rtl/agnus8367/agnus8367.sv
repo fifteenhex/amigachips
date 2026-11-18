@@ -79,6 +79,12 @@ module agnus8367 #(
 
     // ---- chip RAM ----
     output var logic         mem_req,
+    // FMODE's page-mode bits, resolved against WHICH client was granted
+    // this slot. The memory controller uses it to skip the row address
+    // when the next word of a fetch is in the row already open -- see
+    // rtl/agnus8367/agnus_fat.sv. A chip without a DRAM controller of
+    // its own ignores it.
+    output var logic         mem_page,
     output var logic         mem_wr,
     output var logic [20:1]  mem_addr,
     output var logic [15:0]  mem_dout,
@@ -214,6 +220,7 @@ module agnus8367 #(
     wire         bpl_dma_ack;
     logic        bpl_dma_more;
     logic [2:0]  fetch_plane;
+    logic        bpagem;
     logic        display_window;
 
     agnus_bpldma #(.ECS(ECS), .PLANES((AGA != 0) ? 8 : 6)) u_bpldma (
@@ -224,6 +231,7 @@ module agnus8367 #(
         .dma_addr(bpl_dma_addr),
         .dma_ack(bpl_dma_ack),
         .fetch_plane(fetch_plane),
+        .bpagem(bpagem),
         .display_window(display_window),
         .diw_active(diw_active), .diw_line(diw_line)
     );
@@ -417,10 +425,19 @@ module agnus8367 #(
         mem_wr   = 1'b0;
         mem_addr = '0;
         mem_dout = 16'd0;
+        // BPAGEM applies to the WIDE FETCHES and to nothing else: a
+        // copper MOVE or a blitter word is one word at a time, so there
+        // is no row to keep open between them. The allocator knows
+        // which client was granted, so this is the one place that
+        // distinction can be made -- and making it here rather than in
+        // the memory controller is why the controller needs no idea
+        // what a bitplane is.
+        mem_page = 1'b0;
 
         if (s_bpl) begin
             mem_req  = 1'b1;
             mem_addr = bpl_dma_addr;
+            mem_page = bpagem;
         end else if (s_cop) begin
             mem_req  = 1'b1;
             mem_addr = cop_dma_addr;
@@ -438,6 +455,7 @@ module agnus8367 #(
         end else if (|s_spr) begin
             mem_req  = 1'b1;
             mem_addr = spr_addr[20*spr_sel +: 20];
+            mem_page = bpagem;
         end
     end
 

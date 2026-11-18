@@ -135,12 +135,36 @@ and one of them provokes it deliberately to prove the report works.
 1. **Whether Alice's sprite fetches widen with FMODE too.** FMODE bits
    3..2 are the sprite fetch mode; the bitplane fetch is implemented
    and the sprite one is not.
-2. **BPAGEM** (FMODE bit 15): chip RAM page mode. Stored, not acted on
-   -- and page mode is a property of the memory controller, which is
-   the layer the 32-bit bus belongs to as well.
-3. **The 32-bit bus**, as above — and with it, whether the real chip
-   uses page mode within a fetch, which is how two accesses fit in one
-   slot.
+2. ~~**BPAGEM** (FMODE bit 15): chip RAM page mode.~~ **Implemented.**
+   `agnus_bpldma.sv` decodes the bit, `agnus8367.sv` resolves it
+   against *which client* was granted the slot — a copper MOVE or a
+   blitter word is one word at a time and gets no page mode, because
+   neither has a row to keep open — and the DRAM controller in
+   `agnus_fat.sv` acts on it: in the precharge state, if page mode is
+   allowed **and the next address is in the row already open**, /RAS
+   stays low and the cycle goes straight to the next column. Three
+   states saved out of six.
+
+   The row comparison is not decoration. Strobing a column against the
+   wrong open row reads the wrong word silently, and only when a fetch
+   straddles a row boundary — which is the kind of fault that looks
+   like a corrupt sprite once a screen.
+
+   The testbench measures it the one way that cannot be faked: it
+   counts /RAS falls against /CAS falls over the same display. One
+   column strobe per word either way; with page mode the row strobes
+   collapse, and **the planes written are identical**, because page
+   mode is a timing optimisation and must not change what is read.
+
+   It also showed that the saving is about the *row* and not about the
+   fetch width: consecutive single-word fetches are in the same row
+   too, so BPAGEM helps them as well. That is what the controller's
+   condition really says, and it is worth knowing it is not "the
+   second word of a fetch".
+3. **The 32-bit bus.** The core's memory interface is 16 bits, so a
+   64-bit fetch is four accesses where the real part needs two. Page
+   mode is what makes the four affordable; the bus width is a property
+   of the pins, and the pin table is there.
 4. **Whether the AGA identification differs between Alice revisions.**
    `$22` is what minimig uses and what WinUAE ORs in.
 5. **The CD32's Alice**, which is the same part as far as anything here

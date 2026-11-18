@@ -198,6 +198,10 @@ module agnus8367_pins #(
         .rga_we      (rga_we),
         .rga_addr    (rga_addr),
         .rga_data    (rga_data),
+        // An 8367 has no DRAM controller of its own -- the memory is
+        // Gary's and the board's -- so BPAGEM has nowhere to go here.
+        // It is Fat Agnus and Alice that act on it.
+        .mem_page    (),
         .mem_req     (mem_req),
         .mem_wr      (mem_wr),
         .mem_addr    (mem_addr),

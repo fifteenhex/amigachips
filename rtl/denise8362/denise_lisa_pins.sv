@@ -55,12 +55,34 @@
 //     (29-38), which is `rgb24`.
 //   * RGA1-RGA8 (12-19), /CAS (9), CCK (10) -- the chip bus side.
 //
-// AND WHAT IT ADDS, each a RECORDED GAP: **_BURST** (58), **WIDE**
-// (11), **MDAT** (20) and **_MLD** (21) -- a burst request, a bus-width
-// strap and what look like a data/load pair for the external colour
-// RAM or the genlock path. SOG (26) is sync-on-green, SCLK (22), C14O
-// (23), C28M (25) and C28O (43) are the clocks, and _RST (24) the
-// reset.
+// AND WHAT IT ADDS -- all four implemented now, and two of them were
+// read wrong here until the A4000 schematic was asked where the nets
+// go:
+//
+//   **WIDE** (11)    the 32-bit bus strap. Implemented: the bitplane
+//                    shifters take two words at a time.
+//
+//   **_BURST** (58)  **THE COLOUR BURST**, not a memory burst, which
+//                    is what this file used to say. On A4000 sheet 10
+//                    the net is in a group with BLANK, ZD, _HSYNC,
+//                    _XCLKEN, ABLUE and _BCSYNC -- every one of them a
+//                    video signal going to the encoder. Burst in a
+//                    video context is the reference a receiver
+//                    phase-locks its subcarrier to, sent on the back
+//                    porch of every line.
+//
+//   **MDAT** (20),   a serial read of the BOARD'S OPTION STRAPS, with
+//   **_MLD** (21)    SCLK (22) as its clock. On sheet 16 MDAT comes
+//                    from the QH pin of U976, a **74HCT166**
+//                    parallel-in serial-out shift register, whose
+//                    parallel inputs are SOPT(7:0) from **J975, a
+//                    jumper block labelled OPTIONS**. So MDAT is an
+//                    INPUT and the other two are outputs, and a
+//                    74HCT166 can only be used one way round.
+//
+// Both are in rtl/denise8362/denise_burst.sv. SOG (26) is
+// sync-on-green, C14O (23), C28M (25) and C28O (43) are the other
+// clocks, and _RST (24) the reset.
 //
 // Package: PLCC-84 by the symbol's pin count, not the 160-pin PQFP
 // this file guessed from photographs.
@@ -137,6 +159,26 @@ module denise_lisa_pins (
     output wire logic        zd,
     input  var  logic        ext_blank,
 
+    // ---- the colour burst, pin 58 ----
+    //
+    // Push-pull: it goes to the encoder and to nothing else. _BURST is
+    // active low on the pin, so the core's active-high gate is
+    // inverted here -- which is the pad layer's job and not the
+    // core's.
+    input  var  logic        vsync,
+    output wire logic        burst_n,
+
+    // ---- the option straps, pins 20, 21 and 22 ----
+    //
+    // _MLD and SCLK are push-pull outputs into one 74HCT166; MDAT is
+    // an input and is read AS A PIN, which here is not a distinction
+    // with any subtlety -- this chip never drives it.
+    output wire logic        mld_n,
+    output wire logic        sclk,
+    input  var  logic        mdat,
+    output wire logic [7:0]  opts,
+    output wire logic        opts_valid,
+
     // ---- what the rest of the machine is told ----
     output wire logic [15:0] bplcon0_out,
     output wire logic        hires,
@@ -147,6 +189,7 @@ module denise_lisa_pins (
     logic [15:0] dout;
     logic        dout_oe;
     logic [23:0] rgb24;
+    logic        burst_core, mld_core;
 
     denise_lisa u_lisa (
         .clk         (clk),
@@ -174,8 +217,19 @@ module denise_lisa_pins (
         .rgb24       (rgb24),
         .spres       (spres),
         .zd          (zd),
-        .ext_blank   (ext_blank)
+        .ext_blank   (ext_blank),
+        .vsync       (vsync),
+        .burst       (burst_core),
+        .mld         (mld_core),
+        .sclk        (sclk),
+        .mdat        (mdat),
+        .opts        (opts),
+        .opts_valid  (opts_valid)
     );
+
+    // Both pins are active low and the core speaks active high.
+    assign burst_n = ~burst_core;
+    assign mld_n   = ~mld_core;
 
     assign d = (dout_oe & ~we) ? dout : 16'bz;
 
