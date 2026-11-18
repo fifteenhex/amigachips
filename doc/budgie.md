@@ -198,20 +198,47 @@ the one beside it, so every blit, every disk sector and every copper
 MOVE into chip RAM would destroy the neighbouring word. That is what
 this core did before DRA(0) was understood.
 
-**The halves.** Alice's sixteen data pins are wired to the **low** half
-of the array's thirty-two — the same DRD(15:0) nets — so her cycle to
-the odd word needs nothing from Budgie: she and the memory are already
-connected. Her cycle to the **even** word needs Budgie to join the two
-halves of its own DRD bus, in the direction the cycle has: DRD(31:16) →
-DRD(15:0) for a read, DRD(15:0) → DRD(31:16) for a write. The direction
-comes from Alice's own write strobe, because she drives no R/W to this
-chip. Hence one output enable per half.
+**The halves.** Which half *Alice's own pins* are on is a separate
+question from which half she is addressing, and the schematic answers it
+the same way it answered Fat Gary's one data pin: with the **bus index
+column**. Her DRD15..DRD0 (pins 83, 84 and 1..14) tap the DRD(31:0) bus
+at indices **31 down to 16**, so Alice is wired to the **high** half —
+which is where big-endian puts the even word.
+
+That had to be read off a *rendering* (`tools/pdf_crop.py`) rather than
+the text layer, because the text layer gives a symbol's own pin names
+and not the nets they land on; reading "DRD15..DRD0" as the low half is
+exactly the mistake this core made first.
+
+So her cycle to the **even** word needs nothing from Budgie: she and
+the memory are already connected. Her cycle to the **odd** word needs
+Budgie to join the two halves of its own DRD bus, in the direction the
+cycle has: DRD(15:0) → DRD(31:16) for a read, DRD(31:16) → DRD(15:0)
+for a write. The direction comes from Alice's own write strobe, because
+she drives no R/W to this chip. Hence one output enable per half.
 
 It also settles what an AGA wide fetch *is* on this machine: with a
 16-bit Alice bus, a 32- or 64-bit FMODE fetch can only be several
 16-bit accesses inside one slot — which is exactly how `agnus_bpldma.sv`
 and `agnus_sprdma.sv` fetch, holding the slot until the last word. See
 [agnus_alice.md](agnus_alice.md).
+
+## The question the halves raise
+
+Lisa's own data bus is **thirty-two bits** and it is on this same
+DRD(31:0) (A1200 Rev 2, U4), so a wide AGA bitplane fetch wants all
+four byte lanes strobed at once — and an Alice cycle here strobes
+**two**, because that is what her sixteen data pins can carry. The two
+statements can both be true only if a wide fetch is **several 16-bit
+accesses in one slot**, which is how this project's Agnus fetches and
+what the 16-bit Alice bus forces anyway.
+
+What is NOT settled is whether the real bridge can tell a
+bitplane-destined cycle from one of Alice's own — nothing on its pins
+says which, and it has no RGA bus to look at. If it can, it could
+strobe four lanes for the one and two for the other. This core does not
+try: two lanes, always, which is the safe half of the uncertainty,
+because the alternative corrupts memory on every write.
 
 ## What is still a gap
 

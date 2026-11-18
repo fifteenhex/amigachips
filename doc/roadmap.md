@@ -314,9 +314,13 @@ that she fetches 32 bits at a time — which the pin count says she
 cannot. On a read it is harmless; on a **write** it puts her word in
 the half she addressed *and* in the one beside it, so every blit, every
 disk sector and every copper MOVE into chip RAM destroyed the
-neighbouring word. Each core now strobes two lanes, and moves the even
-word between the halves of its own bus, because Alice's pins are on the
-low half and big-endian puts the even word in the high one.
+neighbouring word. Each core now strobes two lanes, and moves the odd
+word between the halves of its own bus -- the schematic's **bus index
+column** puts Alice's DRD15..DRD0 on DRD(31:16), the half big-endian
+gives the even word, so it is the *odd* word she cannot reach. That
+last bit had to be read off a rendering: the text layer gives a
+symbol's pin names and not the nets they land on, and taking the names
+at face value got it backwards the first time.
 
 It also settles what an AGA wide fetch *is* on these machines: with a
 16-bit Alice bus a 32- or 64-bit FMODE fetch can only be several 16-bit

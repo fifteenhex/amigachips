@@ -386,34 +386,41 @@ module budgie #(
 
     // ---- AND THE TWO HALVES OF THE CHIP RAM BUS ---------------------------
     //
-    // Alice's sixteen data pins are wired to the LOW half of the array's
-    // thirty-two -- they are the same DRD(15:0) nets -- so her cycle to
-    // the ODD word of a long word needs nothing from this chip: she and
-    // the memory are already connected. The EVEN word is the one that
-    // needs work, because big-endian puts it in D31-D16, and what it
-    // needs is this chip joining the two halves of its own DRD bus in
-    // the direction the cycle has:
+    // WHICH HALF ALICE'S OWN PINS ARE ON is a separate question from
+    // which half she is addressing, and the A1200 schematic answers it
+    // in the same way it answered Fat Gary's one data pin: with the
+    // BUS INDEX COLUMN. Her DRD15..DRD0 (pins 83, 84 and 1..14) tap the
+    // DRD(31:0) bus at indices 31 down to 16, so **Alice is wired to
+    // the HIGH half** -- the same half big-endian puts the EVEN word
+    // in. Rendered with tools/pdf_crop.py, because the text layer gives
+    // the symbol's own pin names and not the nets they land on; see
+    // tools/README.md on when a symbol has to be looked at.
     //
-    //   Alice reads the even word    DRD(31:16) -> DRD(15:0)
-    //   Alice writes the even word   DRD(15:0)  -> DRD(31:16)
+    // So her cycle to the EVEN word needs nothing from this chip: she
+    // and the memory are already connected. The ODD word is the one
+    // that needs work, and what it needs is this chip joining the two
+    // halves of its own DRD bus in the direction the cycle has:
+    //
+    //   Alice reads the odd word    DRD(15:0)  -> DRD(31:16)
+    //   Alice writes the odd word   DRD(31:16) -> DRD(15:0)
     //
     // The direction comes from Alice's own write strobe, since she
     // drives no SIZ or R/W to this chip -- WE_ in, BWE_ out.
-    wire alice_even       = alice & ~dra0;
-    wire alice_even_read  = alice_even &  we_in_n;   // memory -> Alice
-    wire alice_even_write = alice_even & ~we_in_n;   // Alice  -> memory
+    wire alice_odd       = alice & dra0;
+    wire alice_odd_read  = alice_odd &  we_in_n;   // memory -> Alice
+    wire alice_odd_write = alice_odd & ~we_in_n;   // Alice  -> memory
 
     assign cpu_doe  = ram_cycle &  rw;      // a read: memory to CPU
 
-    // A CPU write drives both halves; an Alice cycle to the even word
+    // A CPU write drives both halves; an Alice cycle to the odd word
     // drives ONE of them, from the other.
-    assign ram_doe[1] = (ram_cycle & ~rw) | alice_even_write;
-    assign ram_doe[0] = (ram_cycle & ~rw) | alice_even_read;
+    assign ram_doe[1] = (ram_cycle & ~rw) | alice_odd_read;
+    assign ram_doe[0] = (ram_cycle & ~rw) | alice_odd_write;
 
     assign cpu_dout = ram_din;
-    assign ram_dout = alice_even_write ? {ram_din[15:0], 16'h0000}
-                    : alice_even_read  ? {16'h0000, ram_din[31:16]}
-                                       : cpu_din;
+    assign ram_dout = alice_odd_read  ? {ram_din[15:0], 16'h0000}
+                    : alice_odd_write ? {16'h0000, ram_din[31:16]}
+                                      : cpu_din;
 
 endmodule
 

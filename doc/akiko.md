@@ -276,9 +276,11 @@ lanes, and nineteen of her twenty word-address bits address a 2 MB
 DRA(0) is which half.
 
 Two consequences, and the second is why this matters: her cycle strobes
-**two** lanes and not four, and her cycle to the **even** word — which
-big-endian puts in D31-D16, where her pins are not — needs this chip to
-join the two halves of its own DRD bus in the direction of the cycle.
+**two** lanes and not four, and her cycle to the **odd** word — the low
+half, where her pins are *not*, since the schematic's bus index column
+has her DRD15..DRD0 tapping DRD(31:0) at 31 down to 16 — needs this
+chip to join the two halves of its own DRD bus in the direction of the
+cycle.
 All four lanes on a **write** would put her word in the half she
 addressed *and* in the one beside it, so every blit and every disk
 sector into chip RAM would destroy the neighbouring word. This core

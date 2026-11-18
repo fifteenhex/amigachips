@@ -72,9 +72,9 @@
 //
 // So every access of hers is sixteen bits to a thirty-two bit memory,
 // and DRA(0) says which half: TWO lanes, not four, and on a cycle to
-// the EVEN word -- which big-endian puts in D31-D16, where Alice's pins
-// are not -- the two halves of this chip's DRD bus have to be joined in
-// the direction of the cycle.
+// the ODD word -- the low half, where her pins are not -- the two
+// halves of this chip's DRD bus have to be joined in the direction of
+// the cycle.
 //
 // THE LANES MATTER MOST ON A WRITE: all four would put her word in the
 // half she addressed AND in the one beside it, so every blit, every
@@ -177,31 +177,35 @@ module akiko_mem (
     // master has the bus neither side is driven.
     wire cpu_cycle = ~ramen_n & ~as_n & dbr_n & bg_n;
 
-    // Alice's: her sixteen data pins are wired to the LOW half of the
-    // array's thirty-two -- the same DRD(15:0) nets -- so her cycle to
-    // the ODD word needs nothing from this chip. The EVEN word, which
-    // big-endian puts in D31-D16, needs the halves joined:
+    // Alice's: her sixteen data pins are wired to the HIGH half of the
+    // array's thirty-two. The CD32 schematic says so with its BUS INDEX
+    // COLUMN -- her DRD15..DRD0 (pins 83, 84 and 1..14) tap DRD(31:0)
+    // at indices 31 down to 16 -- which is the same way the A1200's
+    // settles Budgie's, and had to be read off a rendering because the
+    // text layer gives a symbol's own pin names and not the nets they
+    // land on.
     //
-    //   she reads the even word    DRD(31:16) -> DRD(15:0)
-    //   she writes the even word   DRD(15:0)  -> DRD(31:16)
+    // The high half is where big-endian puts the EVEN word, so her
+    // cycle to that one needs nothing moved. The ODD word needs the
+    // halves joined, in the direction her write strobe gives:
     //
-    // The direction comes from her own write strobe, because she drives
-    // no R/W to this chip.
-    wire alice_even       = alice & ~dra0_in;
-    wire alice_even_read  = alice_even &  we_in_n;
-    wire alice_even_write = alice_even & ~we_in_n;
+    //   she reads the odd word    DRD(15:0)  -> DRD(31:16)
+    //   she writes the odd word   DRD(31:16) -> DRD(15:0)
+    wire alice_odd       = alice & dra0_in;
+    wire alice_odd_read  = alice_odd &  we_in_n;
+    wire alice_odd_write = alice_odd & ~we_in_n;
 
     assign cpu_doe = cpu_cycle &  rw;     // a read: memory to CPU
 
     // One enable per half, because an Alice cycle drives one of them
     // from the other. [1] is DRD(31:16) and [0] is DRD(15:0).
-    assign ram_doe[1] = (cpu_cycle & ~rw) | alice_even_write;
-    assign ram_doe[0] = (cpu_cycle & ~rw) | alice_even_read;
+    assign ram_doe[1] = (cpu_cycle & ~rw) | alice_odd_read;
+    assign ram_doe[0] = (cpu_cycle & ~rw) | alice_odd_write;
 
     assign cpu_dout = ram_din;
-    assign ram_dout = alice_even_write ? {ram_din[15:0], 16'h0000}
-                    : alice_even_read  ? {16'h0000, ram_din[31:16]}
-                                       : cpu_din;
+    assign ram_dout = alice_odd_read  ? {ram_din[15:0], 16'h0000}
+                    : alice_odd_write ? {16'h0000, ram_din[31:16]}
+                                      : cpu_din;
 
 endmodule
 

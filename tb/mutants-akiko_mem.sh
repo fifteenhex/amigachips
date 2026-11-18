@@ -83,19 +83,19 @@ s = s.replace("    assign bwe_n = we_in_n;", "    assign bwe_n = cas_in_n;")
 mutate "the data path directions swap" akiko/akiko_mem.sv '
 s = s.replace("    assign cpu_doe = cpu_cycle &  rw;     // a read: memory to CPU",
               "    assign cpu_doe = cpu_cycle & ~rw;")
-s = s.replace("""    assign ram_doe[1] = (cpu_cycle & ~rw) | alice_even_write;
-    assign ram_doe[0] = (cpu_cycle & ~rw) | alice_even_read;""",
-"""    assign ram_doe[1] = (cpu_cycle & rw) | alice_even_write;
-    assign ram_doe[0] = (cpu_cycle & rw) | alice_even_read;""")
+s = s.replace("""    assign ram_doe[1] = (cpu_cycle & ~rw) | alice_odd_read;
+    assign ram_doe[0] = (cpu_cycle & ~rw) | alice_odd_write;""",
+"""    assign ram_doe[1] = (cpu_cycle & rw) | alice_odd_read;
+    assign ram_doe[0] = (cpu_cycle & rw) | alice_odd_write;""")
 '
 
 mutate "both sides are driven at once" akiko/akiko_mem.sv '
 s = s.replace("    assign cpu_doe = cpu_cycle &  rw;     // a read: memory to CPU",
               "    assign cpu_doe = cpu_cycle;")
-s = s.replace("""    assign ram_doe[1] = (cpu_cycle & ~rw) | alice_even_write;
-    assign ram_doe[0] = (cpu_cycle & ~rw) | alice_even_read;""",
-"""    assign ram_doe[1] = cpu_cycle | alice_even_write;
-    assign ram_doe[0] = cpu_cycle | alice_even_read;""")
+s = s.replace("""    assign ram_doe[1] = (cpu_cycle & ~rw) | alice_odd_read;
+    assign ram_doe[0] = (cpu_cycle & ~rw) | alice_odd_write;""",
+"""    assign ram_doe[1] = cpu_cycle | alice_odd_read;
+    assign ram_doe[0] = cpu_cycle | alice_odd_write;""")
 '
 
 mutate "the data buffers ignore /DBR" akiko/akiko_mem.sv '
@@ -162,38 +162,38 @@ s = s.replace("""    wire [3:0] alice_lanes = dra0_in ? 4\x27b1100   // D15-D0: 
 """    wire [3:0] alice_lanes = 4\x27b0011;""")
 '
 
-mutate "the even word is not moved to the half Alice can see" akiko/akiko_mem.sv '
-s = s.replace("    wire alice_even       = alice & ~dra0_in;",
-              "    wire alice_even       = 1\x27b0;")
+mutate "the odd word is not moved to the half Alice can see" akiko/akiko_mem.sv '
+s = s.replace("    wire alice_odd       = alice & dra0_in;",
+              "    wire alice_odd       = 1\x27b0;")
 '
 
-mutate "the move happens for the odd word instead" akiko/akiko_mem.sv '
-s = s.replace("    wire alice_even       = alice & ~dra0_in;",
-              "    wire alice_even       = alice & dra0_in;")
+mutate "the move happens for the even word instead" akiko/akiko_mem.sv '
+s = s.replace("    wire alice_odd       = alice & dra0_in;",
+              "    wire alice_odd       = alice & ~dra0_in;")
 '
 
 mutate "the direction of the move is backwards" akiko/akiko_mem.sv '
-s = s.replace("""    wire alice_even_read  = alice_even &  we_in_n;
-    wire alice_even_write = alice_even & ~we_in_n;""",
-"""    wire alice_even_read  = alice_even & ~we_in_n;
-    wire alice_even_write = alice_even &  we_in_n;""")
+s = s.replace("""    wire alice_odd_read  = alice_odd &  we_in_n;
+    wire alice_odd_write = alice_odd & ~we_in_n;""",
+"""    wire alice_odd_read  = alice_odd & ~we_in_n;
+    wire alice_odd_write = alice_odd &  we_in_n;""")
 '
 
-mutate "a read of the even word moves the half Alice can already see" akiko/akiko_mem.sv '
-s = s.replace("""                    : alice_even_read  ? {16\x27h0000, ram_din[31:16]}""",
-"""                    : alice_even_read  ? {16\x27h0000, ram_din[15:0]}""")
+mutate "a read of the odd word moves the half Alice is already on" akiko/akiko_mem.sv '
+s = s.replace("""    assign ram_dout = alice_odd_read  ? {ram_din[15:0], 16\x27h0000}""",
+"""    assign ram_dout = alice_odd_read  ? {ram_din[31:16], 16\x27h0000}""")
 '
 
-mutate "a write of the even word sends the wrong half up" akiko/akiko_mem.sv '
-s = s.replace("""    assign ram_dout = alice_even_write ? {ram_din[15:0], 16\x27h0000}""",
-"""    assign ram_dout = alice_even_write ? {ram_din[31:16], 16\x27h0000}""")
+mutate "a write of the odd word sends the wrong half down" akiko/akiko_mem.sv '
+s = s.replace("""                    : alice_odd_write ? {16\x27h0000, ram_din[31:16]}""",
+"""                    : alice_odd_write ? {16\x27h0000, ram_din[15:0]}""")
 '
 
 mutate "both halves are driven on a cycle of hers" akiko/akiko_mem.sv '
-s = s.replace("""    assign ram_doe[1] = (cpu_cycle & ~rw) | alice_even_write;
-    assign ram_doe[0] = (cpu_cycle & ~rw) | alice_even_read;""",
-"""    assign ram_doe[1] = (cpu_cycle & ~rw) | alice_even;
-    assign ram_doe[0] = (cpu_cycle & ~rw) | alice_even;""")
+s = s.replace("""    assign ram_doe[1] = (cpu_cycle & ~rw) | alice_odd_read;
+    assign ram_doe[0] = (cpu_cycle & ~rw) | alice_odd_write;""",
+"""    assign ram_doe[1] = (cpu_cycle & ~rw) | alice_odd;
+    assign ram_doe[0] = (cpu_cycle & ~rw) | alice_odd;""")
 '
 
 mut_summary

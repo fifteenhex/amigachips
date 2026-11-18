@@ -393,27 +393,30 @@ int main(int argc, char **argv) {
     // While Alice has the bus the CPU's side is off: she talks to the
     // memory directly and a buffer left on would put the CPU's last
     // data on her bus. The MEMORY side is a different matter, and this
-    // is the one thing in this chip that the pin names do not tell you:
-    // Alice's sixteen data pins are wired to the LOW half of the
-    // array's thirty-two, so her cycle to the ODD word of a long word
-    // needs nothing moved, and her cycle to the EVEN word -- which
-    // big-endian puts in D31-D16 -- needs this chip to join the two
-    // halves of its own DRD bus, in the direction of the cycle.
+    // is the one thing in this chip that the pin NAMES do not tell you
+    // -- the schematic's bus index column does. Alice's DRD15..DRD0 tap
+    // the array's DRD(31:0) at indices 31 down to 16, so her sixteen
+    // data pins are on the HIGH half, which is where big-endian puts
+    // the EVEN word. Her cycle to that word needs nothing moved; her
+    // cycle to the ODD word needs this chip to join the two halves of
+    // its own DRD bus, in the direction of the cycle.
     //
     // DRA(0) is the bit that says which, and the direction comes from
     // Alice's write strobe because she drives no R/W here.
     top->dbr_n = 0;
-    top->dra0 = 1; top->we_in_n = 1; top->eval();
+    top->dra0 = 0; top->we_in_n = 1; top->eval();
     ck("the CPU's side is off while Alice has the bus", !top->cpu_doe);
-    ckx("and her cycle to the ODD word needs nothing moved",
+    ckx("and her cycle to the EVEN word needs nothing moved",
         top->ram_doe, 0x0);
-    top->dra0 = 0; top->eval();
-    ckx("an EVEN-word read drives the low half", top->ram_doe, 0x1);
-    ckx("...with the high half's data", top->ram_dout & 0xFFFF, 0x1234);
-    top->we_in_n = 0; top->eval();
-    ckx("an EVEN-word write drives the high half", top->ram_doe, 0x2);
-    ckx("...with Alice's word, which arrives on the low half",
+    top->dra0 = 1; top->eval();
+    ckx("an ODD-word read drives the high half, where her pins are",
+        top->ram_doe, 0x2);
+    ckx("...with the low half's data",
         (top->ram_dout >> 16) & 0xFFFF, 0x5678);
+    top->we_in_n = 0; top->eval();
+    ckx("an ODD-word write drives the low half", top->ram_doe, 0x1);
+    ckx("...with Alice's word, which arrives on the high half",
+        top->ram_dout & 0xFFFF, 0x1234);
     ck("and the CPU's side stays off throughout", !top->cpu_doe);
     // Never both halves at once on an Alice cycle: that would be this
     // chip driving the half the memory is driving.

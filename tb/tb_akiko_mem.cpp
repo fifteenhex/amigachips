@@ -155,26 +155,30 @@ int main(int argc, char **argv) {
 
     // ---- AND THE TWO HALVES, WHICH IS WHAT DRA(0) IS FOR --------------
     //
-    // Alice's sixteen data pins are on the LOW half of the array's
-    // thirty-two, so her cycle to the odd word needs nothing moved and
-    // her cycle to the EVEN word -- which big-endian puts in D31-D16 --
-    // needs this chip to join the two halves of its own DRD bus, in the
+    // Alice's sixteen data pins are on the HIGH half of the array's
+    // thirty-two -- the schematic's bus index column has her
+    // DRD15..DRD0 tapping DRD(31:0) at 31 down to 16 -- and that is
+    // where big-endian puts the EVEN word. So her cycle to the even
+    // word needs nothing moved, and her cycle to the ODD word needs
+    // this chip to join the two halves of its own DRD bus, in the
     // direction her write strobe gives.
     printf("\nAlice's half-word path, which DRA(0) picks\n");
     top->dbr_n = 0; top->rw = 1;
-    top->dra0_in = 1; top->we_in_n = 1; top->eval();
+    top->dra0_in = 0; top->we_in_n = 1; top->eval();
     ck("the CPU's side is off while she has the bus", top->cpu_doe == 0);
-    ckx("and her cycle to the ODD word needs nothing moved",
+    ckx("and her cycle to the EVEN word needs nothing moved",
         top->ram_doe, 0x0);
-    top->dra0_in = 0; top->eval();
-    ckx("an EVEN-word read drives the low half", top->ram_doe, 0x1);
-    ckx("...with the high half's data", top->ram_dout & 0xFFFF, 0xaabb);
-    top->we_in_n = 0; top->eval();
-    ckx("an EVEN-word write drives the high half", top->ram_doe, 0x2);
-    ckx("...with her word, which arrives on the low half",
+    top->dra0_in = 1; top->eval();
+    ckx("an ODD-word read drives the high half, where her pins are",
+        top->ram_doe, 0x2);
+    ckx("...with the low half's data",
         (top->ram_dout >> 16) & 0xFFFF, 0xccdd);
+    top->we_in_n = 0; top->eval();
+    ckx("an ODD-word write drives the low half", top->ram_doe, 0x1);
+    ckx("...with her word, which arrives on the high half",
+        top->ram_dout & 0xFFFF, 0xaabb);
     ck("and the CPU's side stays off", top->cpu_doe == 0);
-    top->we_in_n = 1; top->dra0_in = 1; top->eval();
+    top->we_in_n = 1; top->dra0_in = 0; top->eval();
 
     printf("\nand nobody is driven when the CPU does not own the cycle\n");
     top->rw = 1; top->dbr_n = 0; top->eval();
