@@ -147,11 +147,31 @@ rather than a failure:
 
 ## What is not implemented
 
-**DAWR** sets the width of the /DACK pulse, in some unit of the bus
-clock that nothing on hand states. This core's /DACK is one clock wide,
-which is a timing property rather than a behaviour, so the register is
-stored and read back and nothing acts on it. A named lint waiver covers
-it.
+~~**DAWR**~~ — **implemented.** It sets the width of the /DACK pulse,
+and the excuse for not building it was that a pulse width is "a timing
+property rather than a behaviour". That is the same argument Paula's
+write precompensation was excused with and it is no better here: a
+clock is a clock, and holding a signal for N of them is as expressible
+as holding it for one.
+
+**The unit is a parameter**, because that is the part no document on
+hand gives — DAWR is quoted as being in "some unit of the bus clock".
+`DAWR_UNIT` defaults to one, which is the natural reading.
+
+**DAWR zero engages nothing**, and that is load-bearing rather than
+tidy. With the hold loaded even to one, the acknowledgement outlasts
+the request by a clock, and anything watching /DACK to decide when to
+hand over the next byte sees an extra one. So a machine that never
+writes DAWR gets exactly the single-clock pulse this core always had,
+bit for bit — which is also why every existing test still passes
+unchanged.
+
+**And the byte moves on the FIRST clock of the pulse.** A device that
+saw the data move again on each clock of a wide acknowledgement would
+transfer the same byte several times: with DAWR 3 that is four copies
+and a transfer four times as long as the driver asked for. The
+testbench measures it in *words written to memory*, which is the only
+place the duplication would show.
 
 **IO_DX** (A3000 CNTR bit 0) is stored and read back. What it does is
 not documented anywhere found so far.

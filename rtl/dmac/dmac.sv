@@ -84,7 +84,17 @@ module dmac #(
     // The real FIFO's depth is not documented anywhere found so far.
     // It only has to be deep enough to cover the bus latency; the
     // behaviour does not otherwise depend on it.
-    parameter int FIFO_WORDS = 16
+    parameter int FIFO_WORDS = 16,
+
+    // CLOCKS PER UNIT OF DAWR. The register sets the /DACK pulse width
+    // "in some unit of the bus clock" that no document on hand states,
+    // so the unit is a parameter rather than a guess dressed as a fact.
+    //
+    // ONE is the natural reading and is harmless as a default: DAWR
+    // resets to zero, so a machine that never writes it gets the
+    // single-clock pulse this core has always had. The stretch happens
+    // only when software asks for it.
+    parameter int DAWR_UNIT = 1
 ) (
     input  var logic         clk,
     input  var logic         rst,
@@ -231,10 +241,57 @@ module dmac #(
     assign mem_dout = req_data;
     assign mem_addr = acr[23:1];
 
-    // DACK answers DRQ. It is a single cycle: the byte moves on it.
+    // DACK answers DRQ. The BYTE MOVES on its first clock, and DAWR
+    // then holds it asserted for longer.
     wire can_take = dma_active & pdmd & ~ddir & ~fifo_full;
     wire can_give = dma_active & pdmd &  ddir & out_valid;
-    assign dack = drq & (can_take | can_give);
+    wire dack_now = drq & (can_take | can_give);
+
+    // ---- DAWR: how wide /DACK is ---------------------------------------------
+    //
+    // The register sets the width of the acknowledgement pulse, and a
+    // slower peripheral needs a longer one. This core used to store it
+    // and act on nothing, on the grounds that a pulse width is "a
+    // timing property rather than a behaviour" -- which is the same
+    // argument Paula's write precompensation was excused with, and no
+    // better here: a clock is a clock, and holding a signal for N of
+    // them is as expressible as holding it for one.
+    //
+    // THE UNIT IS A PARAMETER, because that is the part no document on
+    // hand gives. DAWR's value times DAWR_UNIT is the extra clocks;
+    // zero means the single-clock pulse this core always had, which is
+    // what every existing test expects.
+    //
+    // The byte still moves on the FIRST clock. A peripheral that saw
+    // the data move again on each clock of a wide acknowledgement would
+    // transfer the same byte several times, which is why `dack_now` and
+    // not `dack` is what the FIFO is driven from below.
+    logic [15:0] dack_hold;
+
+    always_ff @(posedge clk) begin
+        if (rst)
+            dack_hold <= 16'd0;
+        else if (dack_now)
+            // DAWR ZERO ENGAGES NOTHING, which matters more than it
+            // looks: with the hold loaded even to one, the
+            // acknowledgement outlasts the request by a clock and
+            // anything watching `dack` to decide when to hand over the
+            // next byte sees an extra one. So a machine that never
+            // writes DAWR gets exactly the single-clock pulse this
+            // core always had, bit for bit.
+            //
+            // Otherwise, plus one: the clock that loads this counter is
+            // also the clock the acknowledgement is already asserted
+            // on, so the counter has to OUTLAST it rather than count
+            // it. A pulse one clock short of what DAWR asked for is
+            // exactly what a slow peripheral would notice.
+            dack_hold <= (dawr == 16'd0) ? 16'd0
+                                         : dawr * 16'(DAWR_UNIT) + 16'd1;
+        else if (dack_hold != 16'd0)
+            dack_hold <= dack_hold - 16'd1;
+    end
+
+    assign dack = dack_now | (dack_hold != 16'd0);
 
     assign drq_dout = byte_phase ? out_word[7:0] : out_word[15:8];
 
@@ -244,7 +301,7 @@ module dmac #(
     // the later one wins and the other movement is simply lost, which
     // shows up as a transfer that is short by about half. So the count
     // is decided ONCE from both.
-    wire fifo_push = dack & ~ddir & byte_phase & ~fifo_full;
+    wire fifo_push = dack_now & ~ddir & byte_phase & ~fifo_full;
     wire fifo_pop  = req_q & mem_ack & req_wr & req_from_fifo;
 
     always_ff @(posedge clk) begin
@@ -303,7 +360,7 @@ module dmac #(
             end
 
             // ---- the SCSI side: one byte per DACK ---------------------------
-            if (dack) begin
+            if (dack_now) begin
                 if (~ddir) begin
                     // Device to memory. The high byte comes first --
                     // this is a big-endian machine and a word in memory

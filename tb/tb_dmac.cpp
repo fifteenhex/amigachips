@@ -417,6 +417,58 @@ int main(int argc, char **argv) {
     ck("with PDMD clear, DRQ is not acknowledged", top->dack == 0);
     top->drq = 0; top->eval();
 
+    printf("\nDAWR stretches the acknowledgement\n");
+    // A slower peripheral needs a longer /DACK. The byte still moves on
+    // the FIRST clock of it -- a device that saw the data move again on
+    // each clock of a wide acknowledgement would transfer the same byte
+    // several times.
+    //
+    // Measured as the width of the pulse in clocks, for each of several
+    // DAWR values, which is the only thing a pulse width can be.
+    for (int dawr = 0; dawr <= 3; dawr++) {
+        reset_chip();
+        wr(R_CNTR, PDMD | INTEN);
+        wr32(R_ACR_HI, R_ACR_LO, 0x000A0000);
+        wr(R_DAWR, (uint16_t)dawr);
+        wr(R_ST_DMA, 1);
+        top->drq = 1; top->drq_din = 0x5A; top->eval();
+        // DRQ drops as soon as the byte is taken, which is what a real
+        // device does -- holding it would simply ask for another byte
+        // and the acknowledgement would never fall.
+        int width = 0;
+        for (int i = 0; i < 40; i++) {
+            clk1();
+            if (top->dack) {
+                if (!width) { top->drq = 0; top->eval(); }
+                width++;
+            } else if (width) break;
+        }
+        char msg[72];
+        snprintf(msg, sizeof msg, "DAWR %d gives a %d-clock pulse",
+                 dawr, dawr + 1);
+        ckx(msg, width, dawr + 1);
+    }
+
+    printf("\nand a wide acknowledgement still moves ONE byte\n");
+    // The byte moves on the FIRST clock of /DACK. A device that saw
+    // the data move again on each clock of a wide acknowledgement
+    // would transfer the same byte several times -- which with DAWR 3
+    // means four copies of it, and a transfer four times as long as
+    // the one the driver asked for.
+    //
+    // Measured in WORDS WRITTEN TO MEMORY, which is the only place the
+    // duplication would show.
+    reset_chip();
+    wr(R_CNTR, PDMD | INTEN);
+    wr32(R_ACR_HI, R_ACR_LO, 0x000A0000);
+    wr(R_DAWR, 3);
+    wr(R_ST_DMA, 1);
+    dev_write_byte(0x11);
+    dev_write_byte(0x22);
+    idle(20);
+    ckx("one word, not several", mem_writes, 1);
+    ckx("and it is the two bytes handed over", mem[0x50000] & 0xffff, 0x1122);
+
     printf("\n%s: %d failure(s)\n", fails ? "FAILED" : "passed", fails);
     delete top;
     return fails ? 1 : 0;

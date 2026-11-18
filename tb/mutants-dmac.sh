@@ -182,4 +182,35 @@ s = s.replace("""    wire [15:0] istr = {7\x27b0, intx, int_f, scsi_int, e_int, 
                         ue_int, oe_int, fe_flg, ff_flg};""")
 '
 
+mutate "DAWR is ignored: every acknowledgement is one clock" dmac/dmac.sv '
+s = s.replace("    assign dack = dack_now | (dack_hold != 16\x27d0);",
+              "    assign dack = dack_now;")
+'
+
+mutate "the stretched pulse is one clock short" dmac/dmac.sv '
+s = s.replace("                                         : dawr * 16\x27(DAWR_UNIT) + 16\x27d1;",
+              "                                         : dawr * 16\x27(DAWR_UNIT);")
+'
+
+mutate "the stretched pulse is one clock long" dmac/dmac.sv '
+s = s.replace("                                         : dawr * 16\x27(DAWR_UNIT) + 16\x27d1;",
+              "                                         : dawr * 16\x27(DAWR_UNIT) + 16\x27d2;")
+'
+
+mutate "DAWR zero engages the hold after all" dmac/dmac.sv '
+s = s.replace("            dack_hold <= (dawr == 16\x27d0) ? 16\x27d0",
+              "            dack_hold <= (dawr == 16\x27hFFFF) ? 16\x27d0")
+'
+
+mutate "the hold never counts down" dmac/dmac.sv '
+s = s.replace("            dack_hold <= dack_hold - 16\x27d1;",
+              "            dack_hold <= dack_hold;")
+'
+
+mutate "the byte moves on every clock of a wide acknowledgement" dmac/dmac.sv '
+s = s.replace("            if (dack_now) begin", "            if (dack) begin")
+s = s.replace("    wire fifo_push = dack_now & ~ddir & byte_phase & ~fifo_full;",
+              "    wire fifo_push = dack & ~ddir & byte_phase & ~fifo_full;")
+'
+
 mut_summary
