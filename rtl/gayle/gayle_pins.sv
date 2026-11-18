@@ -159,8 +159,11 @@ module gayle_pins #(
     output wire logic         cc_reg_n,
     output wire logic         cc_oe_n,
     output wire logic         cc_we_n,
-    output wire logic         cc_iord_n,
-    output wire logic         cc_iowr_n,
+    // ONE pair of I/O strobes for the whole chip -- pins 19 and 18 --
+    // shared by the IDE drive and the card slot. The select says who
+    // answers. Push-pull.
+    output wire logic         iord_n,
+    output wire logic         iowr_n,
 
     // ---- selects ----
     output wire logic         rame_n,
@@ -215,8 +218,8 @@ module gayle_pins #(
         .cc_reg_n   (cc_reg_n),
         .cc_oe_n    (cc_oe_n),
         .cc_we_n    (cc_we_n),
-        .cc_iord_n  (cc_iord_n),
-        .cc_iowr_n  (cc_iowr_n),
+        .iord_n     (iord_n),
+        .iowr_n     (iowr_n),
         .rame_n     (rame_n),
         .rome_n     (rome_n),
         .rgae_n     (rgae_n),

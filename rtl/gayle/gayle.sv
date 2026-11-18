@@ -110,8 +110,6 @@ module gayle #(
     output var logic         cc_reg_n,
     output var logic         cc_oe_n,
     output var logic         cc_we_n,
-    output var logic         cc_iord_n,
-    output var logic         cc_iowr_n,
 
     // ---- memory selects, as Gary's ----
     output var logic         rame_n,
@@ -128,6 +126,23 @@ module gayle #(
     // ---- the IDE connector ----
     output var logic         ide_cs1_n,
     output var logic         ide_cs2_n,
+
+    // ---- the I/O strobes, pins 19 and 18 ----------------------------------
+    //
+    // ONE PAIR FOR THE WHOLE CHIP, which is what the pin table says:
+    // there is a single _IORD/_IOWR and they sit immediately after the
+    // chip selects -- _IDE_CS(1), _ID_CS(2), _SPARE_CS, _NET_CS,
+    // _RTC_CS. So the SELECT says who answers and the STROBE says read
+    // or write, which is the economical arrangement a glue chip with
+    // one strobe pair is built around. The PC Card slot uses the same
+    // pair, the standard giving its I/O strobes the same two names.
+    //
+    // A drive given /IOR when its chip select is not asserted ignores
+    // it, which is why sharing them is safe; what is NOT safe is
+    // asserting one outside the data phase, because then the strobe
+    // arrives before the data on a write.
+    output var logic         iord_n,
+    output var logic         iowr_n,
     output var logic [2:0]   ide_reg,     // ATA register select
     output var logic         ide_slow,    // 8-bit speed region
     output var logic         int2_pull    // IDE interrupt to the CPU
@@ -168,6 +183,14 @@ module gayle #(
     assign ide_cs1_n = ~(ide_cs1 & acc);
     assign ide_cs2_n = ~(ide_cs2 & acc);
     assign ide_reg   = addr[4:2];
+
+    // The IDE register file and the card's I/O space between them are
+    // every I/O cycle this chip has. Both need the data phase: see the
+    // note by the ports.
+    wire io_cycle = acc & ~ds_n & (ide_region | cc_io);
+
+    assign iord_n = ~(io_cycle &  rw);
+    assign iowr_n = ~(io_cycle & ~rw);
     assign ide_slow  = da_page[1];                  // pages 2 and 3
 
     // ---- Gayle's own registers ------------------------------------------------
@@ -216,8 +239,12 @@ module gayle #(
         .reg_n       (cc_reg_n),
         .oe_n        (cc_oe_n),
         .we_n        (cc_we_n),
-        .iord_n      (cc_iord_n),
-        .iowr_n      (cc_iowr_n),
+        // The slot shares the chip's one pair of I/O strobes, which
+        // this chip drives above -- so the block's own copies are left
+        // unconnected rather than driving a second pair that the
+        // package does not have.
+        .iord_n      (),
+        .iowr_n      (),
         .present     (cc_present),
         .status      (cc_status)
     );

@@ -118,6 +118,21 @@ hard disk is busy.
 
 ## What is not implemented
 
+**The I/O strobes are implemented**, and the pin table is what said how:
+there is **one** `_IORD`/`_IOWR` pair for the whole chip (pins 19 and
+18), sitting immediately after the chip selects — `_IDE_CS(1)`,
+`_ID_CS(2)`, `_SPARE_CS`, `_NET_CS`, `_RTC_CS`. So the **select** says
+who answers and the **strobe** says read or write, which is the
+economical arrangement a glue chip with one strobe pair is built
+around; the PC Card slot shares them, the standard giving its I/O
+strobes the same two names.
+
+A drive given `/IOR` without its chip select ignores it, which is why
+sharing is safe. What is not safe is asserting one outside the data
+phase, because then the strobe arrives before the data on a write — so
+both need `/DS`, and the card's *memory* window gets `/OE` and `/WE`
+instead.
+
 **The card's own side of the protocol**: its attribute memory, its
 configuration registers and the hot-insert sequence it expects. Those
 are the card's and the software's, not Gayle's.

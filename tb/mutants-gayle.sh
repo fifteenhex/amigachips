@@ -118,8 +118,8 @@ s = s.replace("    wire ram_range = bank0 & ~ovl;", "    wire ram_range = bank0;
 # "but a CIA cycle is left to the 68000" in the testbench.
 
 mutate "the card-present bit is the wrong one" gayle/gayle.sv '
-s = s.replace("            dout    = {intreq, cc_present, 6\x27b000000, 8\x27h00};",
-              "            dout    = {intreq, 1\x27b0, 6\x27b000000, 8\x27h00};")
+s = s.replace("            dout    = {intreq, cc_present, cc_status, 8\x27h00};",
+              "            dout    = {intreq, 1\x27b0, cc_status, 8\x27h00};")
 '
 
 # ---- the port size the A1200 answers with ------------------------------------
@@ -158,6 +158,45 @@ s = s.replace("    assign dtack_pull = (CPU32 == 0) & acc & mine;",
 mutate "the two size codes are swapped" gayle/gayle.sv '
 s = s.replace("    localparam logic [1:0] SZ_8  = 2\x27b10;   // {DSACK1, DSACK0}\n    localparam logic [1:0] SZ_16 = 2\x27b01;",
               "    localparam logic [1:0] SZ_8  = 2\x27b01;   // {DSACK1, DSACK0}\n    localparam logic [1:0] SZ_16 = 2\x27b10;")
+'
+
+mutate "the I/O strobes swap" gayle/gayle.sv '
+s = s.replace("""    assign iord_n = ~(io_cycle &  rw);
+    assign iowr_n = ~(io_cycle & ~rw);""",
+"""    assign iord_n = ~(io_cycle & ~rw);
+    assign iowr_n = ~(io_cycle &  rw);""")
+'
+
+mutate "both I/O strobes are asserted at once" gayle/gayle.sv '
+s = s.replace("""    assign iord_n = ~(io_cycle &  rw);
+    assign iowr_n = ~(io_cycle & ~rw);""",
+"""    assign iord_n = ~io_cycle;
+    assign iowr_n = ~io_cycle;""")
+'
+
+mutate "an I/O strobe does not wait for the data phase" gayle/gayle.sv '
+s = s.replace("    wire io_cycle = acc & ~ds_n & (ide_region | cc_io);",
+              "    wire io_cycle = acc & (ide_region | cc_io);")
+'
+
+mutate "every cycle is an I/O cycle" gayle/gayle.sv '
+s = s.replace("    wire io_cycle = acc & ~ds_n & (ide_region | cc_io);",
+              "    wire io_cycle = acc & ~ds_n;")
+'
+
+mutate "the card slot shares no strobes with the drive" gayle/gayle.sv '
+s = s.replace("    wire io_cycle = acc & ~ds_n & (ide_region | cc_io);",
+              "    wire io_cycle = acc & ~ds_n & ide_region;")
+'
+
+mutate "the drive shares no strobes with the card slot" gayle/gayle.sv '
+s = s.replace("    wire io_cycle = acc & ~ds_n & (ide_region | cc_io);",
+              "    wire io_cycle = acc & ~ds_n & cc_io;")
+'
+
+mutate "the card status bits are dropped from the register" gayle/gayle.sv '
+s = s.replace("            dout    = {intreq, cc_present, cc_status, 8'"'"'h00};",
+              "            dout    = {intreq, cc_present, 6'"'"'b000000, 8'"'"'h00};")
 '
 
 mut_summary

@@ -210,6 +210,52 @@ int main(int argc, char **argv) {
     ckx("without clearing the request", rd(0xDA9000) >> 15, 1);
 
     // ---- the credit card slot -----------------------------------------------------
+    printf("\nthe I/O strobes: one pair, shared\n");
+    // The pin table has a single _IORD/_IOWR, sitting straight after
+    // the chip selects -- so the SELECT says who answers and the STROBE
+    // says read or write. An IDE register cycle and a card I/O cycle
+    // both get them.
+    reset_chip();
+    top->ds_n = 0;
+    // A cycle needs a byte strobe as well as /AS: see `acc` in the
+    // core, which is where every select is qualified.
+    top->addr = 0xDA0000 >> 1; top->as_n = 0; top->uds_n = 0;
+    top->rw = 1; top->eval();
+    ck("an IDE read asserts /IORD", top->iord_n == 0);
+    ck("and not /IOWR", top->iowr_n == 1);
+    top->rw = 0; top->eval();
+    ck("an IDE write asserts /IOWR", top->iowr_n == 0);
+    ck("and not /IORD", top->iord_n == 1);
+
+    printf("\nand a card I/O cycle gets the same pair\n");
+    // One pair for the whole chip, so the slot's I/O space uses them
+    // too -- the chip select is what tells the drive and the card
+    // apart.
+    top->addr = 0xA80000 >> 1; top->rw = 1; top->eval();
+    ck("a card I/O read asserts /IORD", top->iord_n == 0);
+    top->rw = 0; top->eval();
+    ck("and a write asserts /IOWR", top->iowr_n == 0);
+    // The card's MEMORY window is not an I/O cycle: that is what /OE
+    // and /WE are for.
+    top->addr = 0x600000 >> 1; top->rw = 1; top->eval();
+    ck("but its memory window is not", top->iord_n == 1);
+    top->addr = 0xDA0000 >> 1; top->rw = 1; top->eval();
+
+    printf("\nand nothing is strobed outside the data phase\n");
+    // A strobe before the data is on the bus is a write of whatever
+    // was there.
+    top->ds_n = 1; top->eval();
+    ck("no /DS, no strobe", top->iord_n == 1 && top->iowr_n == 1);
+    top->ds_n = 0; top->as_n = 1; top->eval();
+    ck("no cycle, no strobe", top->iord_n == 1 && top->iowr_n == 1);
+
+    printf("\nnor for an address that is nobody's I/O space\n");
+    top->as_n = 0; top->addr = 0x000000 >> 1; top->rw = 1; top->eval();
+    ck("chip RAM is not an I/O cycle", top->iord_n == 1);
+    top->addr = 0xDAB000 >> 1; top->eval();
+    ck("nor is Gayle's own register space", top->iord_n == 1);
+    top->as_n = 1; top->eval();
+
     printf("\nthe PCMCIA slot status\n");
     reset_chip();
     // TWO card detects now, not one `cc_present` input: they sit at
