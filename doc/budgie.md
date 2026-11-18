@@ -24,14 +24,14 @@ over, and each time the net names say exactly what:
    narrowing an A4000 gives to Bridgette
    ([bridgette.md](bridgette.md)) is Budgie's here, strobes and all.
    **Implemented**: `rtl/budgie/budgie_xbus.sv`, 26 checks, 19
-   mutations.
+   mutations, 10 cells / 0 flops.
 3. **It is the clock generator.** `OSC` and `C28MHz` in and out;
    `CPUCLK`, `CDAC_`, `C7MHz`, `CCK`, `CCK_4` out; `XCLK` and
    `XCLKEN_` in. That is the same tree Fat Gary makes on an A3000 —
    see [fatgary.md](fatgary.md) — one division further down, because
    Budgie is given the 28 MHz crystal where Fat Gary is given 14.
    **Implemented**: `rtl/budgie/budgie_clocks.sv`, 14 checks, 14
-   mutations.
+   mutations, 11 cells / 4 flops.
 
 The A1200 has a 32-bit CPU (a 68EC020), a 16-bit chipset, no Zorro bus,
 and [Gayle](../rtl/gayle/gayle.sv) for its IDE and PCMCIA. What is left

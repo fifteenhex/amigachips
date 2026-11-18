@@ -34,6 +34,8 @@ Two of the four are now modelled, in blocks of their own:
 | `rtl/akiko/akiko_mem.sv` | the chip RAM controller: Alice's /CAS fanned out to four byte lanes, /RAS and /BWE passed on, the 32-bit data path | 33 | 20 |
 | `rtl/akiko/akiko_io.sv` | the joypad buttons, the keyboard's two wires, /LED, /MUTE and the three interrupt lines | 38 | 21 |
 
+29 cells / 0 flops and 77 cells / 10 flops respectively.
+
 The memory controller is the job `rtl/budgie/budgie.sv` does on an
 A1200, with one structural difference the pins show: there is **no
 `RAS_0_` and no `RAS_1_`**, because a CD32 has one bank of 2 MB and no

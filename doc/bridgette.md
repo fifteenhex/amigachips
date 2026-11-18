@@ -7,8 +7,9 @@ Status: **two cores, both with pads, and a complete pin table.**
 | `rtl/bridgette/bridgette_8242.sv` | **the part**: a three-bus latching switch, as the 100-pin table describes it | 38 | 25 |
 | `rtl/bridgette/bridgette.sv` | **the function**: the A3000's 32-bit CPU reaching a 16-bit chipset, /UDS and /LDS synthesised from SIZ and A0 | 23 | 15 |
 
-Verified in simulation only. Pads: `bridgette_8242_pins.sv`, which
-carries the pin table, and `bridgette_pins.sv`.
+302 cells / 49 flops for the part, 5 / 0 for the function. Verified in
+simulation only. Pads: `bridgette_8242_pins.sv`, which carries the pin
+table, and `bridgette_pins.sv`.
 
 Pinout: **100 of 100 pins**, from the **A4000** Rev B schematic, where
 U250 is drawn in two halves ("chip half" on sheet 6, "Expansion half of
