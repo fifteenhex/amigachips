@@ -111,25 +111,25 @@ has to be removed when the gap is closed.
 
 | | |
 |---|---|
-| **OCS** | [CIA 8520](doc/cia8520.md), [Gary 5719](doc/gary5719.md), [Paula 8364](doc/paula8364.md), [Denise 8362](doc/denise8362.md), [Agnus 8367](doc/agnus8367.md), [Fat Agnus 8370](doc/agnus8367.md#fat-agnus--8370--8371), [Buster](doc/buster.md), [Bridgette](doc/bridgette.md), [keyboard 6570](doc/kbd6570.md) |
+| **OCS** | [CIA 8520](doc/cia8520.md), [Gary 5719](doc/gary5719.md), [Paula 8364](doc/paula8364.md), [Denise 8362](doc/denise8362.md), [Agnus 8367](doc/agnus8367.md), [Fat Agnus 8370](doc/agnus8367.md#fat-agnus--8370--8371), [Buster](doc/buster.md), [keyboard 6570](doc/kbd6570.md) |
 | **ECS** | [Fatter Agnus 8372A](doc/agnus_ecs.md), [Super Denise 8373](doc/denise_super.md), [Gayle](doc/gayle.md), [Budgie](doc/budgie.md), [Fat Gary](doc/fatgary.md), [Ramsey](doc/ramsey.md), [Super Buster](doc/superbuster.md), [Amber](doc/amber.md), [DMAC](doc/dmac.md) |
-| **AGA** | [Alice 8374](doc/agnus_alice.md), [Lisa](doc/denise_lisa.md), [Akiko](doc/akiko.md) |
+| **AGA** | [Alice 8374](doc/agnus_alice.md), [Lisa](doc/denise_lisa.md), [Akiko](doc/akiko.md), [Bridgette](doc/bridgette.md) |
 
 ```
 $ make check
 lint: clean
 ...
-amigachips: all checks passed     <- 43 testbenches
+amigachips: all checks passed     <- 48 testbenches
 
 $ make mutants
 mutants-cia8520:          all 16 mutations were caught
 mutants-gary5719:         all 22 mutations were caught
 mutants-paula_floppy:     all 24 mutations were caught
-...                               <- 43 suites, 911 mutations
+...                               <- 48 suites, 1010 mutations
 mutants-denise_lisa:      all 43 mutations were caught
 ```
 
-**1812 checks across 43 testbenches, and all 911 mutations caught.**
+**1962 checks across 48 testbenches, and all 1010 mutations caught.**
 
 Each chip's doc ends with its open questions — the things that need a
 board, a scope or a document rather than more thought.

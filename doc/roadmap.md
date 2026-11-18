@@ -202,7 +202,6 @@ happen is not published anywhere citable.
 | **Fat Agnus** | 8370 / 8371 | Agnus plus a DRAM controller and clock generation, 512K chip RAM | ✓ | ✓ | ✓ | — |
 | **Buster** | 5721 (?) | Zorro II arbitration and bus buffers | ✓ | ✓ | ✓* | /SLAVEn and XRDY on an A2000, if they pass through here |
 | **Keyboard MCU** | 6500/1, 6570-036 | the KDAT/KCLK protocol into CIA-A, the handshake and resend, the reset warning | ✓ | ✓ | ✓ | which port bits carry KCLK and KDAT (mask ROM and keyboard wiring) |
-| **Bridgette** | 8242 (?) | A4000 three-bus latching switch (PD/CD/XD, half enables, /CBR); and the A3000's function, /UDS and /LDS from SIZ and A0 | ✓ | ✓ | ✓ | what /CBR and CBR_DIR mean; which way XSTORED points; the 8-bit ports' byte lanes |
 
 Docs: [cia8520](cia8520.md), [gary5719](gary5719.md),
 [paula8364](paula8364.md), [denise8362](denise8362.md),
@@ -236,10 +235,21 @@ expansion bus itself, which Buster and Super Buster share.
 |---|---|---|---|---|---|---|
 | **Alice** | 8374 | the AGA Agnus: eight bitplanes, FMODE's wide fetch, 2 MB chip RAM | ✓ | ✓ | ✓ | the sprite fetch width, BPAGEM |
 | **Lisa** | 391227 (?) | the AGA Denise: eight bitplanes, 64-bit shifters, 256 colours of 24 bits, HAM8, BPLAM, PF2OF, sprite palettes, the 32-bit data bus | ✓ | ✓ | ✓ | /BURST, MDAT, /MLD |
+| **Bridgette** | 8242 (?) | A4000 three-bus latching switch: PD(0:31), CD(0:31), XD(0:15), half enables each side, two latches, /CBR | ✓ | ✓ | ✓ | what /CBR and CBR_DIR mean; which way XSTORED points |
 | **Akiko** | 391563 | CD32 only: chunky-to-planar, the two wires to the NVRAM, the chip identification, the 32-bit chip RAM controller, the joypads, the keyboard, /LED, /MUTE and the interrupts | ✓ | ✓ | ✓ | the CD interface's register map ([why](akiko.md#what-is-not-implemented)); the eight selects; DRA(0:1) and BDRA(1) |
 
 Docs: [agnus_alice](agnus_alice.md), [denise_lisa](denise_lisa.md),
-[akiko](akiko.md).
+[akiko](akiko.md), [bridgette](bridgette.md).
+
+**Bridgette is in this table and not the OCS one**, which is where this
+file used to put it: it is on the A4000 Rev B schematic and on no
+earlier board here.
+
+It has a **second core**, `rtl/bridgette/bridgette.sv`, which is not a
+chip and so has no row of its own: it models the A3000's *function* of
+reaching a 16-bit chipset from a 32-bit CPU, which that machine does in
+discrete logic. Both are counted under this one entry, and
+[bridgette.md](bridgette.md) says why there are two.
 
 Paula is unchanged from OCS through AGA, so the 8364 entry covers every
 machine.
