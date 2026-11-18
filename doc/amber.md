@@ -122,9 +122,31 @@ with three reset strobes at 13-15 (`N_RSTR_L`, `N_RSTW_C`,
 
 So the real chip drives **two external 12-bit line stores**, writing one
 while it reads the other, which is the arrangement this core uses
-internally. Keeping them inside is right for an FPGA — they are a block
-RAM each — and it is a **recorded gap** against the part: a replacement
-has to drive the board's two buffers instead, and the strobes say how.
+internally.
+
+**It drives them now.** The three strobes and both data buses are
+emitted whether or not the stores are external — they cost nothing when
+nobody is listening, and a replacement part has to drive the board's
+buffers — and `EXTERNAL_BUFFERS` chooses where the pixels come *from*:
+zero keeps them inside, which is right for an FPGA where each is one
+block RAM, and non-zero reads the board's.
+
+**There are no address pins, and that is the shape of the interface
+rather than an omission.** The stores are addressed by counters the
+strobes reset and the pixel clock advances — which is to say they are
+FIFOs, write a line in and read it out twice. Three strobes rather than
+four because two buffers are written alternately while only one is read
+at a time: `N_RSTW_C` and `N_RSTW_D` at the start of each input line,
+for whichever store that line is going into, and `N_RSTR_L` at the
+start of each output **copy**. That last is what doubles the line, and
+a core that reset the read address only once a line would show the
+bottom half of it twice.
+
+Which store takes the first line is a **choice** — nothing says which
+the real chip calls C — and it is store D, because the bank flips on
+the line start and the pixel arriving with it belongs to the new line.
+The testbench pins it, because the board's two sets of pins stop being
+interchangeable once the choice is made.
 
 ## What the video slot gives it, and expects back
 
@@ -170,11 +192,17 @@ a PAL line). A build that only needs lores can halve the buffers.
 ## Open questions
 
 1. **Whether the real Amber weaves interlaced fields together** or
-   doubles each field as this does. A field buffer is a lot of memory
-   for 1990 and the A3000's board does not obviously have it, which
-   suggests doubling — but that is an inference, not a source. The pin
-   table does show **three field signals** (FIELD0-2), which is more
-   than "which field is this" needs, so they are the place to look.
+   doubles each field as this does — and **FIELD0-2 with it**. A field
+   buffer is a lot of memory for 1990 and the A3000's board does not
+   obviously have it, which suggests doubling; but that is an
+   inference, not a source. The pin table shows **three** field signals
+   where "which field is this" needs one, and nothing found says what
+   the other two carry.
+
+   This is **blocked, not unbuilt**, and the difference is the point:
+   driving three pins on a presumption would tell the board's video
+   output something about the field that is not true. The behaviour is
+   small once the meaning is known.
 2. **What the real chip does with the pixels under the inserted sync
    pulse.** This core keeps presenting the buffer; a monitor ignores
    them, so it may not matter at all.

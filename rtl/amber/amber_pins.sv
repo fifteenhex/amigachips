@@ -61,10 +61,18 @@
 //     this core takes a pixel-rate enable instead -- the same
 //     substitution every chip here makes.
 //
-//   * FIELD0, FIELD1 and FIELD2 (16, 17, 19) are a RECORDED GAP: three
-//     field signals, where this core has `out_second` and nothing else.
-//     Interlace is what they are presumably for, which is the open
-//     question about field weaving below.
+//   * **the two line stores are driven now.** Pins 20-31 and 32-43 are
+//     their data and 13-15 their reset strobes, and the absence of any
+//     ADDRESS pins is what says they are FIFOs: counters the strobes
+//     reset and the pixel clock advances. See rtl/amber/amber.sv.
+//
+//   * FIELD0, FIELD1 and FIELD2 (16, 17, 19) are **blocked**, not
+//     unbuilt: three field signals where "which field is this" needs
+//     one, and nothing found says what the other two carry. Interlace
+//     is the presumption and a presumption is not a source -- see the
+//     open question about field weaving in doc/amber.md. Driving three
+//     pins on a guess would tell the board's video output something
+//     about the field that is not true.
 //
 //   * MEM_SEL (66), N_SCNDBL_N_CSYNC (67) and TEST (68) have no
 //     equivalent here. The middle one is two names on one pin, which
@@ -121,7 +129,26 @@ module amber_pins #(
     output wire logic        out_hsync,
     output wire logic        out_vsync,
     output wire logic        out_pix_en,
-    output wire logic        out_second
+    output wire logic        out_second,
+
+    // ---- the two external line stores, pins 13-15 and 20-43 --------------
+    //
+    // Twelve bits of buffer D (20-31) and twelve of buffer C (32-43),
+    // with three reset strobes (13-15). Push-pull, point to point: each
+    // store is one device and nothing else drives these.
+    //
+    // NO ADDRESS PINS, which is the shape of the interface rather than
+    // an omission -- the stores are addressed by counters the strobes
+    // reset and the pixel clock advances. See rtl/amber/amber.sv.
+    output wire logic        rstr_l_n,
+    output wire logic        rstw_c_n,
+    output wire logic        rstw_d_n,
+    output wire logic [11:0] buf_c_out,
+    output wire logic [11:0] buf_d_out,
+    output wire logic        buf_c_we,
+    output wire logic        buf_d_we,
+    input  var  logic [11:0] buf_c_in,
+    input  var  logic [11:0] buf_d_in
 );
 
     amber #(.MAX_PIXELS(MAX_PIXELS)) u_amber (
@@ -137,7 +164,16 @@ module amber_pins #(
         .out_hsync  (out_hsync),
         .out_vsync  (out_vsync),
         .out_pix_en (out_pix_en),
-        .out_second (out_second)
+        .out_second (out_second),
+        .rstr_l_n   (rstr_l_n),
+        .rstw_c_n   (rstw_c_n),
+        .rstw_d_n   (rstw_d_n),
+        .buf_c_out  (buf_c_out),
+        .buf_d_out  (buf_d_out),
+        .buf_c_we   (buf_c_we),
+        .buf_d_we   (buf_d_we),
+        .buf_c_in   (buf_c_in),
+        .buf_d_in   (buf_d_in)
     );
 
 endmodule

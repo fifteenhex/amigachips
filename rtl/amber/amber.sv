@@ -54,7 +54,14 @@ module amber #(
     // The longest line the buffers can hold. A PAL line is 227 colour
     // clocks, so 454 in hires pixels and 908 in super-hires; 1024 is
     // enough for any of them.
-    parameter int MAX_PIXELS = 1024
+    parameter int MAX_PIXELS = 1024,
+
+    // WHERE THE LINE STORES ARE. Zero keeps them inside, which is
+    // right for an FPGA -- each is one block RAM. Non-zero reads the
+    // board's two external buffers, which is what the real part
+    // does and what a replacement has to do. The strobes that drive
+    // them are emitted either way.
+    parameter int EXTERNAL_BUFFERS = 0
 ) (
     // The clock here is the OUTPUT pixel clock, which is twice the
     // Amiga's. The input side is told when its pixels arrive.
@@ -87,7 +94,39 @@ module amber #(
     // thing a testbench cannot otherwise see, and because a scan
     // doubler that shows the SAME copy twice and one that shows two
     // different lines look identical from the outside.
-    output var logic         out_second
+    output var logic         out_second,
+
+    // ---- THE TWO EXTERNAL LINE STORES --------------------------------------
+    //
+    // The pin table (rtl/amber/amber_pins.sv, 68 of 68) says the real
+    // chip's line stores are OUTSIDE it: pins 20-31 are R_D3..B_D0 and
+    // 32-43 are R_C3..B_C0 -- twelve bits of buffer D and twelve of
+    // buffer C -- with three reset strobes at 13-15, N_RSTR_L,
+    // N_RSTW_C and N_RSTW_D.
+    //
+    // THERE ARE NO ADDRESS PINS, and that is the whole shape of the
+    // interface rather than an omission: the stores are addressed by
+    // counters that are RESET by those three strobes and advance on
+    // the pixel clock. Which is to say they are FIFOs -- write a line
+    // in, read it out twice -- and three strobes rather than four
+    // because two buffers are written alternately while only one is
+    // read at a time.
+    //
+    // The strobes are driven whether or not the stores are external,
+    // because a replacement part has to drive the board's buffers and
+    // they cost nothing when nobody is listening. `EXTERNAL_BUFFERS`
+    // chooses where the pixels actually come from: zero keeps them
+    // inside, which is right for an FPGA where each is one block RAM,
+    // and non-zero reads the board's.
+    output var logic         rstr_l_n,   // reset the READ address
+    output var logic         rstw_c_n,   // reset C's write address
+    output var logic         rstw_d_n,   // reset D's write address
+    output var logic [11:0]  buf_c_out,  // to buffer C
+    output var logic [11:0]  buf_d_out,  // to buffer D
+    output var logic         buf_c_we,
+    output var logic         buf_d_we,
+    input  var logic [11:0]  buf_c_in,   // back from C
+    input  var logic [11:0]  buf_d_in
 );
 
     localparam int XW = $clog2(MAX_PIXELS);
@@ -95,6 +134,10 @@ module amber #(
     // Two line buffers. One is being filled while the other is read
     // out twice; `wr_bank` says which is which.
     logic [11:0] linebuf [2][MAX_PIXELS];
+
+    // The turn from the first copy of a line into the second, which
+    // the external read address has to be reset on.
+    logic        out_wrap;
     logic        wr_bank;
 
     logic [XW-1:0] in_x;      // where the next input pixel goes
@@ -172,10 +215,12 @@ module amber #(
     // again, which fills the line.
     always_ff @(posedge clk) begin
         if (rst) begin
-            out_x  <= '0;
-            second <= 1'b0;
-            active <= 1'b0;
+            out_x    <= '0;
+            second   <= 1'b0;
+            active   <= 1'b0;
+            out_wrap <= 1'b0;
         end else begin
+            out_wrap <= 1'b0;
             if (in_line) begin
                 // Start on the line that has just finished arriving.
                 out_x  <= '0;
@@ -184,6 +229,7 @@ module amber #(
             end else if (active) begin
                 if (out_x >= len - 1'b1) begin
                     out_x <= '0;
+                    out_wrap <= 1'b1;
                     if (!second) begin
                         // Round again. THIS is the line doubling.
                         second <= 1'b1;
@@ -206,8 +252,31 @@ module amber #(
         else     vsync_q <= in_vsync;
     end
 
-    // The buffer being READ is the one not being written.
-    wire [11:0] read_px = linebuf[!wr_bank][out_x];
+    // ---- the external stores -------------------------------------------------
+    //
+    // Buffer C is bank 0 and buffer D is bank 1, which is a choice --
+    // nothing says which the real chip calls which -- and it is one the
+    // board can swap by swapping the two sets of pins if it is wrong.
+    assign buf_c_out = in_rgb;
+    assign buf_d_out = in_rgb;
+    assign buf_c_we  = in_pix_en & (wr_sel == 1'b0);
+    assign buf_d_we  = in_pix_en & (wr_sel == 1'b1);
+
+    // The write address is reset at the start of each INPUT line, for
+    // the buffer that line is going into; the read address at the start
+    // of each OUTPUT copy. Active low on the pins.
+    assign rstw_c_n = ~(in_line & (wr_sel == 1'b0));
+    assign rstw_d_n = ~(in_line & (wr_sel == 1'b1));
+    // The read address restarts at the beginning of each COPY, which
+    // is the start of a line and the turn into the second one. That
+    // is what doubles the line: the same store read twice.
+    assign rstr_l_n = ~(in_line | out_wrap);
+
+    // The buffer being READ is the one not being written -- from
+    // inside, or from the board.
+    wire [11:0] read_int = linebuf[!wr_bank][out_x];
+    wire [11:0] read_ext = wr_bank ? buf_c_in : buf_d_in;
+    wire [11:0] read_px  = (EXTERNAL_BUFFERS != 0) ? read_ext : read_int;
 
     // A sync pulse in each copy, where the input's was.
     //

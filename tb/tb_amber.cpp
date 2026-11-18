@@ -82,7 +82,15 @@ static int find_run(int base, int n, int from = 0) {
     return -1;
 }
 
+static void watch_buffers();
+
 static void clk1() {
+    // BEFORE the edge, which matters for a combinational output: the
+    // write enables depend on registers this edge is about to change,
+    // so sampling afterwards reads them against the NEXT cycle's state
+    // and reports a write to the wrong store. The registered strobes
+    // are visible here too, having been set by the previous edge.
+    watch_buffers();
     top->clk = 0; top->eval();
     top->clk = 1; top->eval();
     collect();
@@ -91,6 +99,40 @@ static void clk1() {
 // One input pixel. The input rate is half the clock, so each pixel
 // takes two clocks -- which is exactly why the output can show the line
 // twice in the time one line arrives.
+// The external stores' traffic, watched centrally -- the helpers below
+// do their own clocking, so a loop outside them cannot see a strobe.
+static int buf_c_writes, buf_d_writes, buf_both, buf_bad_data;
+static int rstw_c_seen, rstw_d_seen, rstr_seen;
+
+static int buf_we_no_pix, buf_rstw_both, buf_c_first, buf_d_first;
+
+static void watch_buffers() {
+    if (top->buf_c_we && top->buf_d_we) buf_both++;
+    // A store written with no pixel on the bus writes whatever the
+    // bus last held, at an address the counter has not advanced for.
+    if ((top->buf_c_we || top->buf_d_we) && !top->in_pix_en) buf_we_no_pix++;
+    // Both write addresses reset at once would restart the store that
+    // is holding the line still being read out.
+    if (!top->rstw_c_n && !top->rstw_d_n) buf_rstw_both++;
+    // WHICH store takes the first line. A choice rather than a fact --
+    // nothing says which the real chip calls C -- but a choice worth
+    // pinning, because the board's two sets of pins are not
+    // interchangeable once it is made.
+    if (top->buf_c_we && !buf_d_first && !buf_c_first) buf_c_first = 1;
+    if (top->buf_d_we && !buf_c_first && !buf_d_first) buf_d_first = 1;
+    if (top->buf_c_we) {
+        buf_c_writes++;
+        if (top->buf_c_out != top->in_rgb) buf_bad_data++;
+    }
+    if (top->buf_d_we) {
+        buf_d_writes++;
+        if (top->buf_d_out != top->in_rgb) buf_bad_data++;
+    }
+    if (!top->rstw_c_n) rstw_c_seen++;
+    if (!top->rstw_d_n) rstw_d_seen++;
+    if (!top->rstr_l_n) rstr_seen++;
+}
+
 static void in_pixel(int rgb) {
     top->in_rgb = rgb; top->in_pix_en = 1; top->eval();
     clk1();
@@ -120,6 +162,9 @@ static void reset_chip() {
     top->in_vsync = 0; top->in_hsync = 0; top->bypass = 0;
     stream.clear(); second_of.clear(); sync_at.clear();
     hsync_pulses = 0; hsync_len_first = 0; prev_hsync = 0;
+    buf_c_writes = buf_d_writes = buf_both = buf_bad_data = 0;
+    buf_we_no_pix = buf_rstw_both = buf_c_first = buf_d_first = 0;
+    rstw_c_seen = rstw_d_seen = rstr_seen = 0;
     clk1(); clk1();
     top->rst = 0; clk1();
 }
@@ -311,6 +356,44 @@ int main(int argc, char **argv) {
     top->in_vsync = 0; top->eval();
     clk1(); clk1();
     ck("and goes away with it", top->out_vsync == 0);
+
+    printf("\nthe two external line stores\n");
+    // The real chip's stores are outside it, and the pin table says
+    // exactly how: twelve bits each, three reset strobes, and NO
+    // address pins -- so they are FIFOs whose counters the strobes
+    // reset and the pixel clock advances.
+    //
+    // What is tested is that the right store is written, that each
+    // write carries the pixel, and that each strobe fires.
+    reset_chip();
+    send_line(0x100, 16);
+    send_line(0x200, 16);
+    ck("buffer C was written", buf_c_writes > 0);
+    ck("buffer D was written", buf_d_writes > 0);
+    ckx("and never both at once -- one store a line", buf_both, 0);
+    ckx("every write carried the pixel", buf_bad_data, 0);
+    ck("each store's write address was reset",
+       rstw_c_seen > 0 && rstw_d_seen > 0);
+    ckx("but never both at once", buf_rstw_both, 0);
+    ckx("and no store is written without a pixel on the bus",
+        buf_we_no_pix, 0);
+    // Store D, because the bank flips on the line start: the pixel
+    // arriving with it belongs to the new line and goes into the
+    // OTHER bank. A choice rather than a fact -- nothing says which
+    // store the real chip calls C -- but one worth pinning, because
+    // the board's two sets of pins stop being interchangeable once
+    // it is made.
+    ckx("the first line goes to store D", buf_d_first, 1);
+    ckx("and not to C", buf_c_first, 0);
+
+    // The read address restarts for EACH COPY of a line, which is what
+    // doubles it: the same store read twice. Two input lines means four
+    // copies, so the strobe fires more often than once a line -- and a
+    // core that reset it only at the line start would show the second
+    // copy continuing from where the first left off, which is the
+    // bottom half of the line twice.
+    ck("the read address is reset for every copy, not every line",
+       rstr_seen > 2);
 
     printf("\n%s: %d failure(s)\n", fails ? "FAILED" : "passed", fails);
     delete top;

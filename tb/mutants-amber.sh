@@ -43,10 +43,9 @@ s = s.replace("            wr_bank  <= ~wr_bank;", "            wr_bank  <= wr_b
 '
 
 mutate "the buffer being written is the one being read" amber/amber.sv '
-s = s.replace("    wire [11:0] read_px = linebuf[!wr_bank][out_x];",
-              "    wire [11:0] read_px = linebuf[wr_bank][out_x];")
+s = s.replace("    wire [11:0] read_int = linebuf[!wr_bank][out_x];",
+              "    wire [11:0] read_int = linebuf[wr_bank][out_x];")
 '
-
 mutate "the first pixel of every line is lost" amber/amber.sv '
 s = s.replace("            in_x     <= in_pix_en ? XW\x27(1) : XW\x27(0);",
               "            in_x     <= XW\x27(0);")
@@ -147,6 +146,45 @@ s = s.replace("    assign out_pix_en = bypass ? in_pix_en : 1\x27b1;",
 mutate "the vertical sync is dropped" amber/amber.sv '
 s = s.replace("    assign out_vsync  = bypass ? in_vsync  : vsync_q;",
               "    assign out_vsync  = bypass ? in_vsync  : 1\x27b0;")
+'
+
+mutate "both line stores are written at once" amber/amber.sv '
+s = s.replace("    assign buf_c_we  = in_pix_en & (wr_sel == 1\x27b0);",
+              "    assign buf_c_we  = in_pix_en;")
+'
+
+mutate "the two stores swap" amber/amber.sv '
+s = s.replace("""    assign buf_c_we  = in_pix_en & (wr_sel == 1\x27b0);
+    assign buf_d_we  = in_pix_en & (wr_sel == 1\x27b1);""",
+"""    assign buf_c_we  = in_pix_en & (wr_sel == 1\x27b1);
+    assign buf_d_we  = in_pix_en & (wr_sel == 1\x27b0);""")
+'
+
+mutate "a store is written with no pixel enable" amber/amber.sv '
+s = s.replace("    assign buf_d_we  = in_pix_en & (wr_sel == 1\x27b1);",
+              "    assign buf_d_we  = (wr_sel == 1\x27b1);")
+'
+
+mutate "the stores are written with stale data" amber/amber.sv '
+s = s.replace("    assign buf_c_out = in_rgb;", "    assign buf_c_out = 12\x27h000;")
+'
+
+mutate "the write address is never reset" amber/amber.sv '
+s = s.replace("    assign rstw_c_n = ~(in_line & (wr_sel == 1\x27b0));",
+              "    assign rstw_c_n = 1\x27b1;")
+'
+
+mutate "both write addresses are reset together" amber/amber.sv '
+s = s.replace("    assign rstw_c_n = ~(in_line & (wr_sel == 1\x27b0));",
+              "    assign rstw_c_n = ~in_line;")
+'
+
+mutate "the read address is never reset" amber/amber.sv '
+s = s.replace("    assign rstr_l_n = ~(in_line | out_wrap);", "    assign rstr_l_n = 1\x27b1;")
+'
+
+mutate "the read address is not reset for the second copy" amber/amber.sv '
+s = s.replace("    assign rstr_l_n = ~(in_line | out_wrap);", "    assign rstr_l_n = ~in_line;")
 '
 
 mut_summary
