@@ -82,7 +82,7 @@ BEAMCON0's bits, with the ones this implementation acts on in bold:
 | Bit | Name | Meaning |
 |---|---|---|
 | **14** | **HARDDIS** | ignore the hard stops |
-| 13 | LPENDIS | light pen disable |
+| **13** | **LPENDIS** | light pen disable |
 | **12** | **VARVBEN** | use VBSTRT/VBSTOP |
 | **11** | **LOLDIS** | no long lines |
 | 10 | CSCBEN | composite sync on /CSY |
@@ -251,22 +251,56 @@ An OCS part has no BEAMCON0, so the limits always apply there — which
 `tb_agnus8367.cpp` checks by writing $1DC with HARDDIS set and measuring
 that nothing changed.
 
+## LPENDIS, and the light pen
+
+A light pen is a photodiode in a stick, held against the screen: it
+sees the beam go past and pulses **/LP** (pin 37 on an 8367, 78 on a Fat
+Agnus), and Agnus latches **where the beam was** at that moment.
+Software reads the latch through VPOSR and VHPOSR, the same two
+registers as the live beam, with BPLCON0's **LPEN** bit deciding which
+of the two they report. That is the whole point of a latch: by the time
+an interrupt handler reads the live position the beam has moved on by
+hundreds of pixels.
+
+**LPENDIS** (bit 13) turns it off, which is what a machine with no pen
+wants — the pin is an input with a pull-up on the board, and noise on it
+would otherwise freeze what software reads from VPOSR.
+
+The latch keeps the **first pulse of each frame** and is re-armed at the
+start of the next one. A pen fires once a frame by nature, so a second
+pulse in the same frame is a reflection or a glitch; and re-arming per
+frame is what lets software read the position for the frame it has just
+been interrupted about. **That rule is this core's reading**: that the
+position is latched on the pin and read through VPOSR/VHPOSR is what the
+registers are for, but exactly when the real chip clears the latch is in
+no document found here.
+
+LOF and LOL are **not** latched. They say what kind of frame and line
+the machine is on, not where the beam was, and software reading them is
+asking about the present.
+
 ## What is not implemented
 
 Each carries a named lint waiver in `rtl/amigachips.vlt`.
 
-**Five bits of BEAMCON0**, and each has its own reason rather than being
-a batch:
+**Four bits of BEAMCON0**, and each has its own reason rather than
+being a batch. Note that three of the four are *blocked on documents
+that do not exist* rather than work waiting to be done:
 
-* **13 LPENDIS** — the light pen. Agnus has an /LP pin (37 on an 8367,
-  78 on a Fat Agnus) which this core does not have, so there is nothing
-  to disable: the pin is the gap and the bit follows it.
 * **10 CSCBEN** and **3 BLANKEN** — both change *what /CSY carries*, and
   no document found says what. The names suggest composite blanking, and
   a guess would put the wrong signal on a pin that goes to an encoder.
-* **6 DISPLAYDUAL** — UHRES, the dual-playfield scan Commodore never
-  finished, which needs a register set (BPLHSTRT, BPLHSTOP, HHPOSW...)
-  this core does not have.
+* **6 DISPLAYDUAL** — the dual-playfield half of **UHRES**, and this
+  one is **blocked rather than unbuilt**. UHRES is enabled by BPLCON0
+  bit 7 and uses a register set of its own — BPLHSTRT, BPLHSTOP,
+  BPLHMOD, BPLHDAT, SPRHSTRT, SPRHSTOP and extra DMACON bits — and what
+  the chip *does* with them is in no document found here. The register
+  addresses are known and nothing else is: minimig, which implements
+  everything else in this chipset, decodes BPLCON0 bit 7 into a wire
+  called `uhres`, comments that it "needs bits in DMACON also", and
+  stops there, and its BPLHDAT decode is wired to zero. Commodore never
+  finished the feature and no software uses it. Guessing it would mean
+  inventing a display mode.
 * **4 VARCSYEN** — "use the variable composite sync", and there is
   nothing left for it to select: the composite sync here is built from
   the two syncs, each of which already follows its own enable, so the

@@ -241,6 +241,34 @@ Source: the algorithm is from the notes at the top of minimig's
 Reference Manual describes the sprite list from software's side and
 leaves the engine's rules to be inferred.
 
+## The light pen
+
+/LP (pin 37 here, 78 on a Fat Agnus) is an **input**: a light pen held
+against the screen pulses it when the beam passes under the pen, and
+Agnus **latches the beam position**. Software reads the latch through
+VPOSR and VHPOSR — the same two registers as the live beam — and
+BPLCON0's **LPEN** bit decides which of the two they report.
+
+The latch is the whole mechanism and the reason it has to be in this
+chip: by the time an interrupt handler reads the live beam position it
+has moved on by hundreds of pixels, so nothing but a latch taken at the
+pulse can say where the pen is.
+
+What this core does, and what is a reading rather than a fact:
+
+* the **falling** edge latches, watched on every master clock — a
+  photodiode's pulse is not synchronised to the colour clock and can be
+  several clocks long, and the position that means something is the one
+  at the start of it;
+* the **first** pulse of a frame is kept and the latch is re-armed at
+  the start of the next frame. A pen fires once a frame by nature; a
+  second pulse is a reflection. **The re-arming rule is this core's
+  reading** — nothing found says when the real chip clears the latch;
+* LOF and LOL are **not** latched: they say what kind of frame and line
+  the machine is on now, not where the beam was;
+* ECS adds BEAMCON0's **LPENDIS**, which disables the lot — see
+  [agnus_ecs.md](agnus_ecs.md#lpendis-and-the-light-pen).
+
 ## The copper
 
 MOVE, WAIT and SKIP, two words each, fetched in the copper's own DMA

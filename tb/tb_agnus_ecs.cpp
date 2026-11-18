@@ -175,6 +175,8 @@ static uint16_t rd(int a) {
 
 static void reset_chip() {
     top->ersy = 0; top->hsy_n = 1; top->vsy_n = 1;
+    // The light pen: no pen on the port, and software not asking.
+    top->lp_n = 1; top->lpen = 0;
     top->rst = 1; top->cpu_we = 0; top->cpu_addr = 0; top->cpu_din = 0;
     top->cck = 0; top->lace = 0;
     top->dsk_req = 0; top->aud_req = 0; top->aud_reload = 0;
@@ -683,6 +685,61 @@ int main(int argc, char **argv) {
     for (int i = 0; i < 227 * 4; i++) colour();
     ckx("the pulse is the same length whichever way round the pin is",
         hsync_cycles, hs_low);
+
+    // ---- LPENDIS: the light pen, and turning it off --------------------------
+    //
+    // A light pen pulses /LP when the beam passes under it and Agnus
+    // latches where that was, reported through VPOSR and VHPOSR -- the
+    // 8367 suite tests the latch itself. What ECS adds is BEAMCON0 bit
+    // 13, LPENDIS, which turns the whole thing off: the pin is an input
+    // with a pull-up on the board, and on a machine with no pen noise
+    // on it would otherwise freeze what software reads from VPOSR.
+    printf("\nLPENDIS turns the light pen off\n");
+    reset_chip();
+    // A short programmable frame, so that waiting for the next one is
+    // cheap: 40 colour clocks by 20 lines.
+    wr(A_HTOTAL, 40 - 1);
+    wr(A_VTOTAL, 20 - 1);
+    wr(A_BEAMCON0, VARBEAMEN);
+    top->lpen = 1; top->eval();
+
+    auto pulse_at = [&](int v, int h) {
+        for (int i = 0; i < 4000 && !((int)top->vpos == v
+                                      && (int)top->hpos == h); i++)
+            colour();
+        int got_v = top->vpos, got_h = top->hpos;
+        top->lp_n = 0; top->eval();
+        clk1(false); clk1(false);
+        top->lp_n = 1; top->eval();
+        for (int i = 0; i < 7; i++) colour();   // let the beam move on
+        return (got_v << 8) | (got_h & 0xFF);
+    };
+    auto next_frame = [&]() {
+        int n0 = vertb_count;
+        for (int i = 0; i < 4000 && vertb_count == n0; i++) colour();
+        for (int i = 0; i < 5; i++) colour();
+    };
+
+    int want = pulse_at(10, 20);
+    ckx("with LPENDIS clear the position is latched", rd(A_VHPOSR), want);
+    ck("and the beam has moved on since", (int)top->hpos != (want & 0xFF));
+
+    // Now with the bit set. A new frame first, so the latch is re-armed
+    // and the test is about the bit and not about what was there.
+    wr(A_BEAMCON0, VARBEAMEN | (1 << 13));
+    next_frame();
+    (void)pulse_at(10, 20);
+    ckx("with LPENDIS set a pulse latches nothing: the beam is live",
+        rd(A_VHPOSR),
+        (int)((top->vpos << 8) | (top->hpos & 0xFF)));
+
+    // ...and clearing it again brings the pen back.
+    wr(A_BEAMCON0, VARBEAMEN);
+    next_frame();
+    int want2 = pulse_at(12, 24);
+    ckx("and clearing it brings the pen back", rd(A_VHPOSR), want2);
+    top->lpen = 0; top->eval();
+    wr(A_BEAMCON0, 0x0000);
 
     // ---- HARDDIS: the hardware limits of the fetch window --------------------
     //

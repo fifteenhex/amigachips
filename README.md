@@ -91,15 +91,17 @@ Commodore. So the engines are there and every offset is a parameter.
 **What is left in the gaps column** is three kinds of thing, and they
 are worth keeping apart because only the first of them is work:
 
-* **Work not done**, with no document missing: Agnus's light pen pin
-  and the `LPENDIS` bit that disables it, and `DISPLAYDUAL` (UHRES,
-  which needs a register set this core lacks). Each is named in its
-  chip's doc with what it would take.
+* **Work not done**, with no document missing: **nothing is left in
+  this category.** The last entry, `DISPLAYDUAL`, moved to the one
+  below when it turned out that UHRES's register *addresses* are all
+  that is known about it — minimig, which implements everything else in
+  this chipset, decodes the enable bit into a wire and stops there.
 * **Blocked on a document that does not exist**: the *addresses* in
   Akiko's CD register map; the *bit positions* of Super Denise's
   ZDCTL/ZDBPSEL; Ramsey's `/DMAEN`, which the Developer Notes mark
   "Reserved"; the DMAC's `IO_DX`; Amber's `FIELD0-2`; what BEAMCON0's
-  `CSCBEN` and `BLANKEN` put on the /CSY pin; and which port
+  `CSCBEN` and `BLANKEN` put on the /CSY pin; what UHRES and
+  `DISPLAYDUAL` actually do; and which port
   bits of the keyboard MCU carry KCLK and KDAT (that one is in the mask
   ROM). Four of these moved here from the list above when the claim
   they rested on turned out to have no source — which is a result, not

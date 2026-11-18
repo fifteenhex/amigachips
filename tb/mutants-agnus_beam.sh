@@ -48,19 +48,17 @@ s = s.replace("""                        if (lace)
 '
 
 mutate "VHPOSR reports the horizontal count halved" agnus8367/agnus_beam.sv '
-s = s.replace("            dout = {v[7:0], h[7:0]};", "            dout = {v[7:0], 1\x27b0, h[7:1]};")
+s = s.replace("            dout = {v_rd[7:0], h_rd};", "            dout = {v_rd[7:0], 1\x27b0, h_rd[7:1]};")
 '
 
 mutate "VPOSR and VHPOSR swapped" agnus8367/agnus_beam.sv '
-s = s.replace("""        if (sel_vposr)
-            dout = (ECS != 0)""",
-"""        if (sel_vhposr)
-            dout = (ECS != 0)""").replace("        else if (sel_vhposr)", "        else if (sel_vposr)")
+s = s.replace("        if (sel_vposr)", "        if (sel_vhposr)")
+s = s.replace("        else if (sel_vhposr)", "        else if (sel_vposr)")
 '
 
 mutate "VPOSR invents a chip ID" agnus8367/agnus_beam.sv '
-s = s.replace("                 : {lof_q, 7\x27b0000000, 7\x27b0000000, v[8]};",
-              "                 : {lof_q, 7\x27b0100000, 7\x27b0000000, v[8]};")
+s = s.replace("                 : {lof_q, 7\x27b0000000, 7\x27b0000000, v_rd[8]};",
+              "                 : {lof_q, 7\x27b0100000, 7\x27b0000000, v_rd[8]};")
 '
 
 mutate "the line strobe fires every colour clock" agnus8367/agnus_beam.sv '
@@ -179,6 +177,81 @@ s = s.replace("""    wire hsy_act = ersy & ~hsy_n;
     end
     wire hsy_act = ersy & hsy_q & ~hsy_n;
     wire vsy_act = ersy & vsy_q & ~vsy_n;""")
+'
+
+# ---- the light pen ------------------------------------------------------
+#
+# The pen pulses /LP and Agnus latches where the beam was, reported
+# through VPOSR and VHPOSR. Every mutation here is a machine whose pen
+# reports a position the beam has already left -- which is the only
+# thing a pen is for.
+
+mutate "the light pen latches nothing" agnus8367/agnus_beam.sv '
+s = s.replace("            if (lp_q && !lp_n && !lpendis && !lp_valid) begin",
+              "            if (1\x27b0) begin")
+'
+
+mutate "the registers never report the latch" agnus8367/agnus_beam.sv '
+s = s.replace("    wire        lp_show = lpen & lp_valid;",
+              "    wire        lp_show = 1\x27b0;")
+'
+
+mutate "the registers report the latch whether software asked or not" agnus8367/agnus_beam.sv '
+s = s.replace("    wire        lp_show = lpen & lp_valid;",
+              "    wire        lp_show = lp_valid;")
+'
+
+mutate "the latch is reported before the pen has fired" agnus8367/agnus_beam.sv '
+s = s.replace("    wire        lp_show = lpen & lp_valid;",
+              "    wire        lp_show = lpen;")
+'
+
+mutate "the pen latches on the pin RISING, not falling" agnus8367/agnus_beam.sv '
+s = s.replace("            if (lp_q && !lp_n && !lpendis && !lp_valid) begin",
+              "            if (!lp_q && lp_n && !lpendis && !lp_valid) begin")
+'
+
+mutate "the pen latches on the level, so the last clock of the pulse wins" agnus8367/agnus_beam.sv '
+s = s.replace("            if (lp_q && !lp_n && !lpendis && !lp_valid) begin",
+              "            if (!lp_n && !lpendis) begin")
+'
+
+mutate "a later pulse in the same frame moves the latch" agnus8367/agnus_beam.sv '
+s = s.replace("            if (lp_q && !lp_n && !lpendis && !lp_valid) begin",
+              "            if (lp_q && !lp_n && !lpendis) begin")
+'
+
+mutate "the latch is never re-armed, so it is a one-shot" agnus8367/agnus_beam.sv '
+s = s.replace("""            end else if (frame_start) begin
+                lp_valid <= 1\x27b0;
+            end""",
+"""            end else if (1\x27b0) begin
+                lp_valid <= 1\x27b0;
+            end""")
+'
+
+mutate "the latch is re-armed every line, not every frame" agnus8367/agnus_beam.sv '
+s = s.replace("""            end else if (frame_start) begin
+                lp_valid <= 1\x27b0;
+            end""",
+"""            end else if (line_start) begin
+                lp_valid <= 1\x27b0;
+            end""")
+'
+
+mutate "the latch keeps the vertical position only" agnus8367/agnus_beam.sv '
+s = s.replace("                lp_h     <= h[7:0];", "                lp_h     <= 8\x27d0;")
+'
+
+mutate "the latch keeps the horizontal position only" agnus8367/agnus_beam.sv '
+s = s.replace("                lp_v     <= v;", "                lp_v     <= 11\x27d0;")
+'
+
+mutate "LOF is latched too, so it reports a stale field" agnus8367/agnus_beam.sv '
+s = s.replace("""                 ? {lof_q, 7\x27b0000000, lol_q, 4\x27b0000, v_rd[10:8]}
+                 : {lof_q, 7\x27b0000000, 7\x27b0000000, v_rd[8]};""",
+"""                 ? {lp_show, 7\x27b0000000, lol_q, 4\x27b0000, v_rd[10:8]}
+                 : {lp_show, 7\x27b0000000, 7\x27b0000000, v_rd[8]};""")
 '
 
 mut_summary

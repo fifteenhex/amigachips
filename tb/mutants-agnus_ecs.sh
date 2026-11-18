@@ -148,13 +148,13 @@ s = s.replace("                    if (pal_mode || (loldis && varbeamen))",
 '
 
 mutate "LOL is not reported in VPOSR" agnus8367/agnus_beam.sv '
-s = s.replace("                 ? {lof_q, 7\x27b0000000, lol_q, 4\x27b0000, v[10:8]}",
-              "                 ? {lof_q, 7\x27b0000000, 1\x27b0, 4\x27b0000, v[10:8]}")
+s = s.replace("                 ? {lof_q, 7\x27b0000000, lol_q, 4\x27b0000, v_rd[10:8]}",
+              "                 ? {lof_q, 7\x27b0000000, 1\x27b0, 4\x27b0000, v_rd[10:8]}")
 '
 
 mutate "VPOSR reports one bit of vertical position, as on OCS" agnus8367/agnus_beam.sv '
-s = s.replace("                 ? {lof_q, 7\x27b0000000, lol_q, 4\x27b0000, v[10:8]}",
-              "                 ? {lof_q, 7\x27b0000000, lol_q, 6\x27b000000, v[8]}")
+s = s.replace("                 ? {lof_q, 7\x27b0000000, lol_q, 4\x27b0000, v_rd[10:8]}",
+              "                 ? {lof_q, 7\x27b0000000, lol_q, 6\x27b000000, v_rd[8]}")
 '
 
 mutate "VPOS writes one bit of vertical position, as on OCS" agnus8367/agnus_beam.sv '
@@ -324,6 +324,23 @@ mutate "the hardware limits are never applied" agnus8367/agnus_bpldma.sv '
 s = s.replace("""    assign display_window = v_in & ddf_in & (hard_in | hard_disable)
                           & (bpu != 4\x27d0);""",
 """    assign display_window = v_in & ddf_in & (bpu != 4\x27d0);""")
+'
+
+# ---- LPENDIS ------------------------------------------------------------
+
+mutate "LPENDIS does nothing" agnus8367/agnus_beam.sv '
+s = s.replace("    wire lpendis = (ECS != 0) & beamcon0[13];",
+              "    wire lpendis = 1\x27b0;")
+'
+
+mutate "LPENDIS is the wrong bit of BEAMCON0" agnus8367/agnus_beam.sv '
+s = s.replace("    wire lpendis = (ECS != 0) & beamcon0[13];",
+              "    wire lpendis = (ECS != 0) & beamcon0[12];")
+'
+
+mutate "LPENDIS is inverted, so the pen only works when disabled" agnus8367/agnus_beam.sv '
+s = s.replace("    wire lpendis = (ECS != 0) & beamcon0[13];",
+              "    wire lpendis = (ECS != 0) & ~beamcon0[13];")
 '
 
 mut_summary

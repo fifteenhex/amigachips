@@ -130,10 +130,9 @@ lint_off -rule UNUSEDSIGNAL -file "*/paula8364.sv" -match "*'adkcon'[14:12,10:8]
 // nothing on it either, and software sets them only by accident.
 lint_off -rule UNUSEDSIGNAL -file "*/paula_audio.sv" -match "*'adkcon_mod'[7,3]*"
 
-// BEAMCON0's bits 13, 10, 6, 4 and 3 are RECORDED GAPS -- see "what is
-// not implemented" in doc/agnus_ecs.md -- and each has a reason:
+// BEAMCON0's bits 10, 6, 4 and 3 are RECORDED GAPS -- see "what is not
+// implemented" in doc/agnus_ecs.md -- and each has a reason:
 //
-//   13 LPENDIS   the light pen, whose /LP pin this core does not have
 //   10 CSCBEN    what /CSY carries; no citable definition
 //    6 DISPLAYDUAL  UHRES, which needs a register set this core lacks
 //    4 VARCSYEN  nothing left to select: the composite sync here is
@@ -141,9 +140,10 @@ lint_off -rule UNUSEDSIGNAL -file "*/paula_audio.sv" -match "*'adkcon_mod'[7,3]*
 //                follows its own enable
 //    3 BLANKEN   what /CSY carries; no citable definition
 //
-// Everything else in the register is acted on: 14 HARDDIS, 12 VARVBEN,
-// 11 LOLDIS, 9 VARVSYEN, 8 VARHSYEN, 7 VARBEAMEN, 5 PAL and 2..0 the
-// sync polarities. The whole register stores and reads back either way.
+// Everything else in the register is acted on: 14 HARDDIS, 13 LPENDIS,
+// 12 VARVBEN, 11 LOLDIS, 9 VARVSYEN, 8 VARHSYEN, 7 VARBEAMEN, 5 PAL and
+// 2..0 the sync polarities. The whole register stores and reads back
+// either way.
 lint_off -rule UNUSEDSIGNAL -file "*/agnus_beam.sv" -match "*'beamcon0'*"
 
 // BPLCON3's bits 15..13 (BANK), 12..10 (PF2OF), 9 (LOCT) and 7..6

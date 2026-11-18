@@ -92,6 +92,21 @@ module agnus_beam #(
     input  var logic        hsy_n,       // the external horizontal reset
     input  var logic        vsy_n,       // and the vertical one
 
+    // ---- the light pen ----
+    //
+    // /LP is a PIN (37 on an 8367, 78 on a Fat Agnus) and an input: a
+    // light pen held against the screen pulses it when the beam passes
+    // under the pen, and what Agnus does is LATCH THE BEAM POSITION so
+    // software can read where that was. The position is read through
+    // VPOSR and VHPOSR, the same two registers as the live beam, and
+    // BPLCON0's LPEN bit is what makes them report the latch instead.
+    //
+    // `lpen` arrives as a signal rather than being decoded here, which
+    // is the same arrangement as LACE and ERSY: BPLCON0 is Denise's
+    // register and this chip is given the bits it needs from it.
+    input  var logic        lpen,        // BPLCON0 bit 3
+    input  var logic        lp_n,        // THE PIN, active low
+
     input  var logic        we,
     input  var logic [8:1]  addr,
     input  var logic [15:0] din,
@@ -267,6 +282,77 @@ module agnus_beam #(
 
     assign line_start  = cck & h_last;
     assign frame_start = cck & h_last & v_last;
+
+    // ---- THE LIGHT PEN -----------------------------------------------------
+    //
+    // A light pen is a photodiode in a stick: held against the screen,
+    // it sees the beam go past and pulses /LP. Agnus latches where the
+    // beam WAS at that moment, and software reads the latch through
+    // VPOSR and VHPOSR -- the live beam position is no use for this,
+    // because by the time an interrupt handler reads it the beam has
+    // moved on by hundreds of pixels.
+    //
+    // THE PIN IS WATCHED ON EVERY MASTER CLOCK, not on colour clocks: a
+    // photodiode's pulse is not synchronised to anything in here, and a
+    // sampler that looked once a colour clock would miss a short one.
+    //
+    // THE FIRST PULSE OF EACH FRAME is the one kept, and the latch is
+    // re-armed at the start of the next frame. A pen fires once a frame
+    // by nature -- it sees the beam once per scan -- so a second pulse
+    // in the same frame is noise, and re-arming each frame is what lets
+    // software read the position for the frame it has just had an
+    // interrupt about.
+    //
+    // UNVERIFIED: the re-arming rule. That the position is latched on
+    // the pin and read through VPOSR/VHPOSR is what the registers are
+    // for; exactly when the real chip clears the latch is not in any
+    // document found here, and "at the start of each frame" is this
+    // core's reading. See doc/agnus8367.md.
+    //
+    // LPENDIS (BEAMCON0 bit 13) disables the whole thing on an ECS
+    // part, which is what a machine with no pen wants: the pin is an
+    // input with a pull-up on the board, and noise on it would
+    // otherwise freeze what software reads from VPOSR.
+    logic        lp_q;        // the pin, one clock ago
+    logic [10:0] lp_v;
+    // EIGHT bits of horizontal, because that is what VHPOSR has: the
+    // register's byte is H8..H1, the colour clock count, and a line is
+    // 227 of them. Keeping nine would be keeping a bit no read can
+    // return.
+    logic [7:0]  lp_h;
+    logic        lp_valid;    // a position has been latched this frame
+
+    wire lpendis = (ECS != 0) & beamcon0[13];
+
+    always_ff @(posedge clk) begin
+        if (rst) begin
+            lp_q     <= 1'b1;
+            lp_v     <= 11'd0;
+            lp_h     <= 8'd0;
+            lp_valid <= 1'b0;
+        end else begin
+            lp_q <= lp_n;
+            // The FALLING edge, and only if nothing has been latched
+            // yet this frame. The latch wins over the frame clear: a
+            // pulse on the frame's first clock is a position, and
+            // throwing it away would lose the one the pen just saw.
+            if (lp_q && !lp_n && !lpendis && !lp_valid) begin
+                lp_v     <= v;
+                lp_h     <= h[7:0];
+                lp_valid <= 1'b1;
+            end else if (frame_start) begin
+                lp_valid <= 1'b0;
+            end
+        end
+    end
+
+    // WHAT VPOSR AND VHPOSR REPORT. The latch only when software has
+    // asked for it AND there is one: with LPEN clear, or before the pen
+    // has fired, the registers are the live beam, which is what every
+    // other program in the machine is reading them for.
+    wire        lp_show = lpen & lp_valid;
+    wire [10:0] v_rd    = lp_show ? lp_v : v;
+    wire [7:0]  h_rd    = lp_show ? lp_h : h[7:0];
 
     // ---- the external sync pulses --------------------------------------------
     //
@@ -566,16 +652,19 @@ module agnus_beam #(
     // instead of one, because the counter is eleven bits wide.
     always_comb begin
         if (sel_vposr)
+            // LOF and LOL are NOT latched: they say what kind of frame
+            // and line the machine is on, not where the beam is, and
+            // software reading them is asking about now.
             dout = (ECS != 0)
-                 ? {lof_q, 7'b0000000, lol_q, 4'b0000, v[10:8]}
-                 : {lof_q, 7'b0000000, 7'b0000000, v[8]};
+                 ? {lof_q, 7'b0000000, lol_q, 4'b0000, v_rd[10:8]}
+                 : {lof_q, 7'b0000000, 7'b0000000, v_rd[8]};
         else if (sel_vhposr)
             // The horizontal counter IS in colour clocks (0..226), so
             // the byte the datasheet calls H8..H1 is that count. An
             // earlier version reported h[8:1] here, dividing by two a
             // second time, and the copper's position comparison
             // disagreed with the counter by a factor of two.
-            dout = {v[7:0], h[7:0]};
+            dout = {v_rd[7:0], h_rd};
         else
             dout = 16'h0000;
     end

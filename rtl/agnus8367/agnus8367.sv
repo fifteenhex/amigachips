@@ -60,6 +60,12 @@ module agnus8367 #(
     input  var logic         hsy_n,
     input  var logic         vsy_n,
 
+    // The light pen: BPLCON0's LPEN bit and the /LP pin. Agnus latches
+    // the beam position when the pen fires and reports it through VPOSR
+    // and VHPOSR -- see rtl/agnus8367/agnus_beam.sv.
+    input  var logic         lpen,
+    input  var logic         lp_n,
+
     // ---- the CPU's register accesses ----
     input  var logic         cpu_we,
     input  var logic [8:1]   cpu_addr,
@@ -212,6 +218,7 @@ module agnus8367 #(
         .clk(clk), .rst(rst), .cck(cck),
         .ntsc(ntsc), .lace(lace),
         .ersy(ersy), .hsy_n(hsy_n), .vsy_n(vsy_n),
+        .lpen(lpen), .lp_n(lp_n),
         .we(reg_we), .addr(reg_addr), .din(reg_din), .dout(dout_beam),
         .dout_oe(oe_beam),
         .hpos(hpos), .vpos(vpos), .lof(lof), .lol(lol), .pal_mode(pal_mode),

@@ -105,6 +105,13 @@ module agnus_alice_pins #(
     inout  tri  logic         vsy_n,
     output wire logic         csy_n,
 
+    // /LPEN (78), the light pen. An input: the pen pulses it when the
+    // beam passes under it and the counters latch where that was. The
+    // board has a pull-up, so an empty port reads high.
+    input  var  logic         lp_n,
+    // BPLCON0's LPEN bit, as `ersy` and `lace` arrive.
+    input  var  logic         lpen,
+
     // ---- the chip bus, shared with the DRAM ----
     input  var  logic         cpu_we,
     input  var  logic [8:1]   cpu_addr,
@@ -200,6 +207,8 @@ module agnus_alice_pins #(
         .ersy        (ersy),
         .hsy_n       (hsy_n),
         .vsy_n       (vsy_n),
+        .lp_n        (lp_n),
+        .lpen        (lpen),
         .cpu_we      (cpu_we),
         .cpu_addr    (cpu_addr),
         .cpu_din     (d),

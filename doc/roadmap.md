@@ -230,7 +230,7 @@ which is worth recording as a method:
   right: a core clock faster than a bit cell expresses a fraction of a
   cell as a whole number of clocks.
 
-**Two are blocked on documents that do not exist.** The *addresses* in
+**Blocked on documents that do not exist.** The *addresses* in
 **Akiko's CD register map**, and the **bit positions** of Super
 Denise's ZDCTL/ZDBPSEL — this file listed the latter as work not done
 until the claim it rested on ("BPLCON2 bits 8..7") turned out to have
@@ -252,7 +252,7 @@ missing for any of them -- they are work, not obstacles:
 
 | Chip | What is not built |
 |---|---|
-| Fat(ter) Agnus | **mostly closed**: HCENTER (the half line that makes interlace work), the sync polarities (applied in the pad layer, where they belong), composite sync on /CSY with its serration, and HARDDIS with the hardware fetch limits it removes. What is left is five bits of BEAMCON0 with a reason each -- LPENDIS needs the /LP pin, DISPLAYDUAL needs UHRES's register set, VARCSYEN has nothing left to select, and CSCBEN and BLANKEN change what /CSY carries with no citable definition of how. See [agnus_ecs.md](agnus_ecs.md#what-is-not-implemented) |
+| Fat(ter) Agnus | **closed but for one bit**: HCENTER (the half line that makes interlace work), the sync polarities (applied in the pad layer, where they belong), composite sync on /CSY with its serration, HARDDIS with the hardware fetch limits it removes, and the LIGHT PEN -- the /LP pin, the latch it fills and LPENDIS. What is left is four bits of BEAMCON0, and NONE of them is work waiting to be done: VARCSYEN has nothing left to select (the composite sync here is built from two syncs that already follow their own enables), and CSCBEN, BLANKEN and DISPLAYDUAL are blocked -- the first two change what /CSY carries with no citable definition of how, and the third is UHRES, whose register addresses are known and whose behaviour is in no document found. minimig decodes UHRES into a wire and stops there too. See [agnus_ecs.md](agnus_ecs.md#what-is-not-implemented) |
 | ~~Super Denise~~ | moved to the blocked list: ZDCTL/ZDBPSEL's **bit positions** are not citable from anything on hand — see [denise_super.md](denise_super.md) |
 | ~~Gayle~~ | **closed**: the slot's pins in `gayle_pcmcia.sv` (two card detects rather than one, which is what the pins are for), and the one shared /IORD//IOWR pair the package actually has |
 | ~~Fat Gary~~ | **closed**: the four byte strobes from SIZ and A1/A0, and the one data pin, which the schematic's bus-index column puts on **D31** -- bit 7 of the upper-upper byte, the same bit an A500 Gary uses |

@@ -64,6 +64,9 @@ static void reset_chip(bool ntsc, bool lace) {
     top->rst = 1; top->we = 0; top->addr = 0; top->din = 0; top->cck = 0;
     top->ntsc = ntsc; top->lace = lace;
     top->ersy = 0; top->hsy_n = 1; top->vsy_n = 1;
+    // The light pen: no pen (the pin has a pull-up on the board) and
+    // software not asking for it.
+    top->lp_n = 1; top->lpen = 0;
     line_starts = frame_starts = 0;
     clk1(false); clk1(false);
     top->rst = 0; clk1(false);
@@ -446,6 +449,120 @@ int main(int argc, char **argv) {
     }
     ck("and the frame is not restarted either", !went_back);
     ck("the counters keep their own time", top->vpos > v_mark);
+
+    // ---- THE LIGHT PEN -------------------------------------------------------
+    //
+    // A photodiode in a stick, held against the screen: it sees the
+    // beam go past and pulses /LP, and Agnus latches WHERE THE BEAM WAS
+    // at that moment. Software reads the latch through VPOSR and
+    // VHPOSR, which are the same two registers as the live beam -- and
+    // that is the whole point: by the time an interrupt handler reads
+    // the live position the beam has moved on by hundreds of pixels, so
+    // only a latch can say where the pen is.
+    printf("\nthe light pen latches where the beam was\n");
+    reset_chip(false, false);
+
+    // Run to a known position and pulse the pin there.
+    while (!(top->vpos == 100 && top->hpos == 50)) colour();
+    int pen_v = top->vpos, pen_h = top->hpos;
+    top->lp_n = 0; top->eval(); clk1(false); clk1(false);
+    top->lp_n = 1; top->eval();
+
+    // ...and let the beam move well away.
+    for (int i = 0; i < 40; i++) colour();
+    ck("the beam has moved on", top->hpos != pen_h);
+
+    // WITH LPEN CLEAR the registers are the live beam: every other
+    // program in the machine reads them for that.
+    ckint("with LPEN clear, VHPOSR is the live beam",
+        rd(A_VHPOSR), (uint16_t)((top->vpos << 8) | (top->hpos & 0xFF)));
+
+    // WITH LPEN SET they are the latch.
+    top->lpen = 1; top->eval();
+    ckint("with LPEN set, VHPOSR is where the pen fired",
+        rd(A_VHPOSR), (uint16_t)((pen_v << 8) | (pen_h & 0xFF)));
+    ckint("and it does not follow the beam", rd(A_VHPOSR),
+        (uint16_t)((pen_v << 8) | (pen_h & 0xFF)));
+    for (int i = 0; i < 17; i++) colour();
+    ckint("...however far the beam gets",
+        rd(A_VHPOSR), (uint16_t)((pen_v << 8) | (pen_h & 0xFF)));
+
+    // IT IS THE FALLING EDGE that latches, and the pulse is as long as
+    // the pen's photodiode makes it -- which can be several colour
+    // clocks. A core that latched on the RISING edge, or on the level,
+    // would report where the beam was when the pulse ENDED, which is
+    // the wrong end of it; and the difference only shows with a pulse
+    // long enough to cross a colour clock, which is why this is tested
+    // with a long one.
+    {
+        int n0 = frame_starts;
+        for (int i = 0; i < 200000 && frame_starts == n0; i++) colour();
+    }
+    while (!(top->vpos == 150 && top->hpos == 60)) colour();
+    int long_v = top->vpos, long_h = top->hpos;
+    top->lp_n = 0; top->eval();
+    for (int i = 0; i < 6; i++) colour();     // held low, beam moving
+    ck("the beam moved while the pin was low", top->hpos != long_h);
+    top->lp_n = 1; top->eval();
+    for (int i = 0; i < 10; i++) colour();
+    ckint("a long pulse latches where it STARTED",
+          rd(A_VHPOSR), (uint16_t)((long_v << 8) | (long_h & 0xFF)));
+
+    // ...AND THE LATCH SURVIVES A LINE. It is re-armed once a frame,
+    // not once a line: a pen fires on one line of the frame and the
+    // interrupt that reads it comes at the end of the frame, so a latch
+    // cleared every line would be empty by the time anything looked.
+    {
+        int n0 = line_starts;
+        for (int i = 0; i < 2000 && line_starts == n0; i++) colour();
+        for (int i = 0; i < 5; i++) colour();
+    }
+    ck("a line has passed", line_starts > 0);
+    ckint("and the latch is still the position from the line before",
+          rd(A_VHPOSR), (uint16_t)((long_v << 8) | (long_h & 0xFF)));
+
+    // Back to the first position for the checks that follow.
+    pen_v = long_v; pen_h = long_h;
+
+    // A SECOND PULSE IN THE SAME FRAME IS NOISE. A pen sees the beam
+    // once per scan, so the first pulse of a frame is the one that
+    // means something and a later one is a reflection or a glitch.
+    top->lp_n = 0; top->eval(); clk1(false); clk1(false);
+    top->lp_n = 1; top->eval();
+    ckint("a second pulse in the same frame does not move the latch",
+        rd(A_VHPOSR), (uint16_t)((pen_v << 8) | (pen_h & 0xFF)));
+
+    // AND IT IS RE-ARMED EACH FRAME, which is what lets software read
+    // the position for the frame it has just been interrupted about.
+    // With no pulse in the new frame the registers are live again.
+    {
+        int n0 = frame_starts;
+        for (int i = 0; i < 200000 && frame_starts == n0; i++) colour();
+    }
+    for (int i = 0; i < 30; i++) colour();
+    ckint("after a frame with no pulse, the registers are live again",
+        rd(A_VHPOSR), (uint16_t)((top->vpos << 8) | (top->hpos & 0xFF)));
+
+    // ...and a pulse in the new frame latches the new position.
+    while (!(top->vpos == 200 && top->hpos == 30)) colour();
+    int pen2_v = top->vpos, pen2_h = top->hpos;
+    top->lp_n = 0; top->eval(); clk1(false); clk1(false);
+    top->lp_n = 1; top->eval();
+    for (int i = 0; i < 25; i++) colour();
+    ckint("a pulse in the next frame latches the new position",
+        rd(A_VHPOSR), (uint16_t)((pen2_v << 8) | (pen2_h & 0xFF)));
+
+    // VPOSR carries the latch's high bit too -- a pen can be below line
+    // 255 and the ninth bit is the only thing that says so.
+    ckint("VPOSR reports the latch's V8", rd(A_VPOSR) & 1,
+        (pen2_v >> 8) & 1);
+    // ...but NOT LOF: that says what kind of frame the machine is on
+    // now, not where the beam was, and software reading it is asking
+    // about the present.
+    ck("and LOF is still the live one",
+       ((rd(A_VPOSR) >> 15) & 1) == (int)top->lof);
+
+    top->lpen = 0; top->eval();
 
     printf("\n%s: %d failure(s)\n", fails ? "FAILED" : "passed", fails);
     delete top;

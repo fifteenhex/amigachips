@@ -21,7 +21,7 @@
 //   26     CCKQ       colour clock delay    I
 //   27     VSS        ground
 //   28-36  DRA0-DRA8  DRAM address bus      O    RECORDED GAP, below
-//   37     LP*        light pen input       I    RECORDED GAP
+//   37     LP*        light pen input       I    <- `lp_n`
 //   38     VSY*       vertical sync         I/O  <- `vsync` / `vsy_n`
 //   39     CSY*       composite sync        O    <- `csy_n`
 //   40     HSY*       horizontal sync       I/O  <- `hsync` / `hsy_n`
@@ -116,6 +116,9 @@ module agnus8367_pins #(
     // ERSY is BPLCON0's bit; the two resets are pins, active low, and
     // are INPUTS -- a genlock drives the Amiga's counters, not the
     // other way round. See doc/agnus8367.md.
+    // BPLCON0's LPEN bit, as `ersy` and `lace` arrive: Denise owns the
+    // register and this chip is given the bits it acts on.
+    input  var   logic        lpen,
     input  var  logic         ersy,
 
     // ---- the chip bus ----
@@ -154,6 +157,11 @@ module agnus8367_pins #(
     // FPGA design wants them without the tri-state.
     inout  tri   logic        hsy_n,
     inout  tri   logic        vsy_n,
+
+    // /LP (37), the light pen. An INPUT: the pen pulses it when the
+    // beam passes under it and this chip latches where that was. The
+    // board has a pull-up, so an empty port reads high.
+    input  var   logic        lp_n,
 
     // /CSY (39) is COMPOSITE SYNC and an output only -- the package has
     // no reason to read it back, and a genlock drives the two separate
@@ -198,6 +206,8 @@ module agnus8367_pins #(
         // drives them and Agnus reads them.
         .hsy_n       (hsy_n),
         .vsy_n       (vsy_n),
+        .lpen        (lpen),
+        .lp_n        (lp_n),
         .cpu_we      (cpu_we),
         .cpu_addr    (cpu_addr),
         .cpu_din     (d),
