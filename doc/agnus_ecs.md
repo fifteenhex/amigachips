@@ -1,7 +1,7 @@
 # 8372A / 8375 Fat(ter) Agnus — the ECS Agnus
 
-Status: **done** — core, pads and the pin numbering (the PLCC-84's) — 34 checks, 29 mutations, 8237 cells / 1303 flops
-(an 8370 is 7368 / 1158, so ECS costs 869 cells and 145 flops). Verified in simulation only.
+Status: **done** — core, pads and the pin numbering (the PLCC-84's) — 63 checks, 52 mutations, 11183 cells / 1600 flops
+(an 8370 is 10236 / 1440, so ECS costs 947 cells and 160 flops). Verified in simulation only.
 `rtl/agnus8367/agnus_ecs.sv`, which is the tie-off; the behaviour lives
 in `agnus_beam.sv` and `agnus_bpldma.sv` behind an `ECS` parameter, and
 the rest of the chip is [Fat Agnus](agnus8367.md#fat-agnus--8370--8371).

@@ -18,13 +18,14 @@ A pixel pipeline. Bitplane data and sprite data arrive from Agnus, and a
 
 | Block | What it is | Status |
 |---|---|---|
-| **Bitplanes** | six shifters, BPLCON1 scroll, playfield assembly | **done** — 38 checks, 8 mutations, 635 cells / 293 flops |
-| **Sprites** | eight sprites, arming, attach | **done** — 28 checks, 9 mutations, 1316 cells / 380 flops |
+| **Bitplanes** | six shifters, BPLCON1 scroll, playfield assembly | **done** — 38 checks, 8 mutations, 630 cells / 293 flops |
+| **Sprites** | eight sprites, arming, attach, the fetch width | **done** — 29 checks, 12 mutations, 1488 cells / 404 flops |
 | **Priority** | who is in front: BPLCON2 | **done** — 23 checks, 8 mutations, 214 cells / 8 flops |
 | **Collision** | CLXCON/CLXDAT | **done** — 18 checks, 9 mutations, 143 cells / 31 flops |
 | **Colour table** | 32 colour registers, HAM, EHB | **done** — 17 checks, 8 mutations, 1483 cells / 408 flops |
 | **Mouse** | JOY0DAT/JOY1DAT quadrature counters | **done** — 20 checks, 7 mutations, 302 cells / 52 flops |
-| **the chip** | `denise8362.sv` | **done** — 33 checks, 18 mutations, 3998 cells / 1171 flops |
+| **Colour burst** | the BURST* gate, shared with Lisa | **done** — 8 checks, 7 mutations, 35 cells / 9 flops |
+| **the chip** | `denise8362.sv`, with the colour burst gate | **done** — 41 checks, 21 mutations, 4209 cells / 1204 flops |
 
 The pipeline is: planes and sprites → priority → a 6-bit colour index →
 the colour table → RGB. Collision watches the same planes and sprites

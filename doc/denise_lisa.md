@@ -1,7 +1,7 @@
 # Lisa 391227 — the AGA display chip
 
-Status: **done** — core, pads and the pin numbering — 60 checks, 43
-mutations. Verified in simulation only.
+Status: **done** — core, pads and the pin numbering — 71 checks, 55
+mutations, 44 470 cells / 8 690 flops. Verified in simulation only.
 `rtl/denise8362/denise_lisa.sv` is the tie-off; the behaviour is in the
 Denise chain behind its `AGA` parameter, and the rest of the chip is
 [Super Denise](denise_super.md) — every ECS feature is still here.

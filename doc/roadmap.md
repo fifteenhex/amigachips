@@ -180,7 +180,8 @@ new blocks between them:
 * ~~**Akiko's memory controller, selects, I/O and CD interface.**~~
   **Closed**, in five blocks:
   `akiko_mem.sv` (the 32-bit chip RAM controller: Alice's /CAS fanned
-  out to four byte lanes, 36 checks, 23 mutations),
+  out to byte lanes, with DRA(0) saying which half of the word she
+  means, 47 checks, 32 mutations),
   `akiko_io.sv` (the joypads, the keyboard's two wires, /LED, /MUTE and
   three interrupt lines, 39 checks, 21),
   `akiko_decode.sv` (/RAMEN, /REGEN, /ROMEN, /BLS, the overlay and the

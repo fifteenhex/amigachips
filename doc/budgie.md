@@ -1,6 +1,6 @@
 # Budgie 390537 — the A1200's bus controller
 
-Status: **core and pads** — 79 checks, 42 mutations, 115 cells / 0
+Status: **core and pads** — 95 checks, 57 mutations, 219 cells / 0
 flops.
 Verified in simulation only. `rtl/budgie/budgie.sv`.
 

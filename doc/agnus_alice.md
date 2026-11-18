@@ -1,7 +1,7 @@
 # Alice 8374 — the AGA Agnus
 
-Status: **done** — core, pads and the pin numbering — 36 checks, 32
-mutations. Verified in simulation only.
+Status: **done** — core, pads and the pin numbering — 63 checks, 45
+mutations, 11940 cells / 1658 flops. Verified in simulation only.
 `rtl/agnus8367/agnus_alice.sv` is the tie-off; the behaviour is in the
 Agnus chain behind its `AGA` parameter, and the rest of the chip is
 [the ECS Agnus](agnus_ecs.md).

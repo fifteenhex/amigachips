@@ -21,14 +21,14 @@ slows down when the display gets wide.
 
 | Block | What it is | Status |
 |---|---|---|
-| **Beam counters** | the two counters, sync, VPOSR/VHPOSR, interlace, ERSY | **done** — 59 checks, 25 mutations, 248 cells / 22 flops |
-| **DMA allocator** | DMACON and the time-slot arbitration | **done** — the manual's counts and priority order |
-| **Bitplane DMA** | pointers, modulos, the display and fetch windows | **done** |
-| **Pointer DMA** | sprite, audio and disk pointers | **done** |
-| **Sprite DMA** | the sprite lists: the vertical comparison and the writes to Denise | **done** — 1083 cells / 199 flops |
-| **Copper** | MOVE, WAIT, SKIP; CDANG and BFD | **done** — 509 cells / 143 flops |
-| **Blitter** | 3 sources, any boolean function, shifts, masks, modulos, fill, line | **done** — 3850 cells / 417 flops |
-| **the chip** | `agnus8367.sv` | **done** |
+| **Beam counters** | the two counters, sync and composite sync, VPOSR/VHPOSR, interlace, ERSY, the light pen | **done** — 73 checks, 37 mutations, 314 cells / 42 flops |
+| **DMA allocator** | DMACON and the time-slot arbitration | **done** — the manual's counts and priority order; 41 checks, 17 mutations, 188 cells / 13 flops |
+| **Bitplane DMA** | pointers, modulos, the display and fetch windows and their hardware limits | **done** — 48 checks, 20 mutations, 1961 cells / 249 flops |
+| **Pointer DMA** | sprite, audio and disk pointers | **done** — 27 checks, 10 mutations, 1189 cells / 340 flops |
+| **Sprite DMA** | the sprite lists: the vertical comparison, the fetch width and the writes to Denise | **done** — 49 checks, 29 mutations, 1403 cells / 223 flops |
+| **Copper** | MOVE, WAIT, SKIP; CDANG and BFD | **done** — 36 checks, 14 mutations, 509 cells / 143 flops |
+| **Blitter** | 3 sources, any boolean function, shifts, masks, modulos, fill, line | **done** — 78 checks, 44 mutations, 3850 cells / 417 flops |
+| **the chip** | `agnus8367.sv` | **done** — 36 checks, 32 mutations, 10559 cells / 1467 flops |
 
 ## The numbers that fall out of the frame rate
 

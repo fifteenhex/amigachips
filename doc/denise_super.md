@@ -1,7 +1,7 @@
 # 8373 Super Denise — the ECS display chip
 
-Status: **done** — core, pads and the pin numbering — 45 checks, 32 mutations, 4090 cells / 1177 flops (an
-8362 is 3866 / 1156, so ECS costs 224 cells and 21 flops). Verified in
+Status: **done** — core, pads and the pin numbering — 45 checks, 32 mutations, 4351 cells / 1210 flops (an
+8362 is 4209 / 1204, so ECS costs 142 cells and 6 flops). Verified in
 simulation only. `rtl/denise8362/denise_super.sv` is the tie-off; the
 behaviour lives in `denise8362.sv` and `denise_priority.sv` behind an
 `ECS` parameter, and the rest is [Denise](denise8362.md).
