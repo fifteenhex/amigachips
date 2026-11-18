@@ -121,4 +121,16 @@ s = s.replace("""    assign cpu_dout = ram_din;
     assign ram_dout = ram_din;""")
 '
 
+mutate "BDRA(1) is inverted" akiko/akiko_mem.sv '
+s = s.replace("    assign bdra1_out = dra1_in;", "    assign bdra1_out = ~dra1_in;")
+'
+
+mutate "BDRA(1) buffers DRA(0) instead" akiko/akiko_mem.sv '
+s = s.replace("    assign bdra1_out = dra1_in;", "    assign bdra1_out = dra0_in;")
+'
+
+mutate "BDRA(1) is tied low" akiko/akiko_mem.sv '
+s = s.replace("    assign bdra1_out = dra1_in;", "    assign bdra1_out = 1'"'"'b0;")
+'
+
 mut_summary

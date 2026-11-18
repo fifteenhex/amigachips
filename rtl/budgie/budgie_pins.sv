@@ -169,6 +169,7 @@ module budgie_pins #(
     input  var  logic [1:0]  siz,
     input  var  logic [1:0]  a1a0,
     output wire logic [3:0]  cas_lane_n,   // CAS_UU_, UM_, LM_, LL_
+    output wire logic        cas_xx_n,     // the fifth: the don't-care lane
     output wire logic [1:0]  ras_bank_n,   // RAS_1_, RAS_0_
     output wire logic        bwe_n,
     output wire logic        oeb_n,
@@ -251,6 +252,7 @@ module budgie_pins #(
         .siz          (siz),
         .a1a0         (a1a0),
         .cas_lane_n   (cas_lane_n),
+        .cas_xx_n     (cas_xx_n),
         .ras_bank_n   (ras_bank_n),
         .bwe_n        (bwe_n),
         .oeb_n        (oeb_n),

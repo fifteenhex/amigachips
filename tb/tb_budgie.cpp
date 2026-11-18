@@ -305,6 +305,20 @@ int main(int argc, char **argv) {
     ckx("and no lane is strobed without Alice's /CAS",
         (~top->cas_lane_n) & 0xF, 0x0);
 
+    printf("\nCAS_XX_ is the don't-care lane: Alice's /CAS, ungated\n");
+    // The fifth /CAS where a word needs four. XX is not a byte
+    // position, so it is the strobe for an access whose lanes do not
+    // matter -- a refresh. What is tested is that it follows Alice and
+    // ignores the lane decode: a one-byte access still strobes it.
+    top->siz = 1; top->a1a0 = 1; top->dbr_n = 1;   // one byte, offset 1
+    top->cas_in_n = 0; top->eval();
+    ckx("only one byte lane", (~top->cas_lane_n) & 0xF, 0x4);
+    ck("but CAS_XX_ is strobed anyway", top->cas_xx_n == 0);
+    top->siz = 0; top->a1a0 = 0; top->eval();
+    ck("and on a longword too", top->cas_xx_n == 0);
+    top->cas_in_n = 1; top->eval();
+    ck("and released with Alice's", top->cas_xx_n == 1);
+
     printf("\nand two banks, by one address bit\n");
     top->ras_in_n = 0;
     top->a = 0x000000; top->eval();

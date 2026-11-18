@@ -103,6 +103,7 @@ module budgie #(
     input  var logic        rw,           // 1 = read, as the CPU drives it
 
     output var logic [3:0]  cas_lane_n,   // CAS_UU_, UM_, LM_, LL_
+    output var logic        cas_xx_n,     // the fifth one; see below
     output var logic [1:0]  ras_bank_n,   // RAS_1_, RAS_0_
     output var logic        bwe_n,        // the byte write strobe
     output var logic        oeb_n,        // the data buffers' enable
@@ -294,6 +295,22 @@ module budgie #(
     // The write strobe passes through: it is Alice's, and what this
     // chip contributes to a write is which lanes it lands in.
     assign bwe_n = we_in_n;
+
+    // CAS_XX_ (pin 19), the FIFTH /CAS where a 32-bit word needs four,
+    // and the reading is in the name. The others are byte positions --
+    // LL, LM, UM, UU, lower and upper -- and XX is not a position: it
+    // is the don't-care. So this is Alice's /CAS with NO LANE GATING,
+    // which is what an access whose lanes do not matter needs, and the
+    // access that does not care about lanes is a REFRESH. Alice does
+    // refresh DMA; CAS-before-RAS refresh strobes every column and
+    // addresses none.
+    //
+    // That is an inference from one pin name against four others, and
+    // it is in doc/budgie.md's open questions as such. What is not an
+    // inference is that the pin must be DRIVEN: an undriven /CAS on a
+    // DRAM array floats, and a floating strobe is worse than a wrong
+    // one because it is intermittent.
+    assign cas_xx_n = cas_in_n;
 
     // The data buffers face the CPU while it has the bus and are off
     // while Alice has it -- she talks to the memory directly. This one

@@ -41,13 +41,28 @@
 // CPU's lane decode to her cycle would fetch a quarter of every
 // bitplane word.
 //
-// WHAT IS NOT MODELLED: DRA(0), DRA(1) and BDRA(1). Alice supplies the
-// multiplexed DRAM address and these three are Akiko's contribution to
-// it; what they carry is not guessable from the names, and Budgie has
-// the same gap with one pin where this chip has three. Recorded in
-// doc/akiko.md rather than invented -- a DRAM address line guessed
-// wrong addresses the wrong row, which is the most destructive kind of
-// wrong this project can be.
+// DRA(0), DRA(1) AND BDRA(1), and what settled them was the package
+// itself. Two pins on it are WE_ (57) in and BWE_ (75) out: the same
+// signal, buffered, with a B in front of the name. CAS_ (65) in and
+// four CAS_xx_ out; RAS_ (56) in and RAS_ out. The chip's naming is
+// consistent about it.
+//
+// So **the B prefix means buffered**, and BDRA(1) (70) is the buffered
+// copy of DRA(1) (69) exactly as BWE_ is of WE_. That is an inference
+// from a naming convention rather than from a document, and it is
+// recorded as one in doc/akiko.md -- but it is an inference with four
+// other instances of the same pattern on the same symbol behind it,
+// which is as good as this project's evidence gets without a
+// datasheet.
+//
+// DRA(0) (68) HAS NO BUFFERED PARTNER, and that asymmetry is the
+// interesting part. Alice multiplexes a DRAM address for a 16-bit
+// word; this memory is 32 bits wide, so its lowest word-address bit
+// has no DRAM pin to go to -- what it would have selected is selected
+// by the four CAS lanes instead. So DRA(0) comes in and goes nowhere,
+// which is the same situation Ramsey's dropped eleventh address bit is
+// in (see rtl/ramsey/ramsey_pins.sv): a bit this package cannot carry,
+// named where it is lost rather than silently dropped.
 //
 // SPDX-License-Identifier: GPL-2.0-only
 // Copyright (C) 2026 amigachips contributors
@@ -64,15 +79,18 @@ module akiko_mem (
     input  var logic         dbr_n,       // Alice is using the chip bus
     input  var logic         bg_n,        // another master has the bus
 
-    // ---- Alice's strobes ----
+    // ---- Alice's strobes and her DRAM address ----
     input  var logic         ras_in_n,
     input  var logic         cas_in_n,
     input  var logic         we_in_n,
+    input  var logic         dra0_in,
+    input  var logic         dra1_in,
 
     // ---- what this chip makes ----
     output var logic [3:0]   cas_lane_n,  // CAS_UU_, UM_, LM_, LL_
     output var logic         ras_n,
     output var logic         bwe_n,
+    output var logic         bdra1_out,
 
     // ---- the two 32-bit buses ----
     input  var logic [31:0]  cpu_din,
@@ -117,6 +135,18 @@ module akiko_mem (
     // The write strobe is Alice's too; what this chip contributes to a
     // write is which lanes it lands in, not whether it is a write.
     assign bwe_n = we_in_n;
+
+    // And DRA(1) buffered, for the reason above. Not inverted: BWE_ is
+    // not the inverse of WE_ either, and a buffer that inverted a DRAM
+    // address bit would address the wrong row half the time -- which
+    // is to say, it would work on half the accesses, which is the worst
+    // possible failure to debug.
+    assign bdra1_out = dra1_in;
+
+    // DRA(0) comes in and goes nowhere. See the note at the top: this
+    // memory is 32 bits wide, so Alice's lowest word-address bit has no
+    // pin to go to and the CAS lanes carry what it would have said.
+    wire _unused_dra0 = dra0_in;
 
     // ---- the data path ------------------------------------------------------
     //

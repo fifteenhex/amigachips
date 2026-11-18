@@ -27,14 +27,17 @@ and no keyboard, not merely no CD and no chunky-to-planar. The work
 Budgie does on an A1200 (see [budgie.md](budgie.md)) is in here too,
 which is why the CD32 has no Budgie.
 
-Two of the four are now modelled, in blocks of their own:
+All four are now modelled, in blocks of their own:
 
 | | What | Checks | Mutations |
 |---|---|---|---|
-| `rtl/akiko/akiko_mem.sv` | the chip RAM controller: Alice's /CAS fanned out to four byte lanes, /RAS and /BWE passed on, the 32-bit data path | 33 | 20 |
+| `rtl/akiko/akiko_mem.sv` | the chip RAM controller: Alice's /CAS fanned out to four byte lanes, /RAS and /BWE passed on, BDRA(1), the 32-bit data path | 33 | 23 |
 | `rtl/akiko/akiko_io.sv` | the joypad buttons, the keyboard's two wires, /LED, /MUTE and the three interrupt lines | 38 | 21 |
+| `rtl/akiko/akiko_decode.sv` | /RAMEN, /REGEN, /ROMEN, /BLS, the ROM overlay and the expansion port's /PUNT override | 33 | 24 |
+| `rtl/akiko/akiko_cd.sv` | **the CD interface**: the drive's serial command link and its subcode receiver | 45 | 26 |
+| `rtl/akiko/akiko_i2s.sv` | the I²S audio path out to the DAC, with the C2 pointer | 20 | 19 |
 
-29 cells / 0 flops and 77 cells / 10 flops respectively.
+29, 77, 44, 263 and 200 cells respectively.
 
 The memory controller is the job `rtl/budgie/budgie.sv` does on an
 A1200, with one structural difference the pins show: there is **no
@@ -44,42 +47,112 @@ it. The lane rule is the same and is written out again rather than
 shared — see [budgie.md](budgie.md) for the reasoning and
 `akiko_mem.sv` for why the duplication is a decision.
 
-**The selects are still not modelled**: `_RAMEN`, `_REGEN`, `_BLS`,
-`_DBR`, `_ROMEN`, `_PUNT`, `_CPU` and `_SCANEN`. Three of the eight are
-obvious from their names and the A1200's map, which the CD32 shares;
-the other five are not, and a decode that got `_PUNT` or `_BLS` wrong
-would be a chip that answered for somebody else's address range. So
-the three are not done either, because doing three of eight and
-calling the pin a decoder would be worse than the gap.
+## The selects, and how the project settled them
 
-## The CD interface: still no specification, but no longer no evidence
+Not by reasoning: by noticing it had **already read three of these
+names off other chips' symbols**.
+
+| | What settled it |
+|---|---|
+| `_RAMEN`, `_REGEN` | INPUTS on Fat Agnus (pins 25, 23) and on Alice (25, 23). So whoever drives them is the machine's decoder — Fat Gary on an A3000, Gayle on an A1200, this chip on a CD32. |
+| `_ROMEN` | Gayle has it, at pin 21. |
+| `_BLS` | the **blitter slowdown**, which Gary's own specification defines and `rtl/gary5719/gary5719.sv` quotes: asserted when the CPU is in the BANK6 area, and *not* qualified by the cycle. An input on the 8367 (14) and on Alice (19). |
+| `_DBR` | an output on Alice (20) and an input on Gayle (29), so an input here. |
+
+The three no other chip has were settled by **where the net goes**,
+which is the strongest evidence a schematic gives:
+
+* **`_PUNT` is an input: the expansion port's override.** The net
+  appears twice away from Akiko — on the ten-pin expansion header on
+  sheet 10 beside `_ROMEN`, `ROMDS`, `_INT2`, `_INT6`, `_FIRE0` and
+  `_FIRE1`, and in the 1K pull-up pack R954C on the same sheet. A
+  signal that goes to a connector *and* has a pull-up is one an
+  external card pulls low. Which makes it Gayle's `_OVR` by another
+  name, and the decode goes quiet for the whole cycle when it is
+  asserted.
+* **`_CPU` is an input**, driven by a 74F86 XOR gate on sheet 3 (U37,
+  pins 12 and 13 in, 11 out). This file used to list it among the
+  selects, which implied an output and was wrong. What the two XOR
+  inputs are needs net tracing the text layer does not support, so the
+  pin is accepted and not used.
+* **`_SCANEN` is a test pin, not a select.** It is in the
+  PROCESSOR/SYSTEM INTERFACE block beside `_RESET` and `_BEER`, and
+  the net `TEST` is in the same pull-up pack as `_PUNT`. Scan enable
+  is the standard name for the pin that puts a chip's flip-flops into
+  a shift chain for manufacturing test. This core has no scan chain,
+  so the pin is accepted and required to be inactive.
+
+## The CD32 has no CIA, and that is why the overlay is Akiko's
+
+Two searches of the schematic find no `8520`, no net named `CIA`, and
+no `U7` or `U8` designator; the key-components table goes from Akiko
+straight to the ROM. The parts are the 68EC020, Alice, Paula, Lisa,
+Akiko, the ROM, the NVRAM, the DAC, the DRAM and glue.
+
+That is consistent with what else is on this package — the keyboard,
+the LED and the interrupt lines are all CIA-A's jobs elsewhere — and it
+has a consequence: **the ROM overlay bit has to be Akiko's**, because
+on every other Amiga it is CIA-A's. `akiko_decode.sv` holds it, set by
+reset so the 68020 can fetch its vectors out of ROM and cleared by a
+register write.
+
+A conclusion from an absence is weaker than one from a presence, and
+this is one: a schematic can be abridged. It is recorded as an
+inference rather than a fact.
+
+## The CD interface
 
 Eleven pins, in three groups, on a sheet titled **SUBCODE/COMMAND
-I/F**:
+I/F** — and they are modelled now, which they were not for a long time
+because "no public specification" was being used to excuse not
+modelling the *interface* when what is unpublished is the *register
+map*. Those are different things.
 
-| Group | Pins | What it has to be |
+| Group | Pins | What it is |
 |---|---|---|
-| command | `IF_CLK` (76), `IF_DATA` (77), `IF_DIR` (78) | a **serial**, bidirectional link to the drive — a clock, one data wire, and a direction |
-| subcode | `SUB_SCOR` (88), `SUB_CLK` (89), `SUB_DATA` (90), `SUB_WFCLK` (91) | the CD subcode stream: the subcode sync (SCOR), a bit clock, data and a frame/word clock |
-| audio | `DA_BCLK` (59), `DA_LRCLK` (79), `DA_DATA` (82), `DA_C2PO` (83) | I²S out to the LC78835 16-bit DAC, plus the **C2 pointer** — the error flag that says this sample was unrecoverable |
+| command | `IF_CLK` (76), `IF_DATA` (77), `IF_DIR` (78) | a clock, one data wire and a direction. There is no other thing three wires can be: a shift register. `akiko_cd.sv` |
+| subcode | `SUB_SCOR` (88), `SUB_CLK` (89), `SUB_DATA` (90), `SUB_WFCLK` (91) | the CD subcode stream — a bit clock, data, a word clock, and SCOR marking a block start. Not Commodore's to specify: subcode is part of the Compact Disc standard. `akiko_cd.sv` |
+| audio | `DA_BCLK` (59), `DA_LRCLK` (79), `DA_DATA` (82), `DA_C2PO` (83) | I²S out to U31, an **LC78835** 16-bit DAC, plus the **C2 pointer**. Specified by the DAC, not by Commodore. `akiko_i2s.sv` |
 
-What that settles, which is more than this file could say before:
+**`DA_C2PO` is the pin worth knowing about.** CD audio is protected by
+two layers of Reed-Solomon, and when the second fails the decoder
+cannot correct the sample — it can only say so. That flag is the C2
+pointer, and what a player does with it is interpolate from the
+neighbours. A pointer that is dropped, or that arrives a word late and
+marks the wrong sample, turns a scratched disc's faint tick into a
+full-scale click, because an uncorrected sample is not a small error:
+it is a random number. So the flag travels *with* its sample in
+`akiko_i2s.sv`, and the mutation suite has a case for each of those two
+failures.
 
-* the command path is **three wires and serial**, not a parallel port
-  — so whatever the register map turns out to be, it is a shift
-  register and a direction bit, not a wide data path;
-* **CD audio never touches the CPU.** It goes drive → Akiko → DAC. A
-  recreation does not have to carry audio data through a register at
-  all, and `_MUTE` is on the same package for the same reason;
-* the subcode group is the standard CD subcode interface, and the
-  audio group is standard I²S plus C2 — both of which are specified by
-  the *drive and the DAC*, not by Commodore.
+**And the CD audio never touches the CPU** — which the pinout is what
+proves. The samples go drive → Akiko → DAC, and `_MUTE` (93) is on the
+same package for the same reason.
 
-**So the gap has narrowed from "the interface" to "the register map".**
-What `$B8xxxx` looks like to software — which register starts a
-command, how status comes back, where the subcode lands — is what no
-public document gives. The range is still decoded and reads zero, so a
-build sees a chip with no drive attached.
+### What is still a gap, precisely
+
+The register map's **addresses**, and what the command bytes **mean**.
+Not the interface: a CD32 build now gets a working shift engine, a
+working subcode receiver and a working I²S output, attached to offsets
+nobody has confirmed. Every offset is a parameter with a default —
+`CD_DATA`, `CD_CTRL`, `CD_STATUS`, `CD_SUBCODE` — exactly as
+`akiko.sv` already treats the NVRAM's register, and the defaults are
+choices rather than facts.
+
+What exists publicly was reverse engineered from the CD32's own
+firmware by emulator authors and is not documented anywhere this
+project can cite. Inventing a command set would produce a block that
+passes its own testbench and nothing else.
+
+### And what is unverified rather than missing
+
+Which clock edge each serial group uses. `akiko_cd.sv` shifts out on
+IF_CLK's falling edge so the data is stable across the rising one, and
+samples a received bit on the rising edge; that is the ordinary
+convention and the only one that works without a timing
+specification, and it is the sort of thing a scope settles in a
+minute. The same goes for `akiko_i2s.sv`, except that there the DAC's
+datasheet is the authority and I²S is what it asks for.
 
 The CD32 is an A1200 with a CD drive and this chip. Akiko does three
 jobs this project set out to model: it converts chunky pixels to
@@ -180,30 +253,35 @@ Read as two word cycles like everything else here.
 
 ## What is not implemented
 
-**The CD-ROM interface's register map.** The *pins* are known (above):
-three wires of serial command, four of subcode, four of I²S audio. What
-is not known is what those look like to software — and there is no
-public specification of it: what exists was reverse engineered from the
-CD32's own firmware by emulator authors, and is not documented anywhere
-this project can cite. Writing registers from a guess would produce a
-block that passes its own testbench and nothing else.
+**The CD register map's addresses, and what the command bytes mean.**
+The interface is modelled (above); where it answers is a set of
+parameters. That is the one gap in this project where the information
+is known to exist and to be unpublished.
 
-**The selects** — `_RAMEN`, `_REGEN`, `_BLS`, `_DBR`, `_ROMEN`,
-`_PUNT`, `_CPU`, `_SCANEN` — for the reason above: three are guessable
-and five are not, and a half-decode is worse than none.
+Alongside the parameterised engines the core still **decodes the rest
+of its range and reads it as zero**, so software probing for something
+at an offset this project guessed wrong sees a chip with nothing
+attached rather than a bus timeout. That is deliberate: a CD32 with no
+drive boots to the "insert disc" animation, which is a useful state for
+an FPGA build, whereas a bus timeout is a crash.
 
-**`DRA(0)`, `DRA(1)` and `BDRA(1)`.** Alice supplies the multiplexed
-DRAM address and these three are Akiko's contribution to it. Not
-guessable from the names; Budgie has the same gap with one pin where
-this chip has three. A DRAM address line guessed wrong addresses the
-wrong row, which is the most destructive kind of wrong this project
-can be, so it is a gap and not an inference.
+**`DRA(0)`.** It comes in and goes nowhere, and the reason is
+arithmetic rather than ignorance: Alice multiplexes a DRAM address for
+a 16-bit word, this memory is 32 bits wide, and the lowest
+word-address bit therefore has no DRAM pin to go to — what it would
+have selected is selected by the four CAS lanes instead. The same
+situation as Ramsey's dropped eleventh address bit (see
+`rtl/ramsey/ramsey_pins.sv`): a bit this package cannot carry, named
+where it is lost. `DRA(1)` and `BDRA(1)` **are** modelled, the B
+prefix meaning buffered as it does in `WE_`/`BWE_` on the same
+symbol.
 
-What the core does instead is **decode the range and read it as zero**,
-so software probing for a drive sees a chip with nothing attached rather
-than a bus timeout. That is a deliberate choice: a CD32 with no drive
-boots to the "insert disc" animation, which is a useful state for an
-FPGA build, whereas a bus timeout is a crash.
+**`_CPU`.** An input, driven by a 74F86 on the board; what its two XOR
+inputs are needs net tracing the schematic's text layer does not
+support. Accepted and not used.
+
+**`_SCANEN`.** A manufacturing-test pin. This core has no scan chain
+and an FPGA recreation does not need one.
 
 ## Open questions
 
@@ -221,6 +299,13 @@ FPGA build, whereas a bus timeout is a crash.
    with the CD interface, so "I/O port" is the obvious reading, but
    two pins is a strange width for one and nothing says what they
    connect to.
-7. **Which edge each serial group clocks on**, and whether `IF_DIR`
-   is driven by Akiko or by the drive. The pin table gives the wires,
-   not their timing.
+7. **Which edge each serial group clocks on.** Implemented as the
+   ordinary convention — shift on the falling edge, sample on the
+   rising — and unverified. `IF_DIR` being Akiko's pin is what makes
+   this chip the link's master, which is an inference from the pin
+   existing at all.
+8. **What the two XOR inputs behind `_CPU` are.**
+9. **Whether the CD32 really has no CIA.** Two searches of the
+   schematic say so and the pin set agrees; a schematic can be
+   abridged. If it does have one, the ROM overlay is CIA-A's after all
+   and `akiko_decode.sv` holds a bit that belongs elsewhere.

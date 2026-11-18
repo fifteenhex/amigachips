@@ -44,7 +44,7 @@ BLOCKS := cia8520 cia8520_bus gary5719 \
           agnus_beam agnus_copper agnus_blitter agnus_dma \
           agnus_bpldma agnus_ptrdma agnus_sprdma \
           agnus8367 agnus_fat agnus_ecs agnus_alice \
-          kbd6570 gayle gayle_a600 akiko akiko_mem akiko_io ramsey dmac dmac_a3000 fatgary amber buster superbuster bridgette bridgette_8242 budgie budgie_clocks budgie_xbus
+          kbd6570 gayle gayle_a600 akiko akiko_mem akiko_io akiko_decode akiko_cd akiko_i2s ramsey dmac dmac_a3000 fatgary amber buster superbuster bridgette bridgette_8242 budgie budgie_clocks budgie_xbus
 
 CIA_CORE := rtl/cia8520/cia8520.sv \
             rtl/cia8520/cia8520_timer.sv \
@@ -67,6 +67,9 @@ SRC_gayle         := rtl/gayle/gayle.sv
 SRC_akiko         := rtl/akiko/akiko.sv
 SRC_akiko_mem     := rtl/akiko/akiko_mem.sv
 SRC_akiko_io      := rtl/akiko/akiko_io.sv
+SRC_akiko_decode  := rtl/akiko/akiko_decode.sv
+SRC_akiko_cd      := $(COMMON) rtl/akiko/akiko_cd.sv
+SRC_akiko_i2s     := rtl/akiko/akiko_i2s.sv
 SRC_ramsey        := rtl/ramsey/ramsey.sv
 SRC_fatgary       := rtl/fatgary/fatgary.sv
 SRC_amber         := rtl/amber/amber.sv

@@ -58,29 +58,43 @@ all three deliverables — see
 [the deliverables](doc/roadmap.md#the-two-deliverables-and-what-each-chip-has)
 — and by that definition **all 21 are done**.
 
-Done is not the same as complete. Each chip's **gaps** column in
-[the roadmap](doc/roadmap.md) names what its core does not do, and
-completing the last three pin tables turned up three large ones — all
-three of which are now **closed**, with five new blocks between them:
+Done is not the same as complete, and this project keeps two different
+kinds of "not complete" apart:
+
+* a **gap** is behaviour the real chip has and this one does not. It is
+  closed by writing RTL.
+* an **unverified** fact is behaviour that *is* modelled where no
+  document says whether the model is right — which way a pin points,
+  which clock edge a strobe is against. It is closed by a scope, a
+  board or a document, and no amount of RTL settles it.
+
+Conflating them makes a claim dishonest in both directions. Each chip's
+doc lists both; [the roadmap](doc/roadmap.md) has the gaps in a column.
+
+Completing the last three pin tables turned up three large gaps, and
+all three are **closed**, with eight new blocks between them:
 
 | | What the pins said was missing | Now |
 |---|---|---|
 | **Bridgette** | the real 8242 is a three-bus latching switch, not the strobe generator modelled here | `bridgette_8242.sv` |
 | **Budgie** | it is the A1200's 32-to-16 bridge *and* its clock generator | `budgie_xbus.sv`, `budgie_clocks.sv` |
-| **Akiko** | it is the CD32's chip RAM controller and its whole I/O | `akiko_mem.sv`, `akiko_io.sv` |
+| **Akiko** | it is most of a CD32: the chip RAM controller, the address decode, the whole I/O — **and the CD interface** | `akiko_mem.sv`, `akiko_io.sv`, `akiko_decode.sv`, `akiko_cd.sv`, `akiko_i2s.sv` |
 
-What is left in the gaps column is small and named: eight selects on
-Akiko and three DRAM address pins, where a guess would make a chip
-answer for somebody else's addresses or address the wrong row; two
-signal names on Budgie whose meaning the schematic does not give; and
-whether `_CBR`, `CBR_DIR` and `XSTORED` on Bridgette point the way
-their names suggest.
+**Akiko's CD interface is modelled now**, which it was not for a long
+time because "no public specification" was being used to excuse not
+modelling the *interface* when what is unpublished is the *register
+map*. Seven pins on a sheet titled SUBCODE/COMMAND I/F: a clock, one
+data wire and a direction cannot be anything but a shift register, and
+subcode and I²S are specified by the drive and the DAC rather than by
+Commodore. So the engines are there and every offset is a parameter.
 
-Exactly one gap is **blocked on a document that does not exist**:
-Akiko's CD *register map*. The interface's eleven pins are now known —
-three wires of serial command, four of subcode, four of I²S audio out
-to the DAC — so the shape of the protocol is known. What software
-writes to make a command happen is not published anywhere citable.
+What is left in the **gaps** column across all 21 chips: Paula's MFM
+write precompensation (an analogue pin delay), Buster's `/SLAVEn` and
+`XRDY`, Alice's sprite fetch width and `BPAGEM`, Lisa's `/BURST`,
+`MDAT` and `/MLD`, Budgie's `DRA(0)`, and the **addresses** in Akiko's
+CD register map. That last is the only one where the information is
+known to exist and to be unpublished; the rest are things no document
+on hand describes.
 
 The **Zorro II and III slot** is fully known as well — all 100 pins in
 all four bus modes, and the four drive groups, from the *Zorro III Bus

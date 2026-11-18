@@ -195,15 +195,21 @@ module akiko_pins #(
     // push-pull -- a strobe with two drivers is not a strobe.
     input  var  logic [1:0]   siz,
     input  var  logic [1:0]   a1a0,
-    input  var  logic         ramen_n,
+    // /RAMEN is not an input here: this chip DECODES it (see
+    // akiko_decode below) and the memory controller consumes its own
+    // output. One pin, one driver, and the block that needs to know
+    // "this is a chip RAM cycle" is told by the block that decided it.
     input  var  logic         dbr_n,
     input  var  logic         bg_n,
     input  var  logic         ras_in_n,
     input  var  logic         cas_in_n,
     input  var  logic         we_in_n,
+    input  var  logic         dra0_in,
+    input  var  logic         dra1_in,
     output wire logic [3:0]   cas_lane_n,  // CAS_UU_, UM_, LM_, LL_
     output wire logic         ras_n,
     output wire logic         bwe_n,
+    output wire logic         bdra1_out,
 
     // ---- the two 32-bit buses, D(0:31) and DRD(0:31) ----
     //
@@ -238,7 +244,57 @@ module akiko_pins #(
     output wire logic         int6_n,
 
     // What the unmodelled CD side would assert. See doc/akiko.md.
-    input  var  logic [2:0]   int_set
+    input  var  logic [2:0]   int_set,
+
+    // ---- the selects, push-pull, one load each ----
+    //
+    // /RAMEN and /REGEN go to Alice, who takes them as inputs (pins 25
+    // and 23 of her symbol); /ROMEN to the ROM; /BLS to Alice as the
+    // blitter slowdown. /PUNT, /CPU and /SCANEN come IN -- see
+    // rtl/akiko/akiko_decode.sv, which has the evidence for each.
+    output wire logic         ramen_n,
+    output wire logic         regen_n,
+    output wire logic         romen_n,
+    output wire logic         bls_n,
+    input  var  logic         punt_n,
+    input  var  logic         cpu_in,
+    input  var  logic         scanen_n,
+    output wire logic         waiting,
+
+    // ---- the drive's command and subcode channels ----
+    //
+    // IF_CLK and IF_DIR are push-pull: Akiko is the master of this
+    // link, which is what having the direction pin means. IF_DATA is
+    // TRI-STATE and that is the pin IF_DIR exists for -- one wire
+    // driven from both ends at different times, and the only
+    // arrangement in which neither end has to guess.
+    output wire logic         if_clk,
+    output wire logic         if_dir,
+    inout  tri   logic        if_data,     // tri-state, both ways
+    // Every subcode pin is an input: the drive generates subcode and
+    // both its clocks.
+    input  var  logic         sub_clk,
+    input  var  logic         sub_data,
+    input  var  logic         sub_wfclk,
+    input  var  logic         sub_scor,
+
+    // ---- the audio DAC ----
+    //
+    // Push-pull, all four, point to point into one LC78835. I2S has no
+    // second driver on any of its wires, and DA_C2PO is a flag that
+    // travels with its sample rather than a bus line.
+    output wire logic         da_bclk,
+    output wire logic         da_lrclk,
+    output wire logic         da_data,
+    output wire logic         da_c2po,
+
+    // The samples, from whatever the unpublished register map feeds
+    // them in through. See doc/akiko.md.
+    input  var  logic [15:0]  cd_left,
+    input  var  logic [15:0]  cd_right,
+    input  var  logic         cd_c2,
+    input  var  logic         cd_valid,
+    output wire logic         cd_sample_req
 );
 
     logic [15:0] dout;
@@ -284,9 +340,12 @@ module akiko_pins #(
         .ras_in_n   (ras_in_n),
         .cas_in_n   (cas_in_n),
         .we_in_n    (we_in_n),
+        .dra0_in    (dra0_in),
+        .dra1_in    (dra1_in),
         .cas_lane_n (cas_lane_n),
         .ras_n      (ras_n),
         .bwe_n      (bwe_n),
+        .bdra1_out  (bdra1_out),
         .cpu_din    (d32),
         .cpu_dout   (mem_cpu_dout),
         .cpu_doe    (mem_cpu_doe),
@@ -338,10 +397,86 @@ module akiko_pins #(
     // why the defaults are stated in doc/akiko.md as choices rather
     // than facts.
     assign d = dout_oe    ? dout    :
-               io_dout_oe ? io_dout : 16'bz;
+               io_dout_oe ? io_dout :
+               cd_dout_oe ? cd_dout : 16'bz;
 
     assign d32 = mem_cpu_doe ? mem_cpu_dout : 32'bz;
     assign drd = mem_ram_doe ? mem_ram_dout : 32'bz;
+
+    // ---- the decode ---------------------------------------------------
+    logic        overlay_out;
+
+    akiko_decode u_decode (
+        .clk         (clk),
+        .rst         (rst),
+        .a           (addr[23:16]),
+        .as_n        (as_n),
+        .bg_n        (bg_n),
+        .dbr_n       (dbr_n),
+        .punt_n      (punt_n),
+        .scanen_n    (scanen_n),
+        .cpu_in      (cpu_in),
+        .addr        ({7'h00, addr[8:1], 1'b0}),
+        .sel         (io_sel),
+        .we          (~rw),
+        .din         (d),
+        .ramen_n     (ramen_n),
+        .regen_n     (regen_n),
+        .romen_n     (romen_n),
+        .bls_n       (bls_n),
+        .waiting     (waiting),
+        .overlay_out (overlay_out)
+    );
+
+    // ---- the drive ----------------------------------------------------
+    logic [15:0] cd_dout;
+    logic        cd_dout_oe;
+    logic        if_data_out, if_data_oe;
+
+    akiko_cd u_cd (
+        .clk         (clk),
+        .rst         (rst),
+        .addr        ({7'h00, addr[8:1], 1'b0}),
+        .sel         (io_sel),
+        .we          (~rw),
+        .din         (d),
+        .dout        (cd_dout),
+        .dout_oe     (cd_dout_oe),
+        .if_clk      (if_clk),
+        .if_dir      (if_dir),
+        // THE PIN, not the drive: on a receive the wire belongs to the
+        // drive and this chip must read what the drive put there.
+        .if_data_in  (if_data),
+        .if_data_out (if_data_out),
+        .if_data_oe  (if_data_oe),
+        .sub_clk     (sub_clk),
+        .sub_data    (sub_data),
+        .sub_wfclk   (sub_wfclk),
+        .sub_scor    (sub_scor),
+        .cmd_busy    (),
+        .sub_ready   ()
+    );
+
+    akiko_i2s u_i2s (
+        .clk        (clk),
+        .rst        (rst),
+        .left       (cd_left),
+        .right      (cd_right),
+        .c2         (cd_c2),
+        .valid      (cd_valid),
+        .sample_req (cd_sample_req),
+        .da_bclk    (da_bclk),
+        .da_lrclk   (da_lrclk),
+        .da_data    (da_data),
+        .da_c2po    (da_c2po)
+    );
+
+    assign if_data = if_data_oe ? if_data_out : 1'bz;
+
+    // The overlay is this chip's because the CD32 has no CIA. It is
+    // used inside akiko_decode, which is the only thing that needs it;
+    // named here so that "nothing else consumes this" is a statement.
+    wire _unused_ovl = overlay_out;
 
     // Pull low or let go; never drive high. See doc/pads.md.
     assign dtack_n = dtack_pull ? 1'b0 : 1'bz;

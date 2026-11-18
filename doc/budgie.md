@@ -170,8 +170,16 @@ mutation suite says so.
 
 ## What is still a gap
 
-**DRA(0)**, the one DRAM address bit Budgie supplies where Alice
-supplies the rest. What it does is not guessable from the name.
+**DRA(0)**, the one DRAM address bit Budgie has where Alice supplies
+the rest, and it is the only one left on this chip. Akiko's three
+turned out to be readable — see [akiko.md](akiko.md) — but that
+reading does not transfer: it rests on Akiko having a `BDRA(1)` to
+pair with a `DRA(1)`, and Budgie has neither.
+
+**`CAS_XX_` is not in this list**, though its *meaning* is unverified:
+the pin is driven, as Alice's /CAS with no lane gating, because
+leaving a /CAS on a DRAM array floating is worse than driving it on a
+reading that might be wrong. See the open questions.
 
 ## The chipset's side: /UDS and /LDS from SIZE and A0
 
@@ -223,16 +231,22 @@ separate pins, which a half-period shift would make redundant.
    Agnus's name for it — and whether Alice drives it per access or for
    a whole DMA slot.
 6. ~~**The pinout.**~~ Read: 128 of 128 pins, above.
-7. **What `CAS_XX_` (pin 19) is for.** Four byte lanes are accounted
+7. **What `CAS_XX_` (pin 19) denotes.** Four byte lanes are accounted
    for by `CAS_LL_`, `CAS_LM_`, `CAS_UM_` and `CAS_UU_`; a fifth /CAS
-   is one more than a 32-bit word needs. The name suggests "don't
-   care", which would make it the strobe for an access whose lanes are
-   not being decoded — a refresh, or a chipset cycle — but that is a
-   reading of a name.
-8. **What `DRA(0)` is for.** The one DRAM address bit Budgie supplies
-   where Alice supplies the rest. Not guessable from the name, and
-   Akiko has `DRA(0)`, `DRA(1)` *and* `BDRA(1)`, which makes it less
-   guessable rather than more.
+   is one more than a 32-bit word needs. The others are byte
+   *positions* — lower and upper — and XX is not a position, so it
+   reads as the don't-care: the strobe for an access whose lanes are
+   not being decoded, which is a refresh. **Implemented that way**, as
+   Alice's /CAS with no lane gating, because the alternative is leaving
+   a /CAS pin on a DRAM array undriven and a floating strobe is worse
+   than a wrong one. The *reading* is unverified; the pin is driven.
+8. **What `DRA(0)` is for.** The one DRAM address bit Budgie has where
+   Alice supplies the rest. Akiko's three (`DRA(0)`, `DRA(1)`,
+   `BDRA(1)`) turned out to be readable — the B prefix means buffered,
+   as it does in `WE_`/`BWE_`, and a 32-bit memory has no pin for
+   Alice's lowest word-address bit; see [akiko.md](akiko.md). Whether
+   Budgie's single pin is the same dropped bit or something else is
+   still open, and it is the one gap left on this chip.
 9. ~~**Whether `XSTORED`-style latching applies here too.**~~ Budgie
    has no equivalent pin, so its 32-to-16 path is transparent where
    Bridgette's is latched, and `budgie_xbus.sv` is written that way.

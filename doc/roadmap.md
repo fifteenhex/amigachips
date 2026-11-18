@@ -47,6 +47,21 @@ doc, usually carries a named lint waiver, and where a register is
 involved the register is stored and read back so software's
 mode-setting still works. An empty cell means no known gap.
 
+**A gap is not the same as an UNVERIFIED fact, and conflating the two
+makes this file dishonest in both directions.** A gap is behaviour that
+is absent. An unverified fact is behaviour that is *present and
+modelled* where the document does not say whether the model is right --
+which direction a pin points, which clock edge a strobe is against,
+where a boundary falls. Every chip here has some: Gary's /DTACK phase
+against C1 and C3, and Agnus's DMA slot positions, are the two oldest
+and neither has ever been counted as a gap, because there is nothing
+missing to build.
+
+Each chip's doc has its own list, and the distinction matters for what
+to do next: a gap is closed by writing RTL, an unverified fact is
+closed by a scope, a board or a document. No amount of RTL settles
+whether CDAC_ is a quarter-period shift or a half.
+
 ## Where this has got to
 
 **Every chip in the list has a core and a pad layer.** The core comes
@@ -159,18 +174,21 @@ positions the drawings omit. The README says the same.
 "Done" here means the three deliverables, a testbench and a mutation
 suite — not "complete". The **gaps** column is the honest remainder,
 and the three entries large enough to name here are the ones the
-completed pin tables made visible — all three now closed, with five
+completed pin tables made visible — all three now closed, with eight
 new blocks between them:
 
-* ~~**Akiko's memory controller and I/O.**~~ **Closed:**
-  `rtl/akiko/akiko_mem.sv` fans Alice's /CAS out to four byte lanes and
-  carries the 32-bit data path (33 checks, 20 mutations), and
-  `rtl/akiko/akiko_io.sv` is the joypad buttons, the keyboard's two
-  wires, /LED, /MUTE and the three interrupt lines (38 checks, 21
-  mutations). **Its selects are not**, and deliberately: three of the
-  eight are guessable from their names and five are not, and a chip
-  that answered for somebody else's address range would be worse than
-  the gap.
+* ~~**Akiko's memory controller, selects, I/O and CD interface.**~~
+  **Closed**, in five blocks:
+  `akiko_mem.sv` (the 32-bit chip RAM controller: Alice's /CAS fanned
+  out to four byte lanes, 33 checks, 23 mutations),
+  `akiko_io.sv` (the joypads, the keyboard's two wires, /LED, /MUTE and
+  three interrupt lines, 38 checks, 21),
+  `akiko_decode.sv` (/RAMEN, /REGEN, /ROMEN, /BLS, the overlay and the
+  expansion port's /PUNT override, 33 checks, 24),
+  `akiko_cd.sv` (**the CD interface**: the drive's serial command link
+  and its subcode receiver, 45 checks, 26) and
+  `akiko_i2s.sv` (the I²S audio path with its C2 pointer, 20 checks,
+  19).
 * ~~**Budgie's 32-to-16 bridge and its clock tree.**~~ **Closed:**
   `rtl/budgie/budgie_xbus.sv` makes /UDS and /LDS from SIZE and A0 and
   narrows the 32-bit bus to XD(0:15), with /DBR suppressing the lot
@@ -185,10 +203,19 @@ new blocks between them:
   mutations. `bridgette.sv` stays as the A3000's function, which is a
   different and also real thing.
 
-Only one gap in the whole list is blocked on a document that does not
-exist: **Akiko's CD register map**. Its eleven pins are known, so the
-shape of the protocol is known; what software writes to make a command
-happen is not published anywhere citable.
+**What is left in the gaps column is four items across 21 chips**, and
+each is a thing no document on hand describes: Paula's MFM write
+precompensation (an analogue pin delay), Buster's /SLAVEn and XRDY,
+Alice's sprite fetch width and BPAGEM, Lisa's /BURST, MDAT and /MLD,
+Budgie's DRA(0), and the addresses in **Akiko's CD register map**.
+
+That last one is the only gap in the project where the information is
+known to exist and to be unpublished. Its eleven pins are modelled now
+and so is the protocol's shape -- a serial command link, a subcode
+receiver, an I²S audio path -- so what remains is narrow and precise:
+which offset starts a transfer, and what the command bytes mean. Every
+offset in `akiko_cd.sv` is a parameter with a default, marked in
+[akiko.md](akiko.md) as a choice rather than a fact.
 
 ## OCS — A1000, A500, A2000
 
@@ -216,7 +243,7 @@ Docs: [cia8520](cia8520.md), [gary5719](gary5719.md),
 | **Fat(ter) Agnus** | 8372A / 8375 | 1 MB or 2 MB chip RAM, the programmable beam, DIWHIGH | ✓ | ✓ | ✓* | BEAMCON0's sync polarities, HCENTER |
 | **Super Denise** | 8373 | border blank, sprites in the border, KILLEHB, super-hires, the genlock bits and /ZD | ✓ | ✓ | ✓ | ZDCTL/ZDBPSEL (a bitplane as the keying source) |
 | **Gayle** | 5721 / 391010 (?) | Gary's job on an A600/A1200, plus IDE, PCMCIA and ROM mapping, /DSACK and /DTACK | ✓ | ✓ | ✓* | the PCMCIA card-status pins, the IDE strobes |
-| **Budgie** | 391425 | A1200 decode, port sizes, holding the CPU off the chip bus, Alice's strobes fanned out, the 32-bit data path, the chipset's 16-bit bus and strobes, the clock tree | ✓ | ✓ | ✓ | DRA(0); CAS_XX_; whether CDAC_ is a quarter shift or a half |
+| **Budgie** | 391425 | A1200 decode, port sizes, holding the CPU off the chip bus, Alice's strobes fanned out, the 32-bit data path, the chipset's 16-bit bus and strobes, the clock tree, all five /CAS | ✓ | ✓ | ✓ | DRA(0) (one pin, no derivable purpose) — (unverified: what CAS_XX_ denotes; whether CDAC_ shifts a quarter period or a half) |
 | **Fat Gary** | 390540 | A3000/A4000 32-bit decode, port sizes, the bus timeout, /RAMSLOT and /FPUCS, the clocks | ✓ | ✓ | ✓ | the four byte strobes, the single data pin |
 | **Ramsey** | 390541 | A3000/A4000 DRAM controller: page mode, refresh, 68030 burst cycles, /STERM and /WAIT, four banks, four byte lanes | ✓ | ✓ | ✓ | the DMA counter /DMAEN turns on |
 | **Super Buster** | 390539 | Zorro III: the multiplexed cycle, multiple transfers, the bus collision, Zorro II timing, registration | ✓ | ✓ | ✓ | quick interrupts, bus locking, /CIIN and /WAIT, the buffer control set |
@@ -235,8 +262,8 @@ expansion bus itself, which Buster and Super Buster share.
 |---|---|---|---|---|---|---|
 | **Alice** | 8374 | the AGA Agnus: eight bitplanes, FMODE's wide fetch, 2 MB chip RAM | ✓ | ✓ | ✓ | the sprite fetch width, BPAGEM |
 | **Lisa** | 391227 (?) | the AGA Denise: eight bitplanes, 64-bit shifters, 256 colours of 24 bits, HAM8, BPLAM, PF2OF, sprite palettes, the 32-bit data bus | ✓ | ✓ | ✓ | /BURST, MDAT, /MLD |
-| **Bridgette** | 8242 (?) | A4000 three-bus latching switch: PD(0:31), CD(0:31), XD(0:15), half enables each side, two latches, /CBR | ✓ | ✓ | ✓ | what /CBR and CBR_DIR mean; which way XSTORED points |
-| **Akiko** | 391563 | CD32 only: chunky-to-planar, the two wires to the NVRAM, the chip identification, the 32-bit chip RAM controller, the joypads, the keyboard, /LED, /MUTE and the interrupts | ✓ | ✓ | ✓ | the CD interface's register map ([why](akiko.md#what-is-not-implemented)); the eight selects; DRA(0:1) and BDRA(1) |
+| **Bridgette** | 8242 (?) | A4000 three-bus latching switch: PD(0:31), CD(0:31), XD(0:15), half enables each side, two latches, /CBR | ✓ | ✓ | ✓ | — (unverified: which way /CBR, CBR_DIR and XSTORED point) |
+| **Akiko** | 391563 | CD32 only: chunky-to-planar, the NVRAM's two wires, the identification, the 32-bit chip RAM controller, the address decode, the joypads, the keyboard, /LED, /MUTE, the interrupts, **and the CD interface** -- the drive's serial command link, its subcode receiver and the I²S audio path | ✓ | ✓ | ✓ | the CD register map's *addresses* and the command bytes' meaning ([why](akiko.md#what-is-not-implemented)) — (unverified: the serial clock edges; what _CPU carries) |
 
 Docs: [agnus_alice](agnus_alice.md), [denise_lisa](denise_lisa.md),
 [akiko](akiko.md), [bridgette](bridgette.md).

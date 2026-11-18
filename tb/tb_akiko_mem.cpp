@@ -53,6 +53,7 @@ int main(int argc, char **argv) {
     top->as_n = 0; top->rw = 1; top->ramen_n = 0;
     top->dbr_n = 1; top->bg_n = 1;
     top->ras_in_n = 1; top->cas_in_n = 1; top->we_in_n = 1;
+    top->dra0_in = 0; top->dra1_in = 0;
     top->cpu_din = 0; top->ram_din = 0;
     top->eval();
 
@@ -99,6 +100,20 @@ int main(int argc, char **argv) {
     ck("/BWE follows hers", top->bwe_n == 0);
     top->ras_in_n = 1; top->we_in_n = 1; top->eval();
     ck("and releases with hers", top->ras_n == 1 && top->bwe_n == 1);
+
+    printf("\nBDRA(1) is DRA(1) buffered, as BWE_ is WE_\n");
+    // Not inverted, and that is the check worth having: a buffer that
+    // inverted a DRAM address bit would address the wrong row half the
+    // time, which is to say it would work on half the accesses.
+    top->dra1_in = 0; top->eval();
+    ck("low follows low", top->bdra1_out == 0);
+    top->dra1_in = 1; top->eval();
+    ck("high follows high", top->bdra1_out == 1);
+    // And it is DRA(1) it follows, not DRA(0): the two are different
+    // pins and this chip buffers only one of them.
+    top->dra1_in = 0; top->dra0_in = 1; top->eval();
+    ck("and it follows DRA(1), not DRA(0)", top->bdra1_out == 0);
+    top->dra0_in = 0; top->eval();
 
     printf("\nthe data path: one buffer with a direction\n");
     top->as_n = 0; top->ramen_n = 0; top->dbr_n = 1; top->bg_n = 1;

@@ -249,4 +249,25 @@ s = s.replace("    assign cpu_dout = ram_din;\n    assign ram_dout = cpu_din;",
               "    assign cpu_dout = cpu_din;\n    assign ram_dout = ram_din;")
 '
 
+# NOT "CAS_XX_ is gated on the whole lane decode", because that cannot
+# change anything: every size sets at least one lane -- SIZ=00 is four
+# bytes and the others are one to three, so `|active` is always true.
+# A mutation that cannot alter the behaviour is not a test. What CAN go
+# wrong is gating it on who has the bus:
+mutate "CAS_XX_ is strobed only while Alice has the bus" budgie/budgie.sv '
+s = s.replace("    assign cas_xx_n = cas_in_n;", "    assign cas_xx_n = cas_in_n | dbr_n;")
+'
+
+mutate "CAS_XX_ is a lane rather than the don't-care" budgie/budgie.sv '
+s = s.replace("    assign cas_xx_n = cas_in_n;", "    assign cas_xx_n = cas_in_n | ~active[0];")
+'
+
+mutate "CAS_XX_ is tied inactive" budgie/budgie.sv '
+s = s.replace("    assign cas_xx_n = cas_in_n;", "    assign cas_xx_n = 1'"'"'b1;")
+'
+
+mutate "CAS_XX_ is inverted" budgie/budgie.sv '
+s = s.replace("    assign cas_xx_n = cas_in_n;", "    assign cas_xx_n = ~cas_in_n;")
+'
+
 mut_summary
