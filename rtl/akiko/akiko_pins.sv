@@ -185,13 +185,67 @@ module akiko_pins #(
 
     // ---- the NVRAM ----
     inout  tri   logic        sda,        // open drain, both ways
-    inout  tri   logic        scl         // open drain, both ways
+    inout  tri   logic        scl,        // open drain, both ways
+
+    // ---- the chip RAM, whose strobes come from Alice ----
+    //
+    // In on three pins, out on five. One bank, so /RAS passes through:
+    // a CD32 has 2 MB and nowhere to put more, which is the one
+    // structural difference from Budgie's version of this job. All
+    // push-pull -- a strobe with two drivers is not a strobe.
+    input  var  logic [1:0]   siz,
+    input  var  logic [1:0]   a1a0,
+    input  var  logic         ramen_n,
+    input  var  logic         dbr_n,
+    input  var  logic         bg_n,
+    input  var  logic         ras_in_n,
+    input  var  logic         cas_in_n,
+    input  var  logic         we_in_n,
+    output wire logic [3:0]   cas_lane_n,  // CAS_UU_, UM_, LM_, LL_
+    output wire logic         ras_n,
+    output wire logic         bwe_n,
+
+    // ---- the two 32-bit buses, D(0:31) and DRD(0:31) ----
+    //
+    // Tri-state, both, and never both driven: a buffer that drove each
+    // way at once is a short circuit through two output stages. The
+    // chip bus `d` above is the 16-bit view the registers are read
+    // through; these are the 32-bit memory path.
+    inout  tri   logic [31:0] d32,        // the CPU's
+    inout  tri   logic [31:0] drd,        // the chip RAM's
+
+    // ---- the console's I/O ----
+    //
+    // The two fire buttons are switches to ground, so they are inputs
+    // and active low. The keyboard is the Amiga's two wires and is
+    // OPEN DRAIN BOTH WAYS, read back as pins -- this is the
+    // computer's end of what rtl/kbd6570/kbd6570_pins.sv is the
+    // keyboard's end of. /LED and /MUTE are push-pull, one load each.
+    input  var  logic         fire0_n,
+    input  var  logic         fire1_n,
+    inout  tri   logic        kb_clk,      // open drain, both ways
+    inout  tri   logic        kb_dat,      // open drain, both ways
+    output wire logic         led_n,
+    output wire logic         mute_n,
+
+    // ---- to Paula, open drain ----
+    //
+    // Three interrupt lines shared with every other source in the
+    // machine. A chip that drove one high would fight Paula's pull-up
+    // and whatever else was asserting at the time.
+    output wire logic         int2_n,
+    output wire logic         int3_n,
+    output wire logic         int6_n,
+
+    // What the unmodelled CD side would assert. See doc/akiko.md.
+    input  var  logic [2:0]   int_set
 );
 
     logic [15:0] dout;
     logic        dout_oe;
     logic        dtack_pull;
     logic        sda_pull, scl_pull;
+    logic        int2_pull, int3_pull, int6_pull;
 
     akiko #(
         .I2C_OFFSET  (I2C_OFFSET),
@@ -215,12 +269,89 @@ module akiko_pins #(
         .scl_in     (scl)
     );
 
-    assign d = dout_oe ? dout : 16'bz;
+    // ---- the chip RAM ------------------------------------------------
+    logic [31:0] mem_cpu_dout, mem_ram_dout;
+    logic        mem_cpu_doe, mem_ram_doe;
+
+    akiko_mem u_mem (
+        .as_n       (as_n),
+        .rw         (rw),
+        .siz        (siz),
+        .a1a0       (a1a0),
+        .ramen_n    (ramen_n),
+        .dbr_n      (dbr_n),
+        .bg_n       (bg_n),
+        .ras_in_n   (ras_in_n),
+        .cas_in_n   (cas_in_n),
+        .we_in_n    (we_in_n),
+        .cas_lane_n (cas_lane_n),
+        .ras_n      (ras_n),
+        .bwe_n      (bwe_n),
+        .cpu_din    (d32),
+        .cpu_dout   (mem_cpu_dout),
+        .cpu_doe    (mem_cpu_doe),
+        .ram_din    (drd),
+        .ram_dout   (mem_ram_dout),
+        .ram_doe    (mem_ram_doe)
+    );
+
+    // ---- the console's I/O -------------------------------------------
+    logic [15:0] io_dout;
+    logic        io_dout_oe;
+    logic        kb_clk_pull, kb_dat_pull;
+
+    // The I/O registers live in Akiko's own window, so the select is
+    // the same decode the core uses: $B8xxxx, this cycle, not a DMA
+    // cycle of somebody else's.
+    wire io_sel = (addr[23:16] == 8'hB8) & ~as_n;
+
+    akiko_io u_io (
+        .clk         (clk),
+        .rst         (rst),
+        .addr        ({7'h00, addr[8:1], 1'b0}),
+        .sel         (io_sel),
+        .we          (~rw),
+        .din         (d),
+        .dout        (io_dout),
+        .dout_oe     (io_dout_oe),
+        .fire0_n     (fire0_n),
+        .fire1_n     (fire1_n),
+        // THE PINS, not the drives: the keyboard drives these lines
+        // and then this chip pulls KDAT low to acknowledge, so the
+        // same wire changes hands mid-transaction.
+        .kb_clk_in   (kb_clk),
+        .kb_dat_in   (kb_dat),
+        .kb_clk_pull (kb_clk_pull),
+        .kb_dat_pull (kb_dat_pull),
+        .led_n       (led_n),
+        .mute_n      (mute_n),
+        .int2_pull   (int2_pull),
+        .int3_pull   (int3_pull),
+        .int6_pull   (int6_pull),
+        .int_set     (int_set)
+    );
+
+    // Two sources on the 16-bit register bus, and they must not
+    // overlap: the core answers for the identification, the C2P port
+    // and the NVRAM register, and `akiko_io` for its four. The
+    // parameters that place them are what keeps them apart, which is
+    // why the defaults are stated in doc/akiko.md as choices rather
+    // than facts.
+    assign d = dout_oe    ? dout    :
+               io_dout_oe ? io_dout : 16'bz;
+
+    assign d32 = mem_cpu_doe ? mem_cpu_dout : 32'bz;
+    assign drd = mem_ram_doe ? mem_ram_dout : 32'bz;
 
     // Pull low or let go; never drive high. See doc/pads.md.
     assign dtack_n = dtack_pull ? 1'b0 : 1'bz;
     assign sda     = sda_pull   ? 1'b0 : 1'bz;
     assign scl     = scl_pull   ? 1'b0 : 1'bz;
+    assign kb_clk  = kb_clk_pull ? 1'b0 : 1'bz;
+    assign kb_dat  = kb_dat_pull ? 1'b0 : 1'bz;
+    assign int2_n  = int2_pull ? 1'b0 : 1'bz;
+    assign int3_n  = int3_pull ? 1'b0 : 1'bz;
+    assign int6_n  = int6_pull ? 1'b0 : 1'bz;
 
 endmodule
 

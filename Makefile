@@ -44,7 +44,7 @@ BLOCKS := cia8520 cia8520_bus gary5719 \
           agnus_beam agnus_copper agnus_blitter agnus_dma \
           agnus_bpldma agnus_ptrdma agnus_sprdma \
           agnus8367 agnus_fat agnus_ecs agnus_alice \
-          kbd6570 gayle gayle_a600 akiko ramsey dmac dmac_a3000 fatgary amber buster superbuster bridgette bridgette_8242 budgie budgie_clocks budgie_xbus
+          kbd6570 gayle gayle_a600 akiko akiko_mem akiko_io ramsey dmac dmac_a3000 fatgary amber buster superbuster bridgette bridgette_8242 budgie budgie_clocks budgie_xbus
 
 CIA_CORE := rtl/cia8520/cia8520.sv \
             rtl/cia8520/cia8520_timer.sv \
@@ -65,6 +65,8 @@ SRC_paula_floppy := rtl/paula8364/paula_floppy.sv
 SRC_kbd6570       := rtl/kbd6570/kbd6570.sv
 SRC_gayle         := rtl/gayle/gayle.sv
 SRC_akiko         := rtl/akiko/akiko.sv
+SRC_akiko_mem     := rtl/akiko/akiko_mem.sv
+SRC_akiko_io      := rtl/akiko/akiko_io.sv
 SRC_ramsey        := rtl/ramsey/ramsey.sv
 SRC_fatgary       := rtl/fatgary/fatgary.sv
 SRC_amber         := rtl/amber/amber.sv
@@ -157,7 +159,8 @@ SRC_gayle_a600    := rtl/gayle/gayle_a600.sv $(SRC_gayle)
 
 SRC_gayle_pins    := $(SRC_gayle) rtl/gayle/gayle_pins.sv
 SRC_kbd6570_pins  := $(SRC_kbd6570) rtl/kbd6570/kbd6570_pins.sv
-SRC_akiko_pins    := $(SRC_akiko) rtl/akiko/akiko_pins.sv
+SRC_akiko_pins    := $(SRC_akiko) $(SRC_akiko_mem) $(SRC_akiko_io) \
+                     rtl/akiko/akiko_pins.sv
 SRC_dmac_pins     := $(SRC_dmac) rtl/dmac/dmac_pins.sv
 SRC_bridgette_pins := $(SRC_bridgette) rtl/bridgette/bridgette_pins.sv
 SRC_bridgette_8242_pins := $(SRC_bridgette_8242) rtl/bridgette/bridgette_8242_pins.sv

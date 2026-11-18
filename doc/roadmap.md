@@ -161,9 +161,15 @@ suite — not "complete". The **gaps** column is the honest remainder,
 and three entries in it are now large enough to name here, because the
 pin tables are what made them visible:
 
-* **Akiko's memory controller, selects and I/O.** The same job
-  `rtl/budgie/budgie.sv` does, on a package that has the pins for it.
-  Not blocked on anything.
+* **Akiko's memory controller and I/O** — **closed**:
+  `rtl/akiko/akiko_mem.sv` fans Alice's /CAS out to four byte lanes and
+  carries the 32-bit data path (33 checks, 20 mutations), and
+  `rtl/akiko/akiko_io.sv` is the joypad buttons, the keyboard's two
+  wires, /LED, /MUTE and the three interrupt lines (38 checks, 21
+  mutations). **Its selects are not**, and deliberately: three of the
+  eight are guessable from their names and five are not, and a chip
+  that answered for somebody else's address range would be worse than
+  the gap.
 * ~~**Budgie's 32-to-16 bridge and its clock tree.**~~ **Closed:**
   `rtl/budgie/budgie_xbus.sv` makes /UDS and /LDS from SIZE and A0 and
   narrows the 32-bit bus to XD(0:15), with /DBR suppressing the lot
@@ -229,7 +235,7 @@ expansion bus itself, which Buster and Super Buster share.
 |---|---|---|---|---|---|---|
 | **Alice** | 8374 | the AGA Agnus: eight bitplanes, FMODE's wide fetch, 2 MB chip RAM | ✓ | ✓ | ✓ | the sprite fetch width, BPAGEM |
 | **Lisa** | 391227 (?) | the AGA Denise: eight bitplanes, 64-bit shifters, 256 colours of 24 bits, HAM8, BPLAM, PF2OF, sprite palettes, the 32-bit data bus | ✓ | ✓ | ✓ | /BURST, MDAT, /MLD |
-| **Akiko** | 391563 | CD32 only: chunky-to-planar, the two wires to the NVRAM, the chip identification | ✓ | ✓ | ✓ | the CD interface's register map ([why](akiko.md#what-is-not-implemented)); the 32-bit memory controller and the selects; the joystick, keyboard, LED and audio-mute pins |
+| **Akiko** | 391563 | CD32 only: chunky-to-planar, the two wires to the NVRAM, the chip identification, the 32-bit chip RAM controller, the joypads, the keyboard, /LED, /MUTE and the interrupts | ✓ | ✓ | ✓ | the CD interface's register map ([why](akiko.md#what-is-not-implemented)); the eight selects; DRA(0:1) and BDRA(1) |
 
 Docs: [agnus_alice](agnus_alice.md), [denise_lisa](denise_lisa.md),
 [akiko](akiko.md).

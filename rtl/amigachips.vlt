@@ -5,6 +5,14 @@
 //
 //   make lint
 //
+// NO APOSTROPHES IN THE COMMENTS HERE, which looks like a style rule
+// and is not: Verilator lexes a config file before it strips comments,
+// and a bare `'` starts a sized literal even inside a `//` line. The
+// error it reports is a syntax error several lines LATER, wherever the
+// lexer next finds a quote, so it points at innocent text. Two rounds
+// of debugging went into finding that, hence this line. Write "the
+// chip RAM path" and not "the chip RAM-apostrophe-s path".
+//
 // SPDX-License-Identifier: GPL-2.0-only
 
 `verilator_config
@@ -247,3 +255,11 @@ lint_off -rule UNOPTFLAT -file "*/budgie_pins.sv"
 // side cannot close a loop at all, because from_x comes out of a flop
 // clocked by XCLK.
 lint_off -rule UNOPTFLAT -file "*/bridgette_8242_pins.sv"
+
+// Akiko now carries the chip RAM 32-bit path as well, so it has the
+// same transparent-buffer loop as Budgie and for the same reason: a
+// read is a path from drd to d32 and a write is a path back. The two
+// pad drivers are cpu_doe and ram_doe, which are "cpu_cycle and rw"
+// and "cpu_cycle and not rw" -- one signal and its complement, so the
+// loop Verilator traces has no live path through it.
+lint_off -rule UNOPTFLAT -file "*/akiko_pins.sv"

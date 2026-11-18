@@ -27,11 +27,28 @@ and no keyboard, not merely no CD and no chunky-to-planar. The work
 Budgie does on an A1200 (see [budgie.md](budgie.md)) is in here too,
 which is why the CD32 has no Budgie.
 
-None of that is modelled. It is a recorded gap of a different kind
-from the CD interface: the information exists — it is the same job
-`rtl/budgie/budgie.sv` already does — and it is *work not yet done*,
-which this file says plainly rather than leaving the table above to
-imply a core that is not there.
+Two of the four are now modelled, in blocks of their own:
+
+| | What | Checks | Mutations |
+|---|---|---|---|
+| `rtl/akiko/akiko_mem.sv` | the chip RAM controller: Alice's /CAS fanned out to four byte lanes, /RAS and /BWE passed on, the 32-bit data path | 33 | 20 |
+| `rtl/akiko/akiko_io.sv` | the joypad buttons, the keyboard's two wires, /LED, /MUTE and the three interrupt lines | 38 | 21 |
+
+The memory controller is the job `rtl/budgie/budgie.sv` does on an
+A1200, with one structural difference the pins show: there is **no
+`RAS_0_` and no `RAS_1_`**, because a CD32 has one bank of 2 MB and no
+trapdoor to add another, so /RAS passes through where Budgie splits
+it. The lane rule is the same and is written out again rather than
+shared — see [budgie.md](budgie.md) for the reasoning and
+`akiko_mem.sv` for why the duplication is a decision.
+
+**The selects are still not modelled**: `_RAMEN`, `_REGEN`, `_BLS`,
+`_DBR`, `_ROMEN`, `_PUNT`, `_CPU` and `_SCANEN`. Three of the eight are
+obvious from their names and the A1200's map, which the CD32 shares;
+the other five are not, and a decode that got `_PUNT` or `_BLS` wrong
+would be a chip that answered for somebody else's address range. So
+the three are not done either, because doing three of eight and
+calling the pin a decoder would be worse than the gap.
 
 ## The CD interface: still no specification, but no longer no evidence
 
@@ -169,10 +186,16 @@ CD32's own firmware by emulator authors, and is not documented anywhere
 this project can cite. Writing registers from a guess would produce a
 block that passes its own testbench and nothing else.
 
-**The memory controller, the selects and the I/O**, all of which the
-pin table shows on this package and none of which is modelled here. Not
-blocked on anything: it is the same work as
-`rtl/budgie/budgie.sv`, not yet done for this part.
+**The selects** — `_RAMEN`, `_REGEN`, `_BLS`, `_DBR`, `_ROMEN`,
+`_PUNT`, `_CPU`, `_SCANEN` — for the reason above: three are guessable
+and five are not, and a half-decode is worse than none.
+
+**`DRA(0)`, `DRA(1)` and `BDRA(1)`.** Alice supplies the multiplexed
+DRAM address and these three are Akiko's contribution to it. Not
+guessable from the names; Budgie has the same gap with one pin where
+this chip has three. A DRAM address line guessed wrong addresses the
+wrong row, which is the most destructive kind of wrong this project
+can be, so it is a gap and not an inference.
 
 What the core does instead is **decode the range and read it as zero**,
 so software probing for a drive sees a chip with nothing attached rather
