@@ -260,7 +260,7 @@ missing for any of them -- they are work, not obstacles:
 | ~~Super Buster~~ | **closed**: quick interrupts (§3.5) with /SLAVEn driven back, /WAIT, /LOCK, /CINH and the buffer control set. Autoconfig turned out not to be this chip's at all -- its package has no CFGIN or CFGOUT pin |
 | ~~Amber~~ | **closed** for the two external line stores -- three strobes, two 12-bit buses, no address pins because they are FIFOs. FIELD0-2 and field weaving move to the blocked list: three field signals where one would do, and nothing says what the other two carry |
 | ~~DMAC~~ | **closed**: DAWR's pulse width, and the A3000 part's 32-bit bus with its 68030 /DSACK termination. IO_DX moves to the blocked list -- what CNTR bit 0 does is in no document found |
-| Alice | the sprite fetch width (FMODE 3..2) |
+| ~~Alice~~ | **closed**: the sprite fetch width (FMODE 3..2), in both halves -- Alice fetches the extra words into the same register and holds the slot while it does, and Lisa assembles them |
 | Budgie | DRA(0) |
 | Keyboard MCU | which port bits carry KCLK and KDAT -- in the mask ROM, so this one IS blocked |
 
@@ -312,7 +312,7 @@ expansion bus itself, which Buster and Super Buster share.
 
 | Chip | Part | Function | core | pads | pinout | gaps |
 |---|---|---|---|---|---|---|
-| **Alice** | 8374 | the AGA Agnus: eight bitplanes, FMODE's wide bitplane fetch, BSCAN2, BPAGEM (chip RAM page mode), 2 MB chip RAM | ✓ | ✓ | ✓ | the sprite fetch width (FMODE 3..2) |
+| **Alice** | 8374 | the AGA Agnus: eight bitplanes, FMODE's wide bitplane **and sprite** fetch, BSCAN2, BPAGEM (chip RAM page mode), 2 MB chip RAM | ✓ | ✓ | ✓ | — |
 | **Lisa** | 391227 (?) | the AGA Denise: eight bitplanes, 64-bit shifters, 256 colours of 24 bits, HAM8, BPLAM, PF2OF, the 32-bit data bus, the colour burst gate, and the serial read of the board's option straps | ✓ | ✓ | ✓ | — (unverified: where the burst window falls, in colour clocks) |
 | **Bridgette** | 8242 (?) | A4000 three-bus latching switch: PD(0:31), CD(0:31), XD(0:15), half enables each side, two latches, /CBR | ✓ | ✓ | ✓ | — (unverified: which way /CBR, CBR_DIR and XSTORED point) |
 | **Akiko** | 391563 | CD32 only: chunky-to-planar, the NVRAM's two wires, the identification, the 32-bit chip RAM controller, the address decode, the joypads, the keyboard, /LED, /MUTE, the interrupts, **and the CD interface** -- the drive's serial command link, its subcode receiver and the I²S audio path | ✓ | ✓ | ✓ | the CD register map's *addresses* and the command bytes' meaning ([why](akiko.md#what-is-not-implemented)) — (unverified: the serial clock edges; what _CPU carries) |

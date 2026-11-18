@@ -221,6 +221,8 @@ module agnus8367 #(
     logic        bpl_dma_more;
     logic [2:0]  fetch_plane;
     logic        bpagem;
+    logic [2:0]  spr_words;
+    logic        spr_dma_more;
     logic        display_window;
 
     agnus_bpldma #(.ECS(ECS), .PLANES((AGA != 0) ? 8 : 6)) u_bpldma (
@@ -231,7 +233,7 @@ module agnus8367 #(
         .dma_addr(bpl_dma_addr),
         .dma_ack(bpl_dma_ack),
         .fetch_plane(fetch_plane),
-        .bpagem(bpagem),
+        .bpagem(bpagem), .spr_words(spr_words),
         .display_window(display_window),
         .diw_active(diw_active), .diw_line(diw_line)
     );
@@ -302,7 +304,7 @@ module agnus8367 #(
             c_cop <= g_cop & ~mem_ack;
             c_blt <= g_blt & ~mem_ack; c_dsk <= g_dsk & ~mem_ack;
             c_aud <= mem_ack ? 4'd0 : g_aud;
-            c_spr <= mem_ack ? 8'd0 : g_spr;
+            c_spr <= (mem_ack && !spr_dma_more) ? 8'd0 : g_spr;
         end else if (mem_ack) begin
             // A bitplane fetch can be more than one word on AGA, and
             // all of its words belong to the slot that was granted --
@@ -310,7 +312,11 @@ module agnus8367 #(
             // other clients fetch one word and are done.
             c_bpl <= c_bpl & bpl_dma_more;
             c_cop <= 1'b0; c_blt <= 1'b0; c_dsk <= 1'b0;
-            c_aud <= 4'd0; c_spr <= 8'd0;
+            c_aud <= 4'd0;
+            // A sprite DATA fetch can be more than one word on AGA for
+            // the same reason a bitplane fetch can, so its slot is held
+            // the same way.
+            c_spr <= spr_dma_more ? c_spr : 8'd0;
         end
     end
 
@@ -364,7 +370,9 @@ module agnus8367 #(
         .vpos(vpos[8:0]), .line_start(line_start),
         .vblank(vblank), .vblend(vblend),
         .dma_ena(spr_dma_ena),
-        .dma_req(spr_dma_req), .dma_ack(spr_ack), .dma_din(mem_din),
+        .words_wide(spr_words),
+        .dma_req(spr_dma_req), .dma_more(spr_dma_more),
+        .dma_ack(spr_ack), .dma_din(mem_din),
         .rga_we(spr_rga_we), .rga_addr(spr_rga_addr),
         .rga_data(spr_rga_data)
     );

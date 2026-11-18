@@ -29,12 +29,13 @@ s = s.replace("""            else if (wr_ctl)
 '
 
 mutate "sprites display without being armed" denise8362/denise_sprites.sv '
-s = s.replace("                if (armed && count == 5\x27d0 && hpos == hstart) begin",
-              "                if (count == 5\x27d0 && hpos == hstart) begin")
+s = s.replace("                if (armed && count == 7\x27d0 && hpos == hstart) begin",
+              "                if (count == 7\x27d0 && hpos == hstart) begin")
 '
 
 mutate "sprites are 15 pixels wide" denise8362/denise_sprites.sv '
-s = s.replace("                    count <= 5\x27d16;", "                    count <= 5\x27d15;")
+s = s.replace("                    count <= 7\x27(wide) * 7\x27d16;",
+              "                    count <= 7\x27(wide) * 7\x27d16 - 7\x27d1;")
 '
 
 mutate "HSTART ignores its low bit from SPRnCTL" denise8362/denise_sprites.sv '
@@ -47,10 +48,22 @@ s = s.replace("            assign attach[n/2] = att;", "            assign attac
 '
 
 mutate "sprite data planes swapped" denise8362/denise_sprites.sv '
-s = s.replace("""                if (wr_data) shift_a <= din;
-                if (wr_datb) shift_b <= din;""",
-"""                if (wr_data) shift_b <= din;
-                if (wr_datb) shift_a <= din;""")
+s = s.replace("""                if (wr_data) begin
+                    shift_a <= WIDTH\x27({shift_a, din});
+                    wc_a    <= (wc_a + 3\x27d1 >= wide) ? 3\x27d0 : wc_a + 3\x27d1;
+                end
+                if (wr_datb) begin
+                    shift_b <= WIDTH\x27({shift_b, din});
+                    wc_b    <= (wc_b + 3\x27d1 >= wide) ? 3\x27d0 : wc_b + 3\x27d1;
+                end""",
+"""                if (wr_data) begin
+                    shift_b <= WIDTH\x27({shift_b, din});
+                    wc_b    <= (wc_b + 3\x27d1 >= wide) ? 3\x27d0 : wc_b + 3\x27d1;
+                end
+                if (wr_datb) begin
+                    shift_a <= WIDTH\x27({shift_a, din});
+                    wc_a    <= (wc_a + 3\x27d1 >= wide) ? 3\x27d0 : wc_a + 3\x27d1;
+                end""")
 '
 
 mutate "all sprites share one register decode" denise8362/denise_sprites.sv '
@@ -59,8 +72,28 @@ s = s.replace("        wire sel   = we & in_block & (spr_n == n[2:0]);",
 '
 
 mutate "active ignores transparency" denise8362/denise_sprites.sv '
-s = s.replace("""        assign active[n]     = (count != 5\x27d0)
-                             & (shift_a[15] | shift_b[15]);""",
-"""        assign active[n]     = (count != 5\x27d0);""")
+s = s.replace("""        assign active[n]     = (count != 7\x27d0)
+                             & (shift_a[tap] | shift_b[tap]);""",
+"""        assign active[n]     = (count != 7\x27d0);""")
 '
+
+# ---- FMODE on a build that has no FMODE ----------------------------------
+#
+# This build has 16-bit shifters, which is every part before AGA, and an
+# ECS part has no FMODE at all. A core that acted on the register here
+# would grow its sprites because software -- or a stray write -- set a
+# bit that does not exist on the hardware.
+# NOT MUTATED: the `WIDTH > 16` guard on the FMODE write, and the
+# `WIDTH <= 16` guard on the width decode. Removing both DOES make this
+# build act on FMODE -- and it cannot change any output, which is worth
+# writing down rather than reporting as a hole. The tap is clamped by
+# the register width, so it stays at bit 15; a 16-bit shifter holds one
+# word; and the pixels past the sixteenth are therefore zeros either
+# way. What the guards buy is that an ECS build has no FMODE flop and
+# no decode AT ALL -- an area property, which `make area` measures and
+# no mutation can. The testbench still checks the visible half: a
+# sprite on this build is sixteen pixels with FMODE $C set.
+#
+# The mutations that bite live in mutants-denise_lisa.sh, against the
+# 64-bit build, where the width is observable.
 mut_summary

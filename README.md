@@ -88,21 +88,22 @@ data wire and a direction cannot be anything but a shift register, and
 subcode and I²S are specified by the drive and the DAC rather than by
 Commodore. So the engines are there and every offset is a parameter.
 
-**What is left in the gaps column** is eleven of the 21 chips, and the
-entries are three different kinds of thing:
+**What is left in the gaps column** is three kinds of thing, and they
+are worth keeping apart because only the first of them is work:
 
-* **Work not done**, with no document missing: Fat(ter) Agnus's sync
-  polarities and HCENTER, Super Denise's ZDCTL/ZDBPSEL, Gayle's PCMCIA
-  card-status pins and IDE strobes, Fat Gary's byte strobes, Ramsey's
-  DMA counter, Super Buster's bus locking and quick interrupts,
-  Amber's line buffers and field weaving, the DMAC's 32-bit bus,
-  Alice's sprite fetch width, Budgie's `DRA(0)`. Each is named in its
-  chip's doc with what it would take.
+* **Work not done**, with no document missing: Fat(ter) Agnus's
+  BEAMCON0 sync polarities and HCENTER, and Budgie's `DRA(0)`. Each is
+  named in its chip's doc with what it would take.
 * **Blocked on a document that does not exist**: the *addresses* in
-  Akiko's CD register map, and which port bits of the keyboard MCU
-  carry KCLK and KDAT (that one is in the mask ROM).
-* **Not gaps at all but unverified facts**, which the roadmap now keeps
-  in a separate category — a pin's direction, a clock edge, a window's
+  Akiko's CD register map; the *bit positions* of Super Denise's
+  ZDCTL/ZDBPSEL; Ramsey's `/DMAEN`, which the Developer Notes mark
+  "Reserved"; the DMAC's `IO_DX`; Amber's `FIELD0-2`; and which port
+  bits of the keyboard MCU carry KCLK and KDAT (that one is in the mask
+  ROM). Four of these moved here from the list above when the claim
+  they rested on turned out to have no source — which is a result, not
+  a retreat: a guess baked into RTL is worse than a gap.
+* **Not gaps at all but unverified facts**, which the roadmap keeps in
+  a separate category — a pin's direction, a clock edge, a window's
   position in colour clocks. No amount of RTL settles those; they need
   a scope.
 

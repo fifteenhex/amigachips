@@ -203,6 +203,31 @@ int main(int argc, char **argv) {
     ckx("reset stops every sprite", top->sprdat, 0);
     ckx("and detaches every pair", top->attach, 0);
 
+    printf("\nthe wide sprite fetch: FMODE 3..2\n");
+    // An AGA sprite is still sixteen sprite-pixels wide, but at the
+    // super-hires rate each is a quarter the width -- so covering the
+    // same screen distance takes four times the data. Alice sends the
+    // extra words as SUCCESSIVE writes to the same register and this
+    // module assembles them.
+    //
+    // This build has 16-bit shifters (WIDTH defaults to 16), so FMODE
+    // must do NOTHING here: a sprite is sixteen pixels however the
+    // register is set. That is the check -- an ECS part has no FMODE
+    // and must not grow sprites because software wrote one.
+    reset_chip();
+    wr(0x1FC, 0x000C);                   // FMODE: ask for four words
+    arm(0, 50, 0xFFFF, 0xFFFF);
+    set_hpos(50);
+    {
+        int on = 0;
+        for (int i = 0; i < 80; i++) {
+            if ((top->sprdat & 0x3) != 0) on++;
+            (void)next_pixel();
+        }
+        ckx("sixteen pixels, whatever FMODE says on a 16-bit build",
+            on, 16);
+    }
+
     printf("\n%s: %d failure(s)\n", fails ? "FAILED" : "passed", fails);
     delete top;
     return fails ? 1 : 0;

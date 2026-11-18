@@ -39,8 +39,12 @@ static void ckx(const char *w, int got, int want) {
 // What the engine wrote, by register, for sprite 0 -- and the address
 // of the last write, so the other seven can be told apart from it.
 static int w_pos, w_ctl, w_data, w_datb, n_writes, last_addr;
+// ...and the whole sequence of them, which is what a wide fetch needs:
+// one register written several times over is only visible as an order.
+static int seq_addr[32], seq_data[32], n_seq;
 static void clear_writes() {
     w_pos = w_ctl = w_data = w_datb = -1; n_writes = 0; last_addr = -1;
+    n_seq = 0;
 }
 
 static void clk1() {
@@ -48,6 +52,11 @@ static void clk1() {
     if (top->rga_we) {
         n_writes++;
         last_addr = top->rga_addr;
+        if (n_seq < 32) {
+            seq_addr[n_seq] = top->rga_addr;
+            seq_data[n_seq] = top->rga_data;
+            n_seq++;
+        }
         switch (top->rga_addr - (0x140 >> 1)) {
             case 0: w_pos  = top->rga_data; break;
             case 1: w_ctl  = top->rga_data; break;
@@ -112,9 +121,59 @@ static void reset_chip() {
     top->rst = 1; top->we = 0; top->addr = 0; top->din = 0;
     top->vpos = 0; top->line_start = 0; top->vblank = 1; top->vblend = 0;
     top->dma_ena = 0; top->dma_ack = 0; top->dma_din = 0;
+    // One word a DATA fetch, which is every part before AGA.
+    top->words_wide = 1;
     clear_writes();
     clk1(); clk1();
     top->rst = 0; clk1();
+}
+
+// A line served WORD BY WORD, following `dma_more`: the allocator holds
+// the slot for as long as the engine says the fetch is not finished,
+// which is how a wide fetch gets its extra words. Records, per word,
+// whether `dma_more` was asserted while that word was being taken.
+static int n_words, more_at[32];
+// `dma_more` seen while NO sprite is being acked. It must never be
+// asserted there: the signal says "the slot that was granted is not
+// finished", and with nothing granted there is no slot to hold -- a
+// core that asserted it anyway would keep the memory pointed at a
+// sprite through somebody else's cycle.
+static int more_idle;
+
+// `w1` and `w2` are the first two words returned, for a line whose
+// control pair sets up the lines that follow; the rest are counted up
+// from $1000 so the ORDER of a wide fetch is visible in the data.
+static void wide_line(int vpos, bool vblank, bool vblend,
+                      int w1 = -1, int w2 = -1, int which = 0) {
+    top->vpos = vpos; top->vblank = vblank; top->vblend = vblend;
+    top->line_start = 1; top->eval();
+    clk1();
+    top->line_start = 0; top->eval();
+    clear_writes();
+    n_words = 0;
+    more_idle = 0;
+    while (n_words < 32 && (top->dma_req & (1 << which))) {
+        top->dma_ack = (uint8_t)(1 << which);
+        top->dma_din = (uint16_t)((n_words == 0 && w1 >= 0) ? w1
+                                : (n_words == 1 && w2 >= 0) ? w2
+                                : 0x1000 + n_words);
+        top->eval();
+        more_at[n_words] = top->dma_more;
+        clk1();
+        n_words++;
+        top->dma_ack = 0; top->eval();
+        if (top->dma_more) more_idle++;
+        clk1();
+        if (top->dma_more) more_idle++;
+    }
+    for (int i = 0; i < 4; i++) clk1();
+}
+
+// The `dma_more` pattern as a bit string, oldest word first.
+static int more_pattern() {
+    int p = 0;
+    for (int i = 0; i < n_words; i++) p |= (more_at[i] ? 1 : 0) << i;
+    return p;
 }
 
 int main(int argc, char **argv) {
@@ -295,6 +354,91 @@ int main(int argc, char **argv) {
     ckx("sprite 7's second word goes to SPR7DATB",
         last_addr, (0x146 + 8 * 7) >> 1);
     ck("and not to sprite 0's", last_addr != ((0x146) >> 1));
+
+
+    // ---- the WIDE SPRITE FETCH (FMODE 3..2) ----------------------------------
+    //
+    // An AGA sprite is the same sixteen sprite-pixels wide, but at the
+    // super-hires pixel rate each one is a quarter the width -- so
+    // covering the same screen distance needs two or four times the
+    // data. The extra words belong to the SLOT THAT WAS GRANTED, which
+    // is what `dma_more` holds, and they go to the SAME REGISTER, which
+    // Denise assembles: see rtl/denise8362/denise_sprites.sv.
+    printf("\nthe wide sprite fetch\n");
+    reset_chip();
+    top->dma_ena = 1; top->eval();
+    top->words_wide = 4; top->eval();
+    // Pick the list up first, so the following lines are data lines.
+    line(25, true, true, (uint16_t)(40 << 8), (uint16_t)(200 << 8));
+
+    wide_line(40, false, false);
+    ckx("four words a half: eight words on a data line", n_words, 8);
+    // The slot is held through every word but the last of each fetch,
+    // so the pattern is three held then released, twice over.
+    ckx("the slot is held for all but the last word of each fetch",
+        more_pattern(), 0b01110111);
+    ckx("the first four words are all SPR0DATA",
+        (seq_addr[0] == (0x144 >> 1)) + (seq_addr[1] == (0x144 >> 1))
+      + (seq_addr[2] == (0x144 >> 1)) + (seq_addr[3] == (0x144 >> 1)), 4);
+    ckx("and the second four all SPR0DATB",
+        (seq_addr[4] == (0x146 >> 1)) + (seq_addr[5] == (0x146 >> 1))
+      + (seq_addr[6] == (0x146 >> 1)) + (seq_addr[7] == (0x146 >> 1)), 4);
+    // Successive words, in the order fetched: Denise assembles them
+    // newest-at-the-bottom, so the ORDER is the whole content.
+    ckx("the words arrive in the order they were fetched",
+        (seq_data[0] == 0x1000) && (seq_data[3] == 0x1003), 1);
+    ckx("and the slot is not held when no sprite was granted",
+        more_idle, 0);
+
+    // Two words a fetch is the other wide code.
+    top->words_wide = 2; top->eval();
+    wide_line(41, false, false);
+    ckx("two words a half: four words on a data line", n_words, 4);
+    ckx("with the slot held once in each fetch", more_pattern(), 0b0101);
+
+    // And one is the width every part before AGA has.
+    top->words_wide = 1; top->eval();
+    wide_line(42, false, false);
+    ckx("one word a half: two words, as it always was", n_words, 2);
+    ckx("and the slot is never held", more_pattern(), 0b00);
+
+    // ...and it is THE GRANTED SPRITE's fetch that is counted, not
+    // sprite 0's. Eight sprites fetch through one slot allocator, and a
+    // core that watched a fixed one would hold the memory for a sprite
+    // that was not asking -- or let go in the middle of the one that
+    // was.
+    reset_chip();
+    top->dma_ena = 1; top->eval();
+    top->words_wide = 4; top->eval();
+    line_for(7, 25, true, true, (uint16_t)(40 << 8), (uint16_t)(200 << 8));
+    wide_line(40, false, false, -1, -1, 7);
+    ckx("sprite 7 fetches four words a half too", n_words, 8);
+    ckx("with the slot held for its own fetch",
+        more_pattern(), 0b01110111);
+    ckx("and sprite 7's words go to sprite 7's registers",
+        seq_addr[0], (0x144 + 8 * 7) >> 1);
+
+    // ---- THE CONTROL WORDS ARE ALWAYS ONE WORD EACH --------------------------
+    //
+    // SPRxPOS and SPRxCTL are 16-bit registers and a wide DATA fetch
+    // does not change that. A core that applied the width to a control
+    // line would read four words of the sprite list as one position --
+    // which is three words of somebody else's sprite.
+    printf("\nthe control words are one word each, however wide the data\n");
+    reset_chip();
+    top->dma_ena = 1; top->eval();
+    top->words_wide = 4; top->eval();
+    // The last line of vertical blank, where the list is picked up:
+    // VSTART 40, VSTOP 200, so the lines after it are data lines.
+    wide_line(25, true, true, 40 << 8, 200 << 8);
+    ckx("a control line fetches two words and no more", n_words, 2);
+    ckx("and the slot is never held", more_pattern(), 0b00);
+    ckx("the first is SPR0POS", seq_addr[0], 0x140 >> 1);
+    ckx("and the second SPR0CTL", seq_addr[1], 0x142 >> 1);
+    // ...and the NEXT line, which is a data line, is wide again: the
+    // width comes back after the control pair, not once a frame.
+    wide_line(40, false, false);
+    ckx("the data line that follows is wide", n_words, 8);
 
     printf("\n%s: %d failure(s)\n", fails ? "FAILED" : "passed", fails);
     delete top;

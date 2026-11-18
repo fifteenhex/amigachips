@@ -134,6 +134,57 @@ mutate "the chip level holds the bitplane client for ever" agnus8367/agnus8367.s
 s = s.replace("            c_bpl <= c_bpl & bpl_dma_more;", "            c_bpl <= c_bpl;")
 '
 
+# ---- FMODE 3..2: the WIDE SPRITE FETCH -----------------------------------
+#
+# The sprites have their own width field, and every mutation here is a
+# machine whose sprites fetch the wrong amount of data: too little and
+# three quarters of a wide sprite is missing, too much and the fetch
+# runs into the next entry of the sprite list.
+
+mutate "the sprite fetch is always one word" agnus8367/agnus_bpldma.sv '
+s = s.replace("""            unique case (fmode[3:2])
+                2\x27b00: spr_words = 3\x27d1;""",
+"""            unique case (fmode[3:2])
+                2\x27b00: spr_words = 3\x27d1;
+                default: spr_words = 3\x27d1;""").replace("""                2\x27b01: spr_words = 3\x27d2;   // both codes are a 32-bit
+                2\x27b10: spr_words = 3\x27d2;   // sprite fetch
+                2\x27b11: spr_words = 3\x27d4;
+""", "")
+'
+
+mutate "a 64-bit sprite fetch is read as 32-bit" agnus8367/agnus_bpldma.sv '
+s = s.replace("                2\x27b11: spr_words = 3\x27d4;",
+              "                2\x27b11: spr_words = 3\x27d2;")
+'
+
+# The two halves of FMODE are separate fields. A core that took the
+# sprite width from the bitplane bits looks right whenever software sets
+# both the same -- which is most of the time, and not all of it.
+mutate "the sprites take the bitplane width field" agnus8367/agnus_bpldma.sv '
+s = s.replace("            unique case (fmode[3:2])", "            unique case (fmode[1:0])")
+'
+
+mutate "the chip level does not hold the slot for a wide sprite fetch" agnus8367/agnus8367.sv '
+s = s.replace("            c_spr <= spr_dma_more ? c_spr : 8\x27d0;",
+              "            c_spr <= 8\x27d0;")
+'
+
+mutate "the chip level holds the sprite client for ever" agnus8367/agnus8367.sv '
+s = s.replace("            c_spr <= spr_dma_more ? c_spr : 8\x27d0;",
+              "            c_spr <= c_spr;")
+'
+
+# NOT MUTATED: the grant-cycle branch, `c_spr <= (mem_ack &&
+# !spr_dma_more) ? 8\x27d0 : g_spr`. Dropping the `!spr_dma_more` test
+# there can only matter for a memory that answers IN THE CYCLE THE SLOT
+# IS GRANTED and a sprite fetch that is wider than one word, and no
+# build in this project has both: Alice has the wide fetch and a DRAM
+# controller that needs several clocks, and the external-memory ECS part
+# has a zero-latency testbench memory and no wide fetch at all. The
+# equivalent bitplane line has no mutation for the same reason. The
+# branch is written the careful way round regardless, because a build
+# with both is a parameter change and not a redesign.
+
 # ---- FMODE ---------------------------------------------------------------
 
 mutate "FMODE is not writable" agnus8367/agnus_alice.sv '

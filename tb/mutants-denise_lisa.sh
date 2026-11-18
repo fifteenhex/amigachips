@@ -332,4 +332,47 @@ s = s.replace("""                latch[p]  <= wide ? SW\x27({latch[p], din_hi, d
 """                latch[p]  <= SW\x27({latch[p], din});""")
 '
 
+# ---- the WIDE SPRITE FETCH (FMODE 3..2) ----------------------------------
+#
+# Lisa assembles a wide sprite\x27s words the way it assembles a wide
+# bitplane\x27s, and this is the build where the shifters are 64 bits and
+# the width is visible at all. The one that matters most is the TAP: a
+# fetch is assembled newest-at-the-bottom, so a narrow fetch on a wide
+# build sits in the LOW sixteen bits -- and a core that always read the
+# top of the register would show every ECS-style sprite as 48 blank
+# pixels followed by its data.
+
+mutate "the tap is the top of the register, not of the fetch" denise8362/denise_sprites.sv '
+s = s.replace("    wire [TW-1:0] tap = TW\x27(7\x27(wide) * 7\x27d16 - 7\x27d1);",
+              "    wire [TW-1:0] tap = TW\x27(WIDTH - 1);")
+'
+
+mutate "a wide sprite shows sixteen pixels" denise8362/denise_sprites.sv '
+s = s.replace("                    count <= 7\x27(wide) * 7\x27d16;",
+              "                    count <= 7\x27d16;")
+'
+
+mutate "a wide sprite shows the whole register however little was fetched" denise8362/denise_sprites.sv '
+s = s.replace("                    count <= 7\x27(wide) * 7\x27d16;",
+              "                    count <= 7\x27(WIDTH);")
+'
+
+mutate "the sprite width is read from the bitplane field of FMODE" denise8362/denise_sprites.sv '
+s = s.replace("            unique case (fmode_s[3:2])", "            unique case (fmode_s[1:0])")
+'
+
+mutate "a 64-bit sprite fetch is read as 32-bit" denise8362/denise_sprites.sv '
+s = s.replace("                2\x27b11: wide = 3\x27d4;", "                2\x27b11: wide = 3\x27d2;")
+'
+
+mutate "each word of a fetch overwrites the last" denise8362/denise_sprites.sv '
+s = s.replace("                    shift_a <= WIDTH\x27({shift_a, din});",
+              "                    shift_a <= WIDTH\x27(din);")
+'
+
+mutate "the sprites do not see FMODE at all" denise8362/denise_sprites.sv '
+s = s.replace("        else if (we && addr == A_FMODE_S[8:1] && WIDTH > 16)",
+              "        else if (1\x27b0)")
+'
+
 mut_summary

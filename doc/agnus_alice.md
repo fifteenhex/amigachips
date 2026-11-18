@@ -132,9 +132,36 @@ and one of them provokes it deliberately to prove the report works.
 
 ## Open questions
 
-1. **Whether Alice's sprite fetches widen with FMODE too.** FMODE bits
-   3..2 are the sprite fetch mode; the bitplane fetch is implemented
-   and the sprite one is not.
+1. ~~**Whether Alice's sprite fetches widen with FMODE too.**~~
+   **Implemented.** FMODE bits 3..2 are the sprite fetch width and they
+   work exactly as bits 1..0 do for a bitplane: a sprite is still
+   sixteen sprite-pixels wide, but at the super-hires pixel rate each
+   one is a quarter the width, so covering the same screen distance
+   takes two or four times the data.
+
+   Both halves of the chip are involved and the split is the same as
+   the bitplanes': `agnus_bpldma.sv` decodes the field (`spr_words`),
+   `agnus_sprdma.sv` counts the words of the current fetch off and
+   raises `dma_more` while there are more to come, and `agnus8367.sv`
+   holds the granted slot's selection until the last of them -- the
+   extra words belong to the slot that was granted, not to whoever
+   would have had the next one. Lisa assembles them: see
+   [denise_lisa.md](denise_lisa.md).
+
+   **The control words do not widen.** SPRxPOS and SPRxCTL are 16-bit
+   registers whatever FMODE says, and only the DATA is wide. A core
+   that applied the width to a control line would read three words of
+   the next entry in the sprite list as part of this one's position.
+   `agnus_sprdma.sv` loads the per-sprite word count as `1` on a
+   control line and as `words_wide` on a data line, and both the unit
+   testbench and `tb_agnus_alice.cpp` check it: a control line fetches
+   two words with FMODE $C set, and the data line that follows fetches
+   eight.
+
+   Measured, not reasoned about: `tb_agnus_alice.cpp` counts the writes
+   to SPR0DATA and SPR0DATB over a frame -- 19 words with FMODE 0, 38
+   with a 32-bit fetch, 76 with a 64-bit one -- and checks that setting
+   the **bitplane** field leaves the sprites at 19.
 2. ~~**BPAGEM** (FMODE bit 15): chip RAM page mode.~~ **Implemented.**
    `agnus_bpldma.sv` decodes the bit, `agnus8367.sv` resolves it
    against *which client* was granted the slot — a copper MOVE or a

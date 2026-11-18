@@ -110,6 +110,41 @@ the alignment is then zero — a shift of 48 into a 16-bit register
 empties it, which is what the OCS suite caught the moment this was
 written the other way round.
 
+## FMODE 3..2: the wide SPRITE fetch
+
+The other half of FMODE, and a separate field for a reason. A sprite is
+**sixteen sprite-pixels wide whatever the width is**: at the
+super-hires pixel rate each one is a quarter the width of a lores
+pixel, so covering the same screen distance takes four times the data.
+So a wide sprite is not a wider sprite — it is the same sprite drawn at
+a finer rate, and the fetch supplies what that costs.
+
+`denise_sprites.sv` is parameterised on the shifter width — 16 on OCS
+and ECS, where there is no FMODE at all, and 64 here — and assembles
+successive writes to SPRxDATA and SPRxDATB exactly as the bitplanes
+assemble theirs. Alice sends them as successive writes to the same
+register; see [agnus_alice.md](agnus_alice.md).
+
+**The tap follows the width FETCHED, not the width of the register,**
+and this is the one that has to be right. Words assemble
+newest-at-the-bottom, so after a fetch of *n* words the first pixel
+sits at bit *16n - 1* — which for a one-word fetch on a 64-bit build is
+**bit 15 and not bit 63**. A core that always read the top of the
+register would show every ECS-style sprite as 48 blank pixels followed
+by its data, and nothing but a 64-bit build could see it: that is what
+the first version of this did, and `tb_denise_lisa.cpp` caught it on
+the first run.
+
+The measurement is in **pixels shown**, which is the only thing that
+can tell the widths apart: 16 with FMODE 0, 32 with either 32-bit code,
+64 with FMODE $C — and 16 again when the width is written into the
+**bitplane** field instead, because the two fields are separate.
+
+A 16-bit build must ignore FMODE entirely rather than merely never
+being given a wide fetch, since the register is writable by anything
+that can reach $1FC; `tb_denise_sprites.cpp` checks that a sprite on
+such a build is sixteen pixels with FMODE $C set.
+
 ## The sprites' palette offsets
 
 **ESPRM and OSPRM** are BPLCON4's two nibbles, and they are the **high

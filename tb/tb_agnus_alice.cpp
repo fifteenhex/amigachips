@@ -17,10 +17,10 @@
 //
 //   * 2 MB of chip RAM, so nothing wraps below that.
 //
-//   * FMODE, which is STORED AND NOT ACTED ON -- see
-//     doc/agnus_alice.md. Tested as such, deliberately: a register that
-//     reads back is what software checks, and the gap is recorded
-//     rather than disguised.
+//   * FMODE: the WIDE FETCH, for bitplanes (bits 1..0) and for sprites
+//     (bits 3..2), and BPAGEM (bit 15). A 64-bit fetch is four words of
+//     one plane in the slot a single word used to take, which is where
+//     AGA's bandwidth comes from.
 //
 // SPDX-License-Identifier: GPL-2.0-only
 // Copyright (C) 2026 amigachips contributors
@@ -65,6 +65,10 @@ static int writes, overruns, line_starts;
 // which is what latches it. A sample taken while /RAS is low gets the
 // column instead, and one taken later gets wherever the pointer has
 // advanced to.
+// Writes to sprite 0's DATA and DATB registers: the wide sprite fetch
+// is several writes to the SAME register, so counting them is the only
+// way to see the width from outside.
+static int spr_data_writes, spr_datb_writes, spr_pos_writes, spr_ctl_writes;
 static int first_row = -1;
 static int prev_ras = 1;
 static std::set<int> rows_seen;
@@ -113,6 +117,10 @@ static void clk1(bool cck) {
     if (top->line_start) { line_starts++; line_no++; }
     if (top->rga_we) {
         int a = top->rga_addr;
+        if (a == (0x140 >> 1)) spr_pos_writes++;
+        if (a == (0x142 >> 1)) spr_ctl_writes++;
+        if (a == (0x144 >> 1)) spr_data_writes++;
+        if (a == (0x146 >> 1)) spr_datb_writes++;
         if (a >= (0x110 >> 1) && a <= (0x11E >> 1)) {
             planes_written.insert(a - (0x110 >> 1));
             write_order.push_back(a - (0x110 >> 1));
@@ -165,6 +173,8 @@ static void reset_chip() {
     planes_written.clear(); write_order.clear(); rows_seen.clear();
     row_of_plane.clear(); line_of_fetch.clear(); row_queue.clear(); line_no = 0;
     last_write_addr = -1; writes = 0; overruns = 0; line_starts = 0;
+    spr_data_writes = spr_datb_writes = 0;
+    spr_pos_writes = spr_ctl_writes = 0;
     first_row = -1; prev_ras = 1;
     clk1(false); clk1(false);
     top->rst = 0; clk1(false);
@@ -401,12 +411,11 @@ int main(int argc, char **argv) {
 
     // ---- FMODE ---------------------------------------------------------------
     //
-    // A RECORDED GAP, tested as one. FMODE is the wide fetch and the
-    // wide fetch needs a 32-bit chip RAM bus, which this core does not
-    // have; so the register is stored and read back and the machine
-    // behaves as though it were zero. Software's first act is to read
-    // it, so that much must work.
-    printf("\nFMODE: stored, read back, and not acted on\n");
+    // FMODE is the wide fetch: bits 1..0 for the bitplanes, 3..2 for
+    // the sprites, 15 for page mode. It is stored and read back first,
+    // because software's first act is to read it, and then each field
+    // is measured in the amount actually fetched.
+    printf("\nFMODE: stored and read back\n");
     reset_chip();
     ckx("FMODE reads zero after reset", rd(A_FMODE), 0x0000);
     wr(A_FMODE, 0x0003);
@@ -418,8 +427,9 @@ int main(int argc, char **argv) {
     // It must not swallow other registers' reads.
     ck("and VPOSR still answers", (rd(A_VPOSR) >> 8) != 0);
 
-    // With FMODE set, the fetch is unchanged -- which is the gap, said
-    // out loud. One word per plane per pass, as in FMODE 0.
+    // The amount fetched, counted. FMODE 0 is the measurement FMODE 3
+    // is compared against, so it is taken first and under the same
+    // conditions.
     CLKS_PER_CCK = 32;
     reset_chip();
     set_up_display(2);
@@ -521,6 +531,75 @@ int main(int argc, char **argv) {
            rows_seen.size() > 1);
         ckx("and the first fetch of the frame was at word 0", first_row, 0);
     }
+    // ---- THE WIDE SPRITE FETCH (FMODE 3..2) ----------------------------------
+    //
+    // The other half of FMODE, and a separate field for a reason: a
+    // sprite is the same sixteen sprite-pixels wide however wide the
+    // fetch is, but at the super-hires pixel rate each one is a quarter
+    // the width, so covering the same screen distance takes four times
+    // the data. The extra words go to the SAME REGISTER -- Lisa
+    // assembles them, see rtl/denise8362/denise_sprites.sv -- so the
+    // only way to see the width from outside is to COUNT THE WRITES.
+    //
+    // The sprite list comes from memory, and this harness answers every
+    // read with one constant: $2802 gives VSTART 40 (POS bits 15..8)
+    // and VSTOP 296 (CTL bits 15..8 plus bit 1 as its ninth), so the
+    // sprite starts well after the list is picked up and runs to the
+    // bottom of the screen.
+    printf("\nthe wide sprite fetch\n");
+    CLKS_PER_CCK = 40;
+
+    auto sprite_fetch = [&](uint16_t fmode) {
+        reset_chip();
+        top->mem_din = 0x2802;           // VSTART 40, VSTOP 296
+        wr(A_FMODE, fmode);
+        wr(A_BPLCON0, 0x0000);           // no bitplanes: only sprites fetch
+        wr(A_DMACON, SET | DMAEN | 0x0020);   // SPREN, not BPLEN
+        for (int i = 0; i < 227 * 60; i++) colour();
+    };
+
+    sprite_fetch(0x0000);
+    int narrow_data = spr_data_writes, narrow_datb = spr_datb_writes;
+    int narrow_ctl  = spr_ctl_writes;
+    printf("       FMODE 0: %d DATA, %d DATB, %d POS, %d CTL\n",
+           narrow_data, narrow_datb, spr_pos_writes, spr_ctl_writes);
+    ck("with FMODE 0 the sprite fetched its data", narrow_data > 4);
+    ckx("one DATA word per line, as it always was",
+        narrow_data == narrow_datb, 1);
+    ckx("and nothing overran the memory", overruns, 0);
+
+    sprite_fetch(0x000C);                // FMODE 3 in the SPRITE field
+    printf("       FMODE $C: %d DATA, %d DATB, %d POS, %d CTL\n",
+           spr_data_writes, spr_datb_writes, spr_pos_writes,
+           spr_ctl_writes);
+    ck("a 64-bit sprite fetch takes four times as much data",
+       spr_data_writes >= narrow_data * 7 / 2
+       && spr_data_writes <= narrow_data * 9 / 2);
+    ckx("both halves of the sprite widen together",
+        spr_data_writes == spr_datb_writes, 1);
+    // THE CONTROL WORDS DO NOT WIDEN. SPRxPOS and SPRxCTL are 16-bit
+    // registers whatever FMODE says, and a core that applied the width
+    // to them would read three words of the next sprite's list as part
+    // of this one's position.
+    ckx("and the control words are still one word each",
+        spr_ctl_writes, narrow_ctl);
+    ckx("with nothing overrunning the memory", overruns, 0);
+
+    sprite_fetch(0x0004);                // a 32-bit sprite fetch
+    printf("       FMODE $4: %d DATA words\n", spr_data_writes);
+    ck("a 32-bit sprite fetch takes twice as much",
+       spr_data_writes >= narrow_data * 3 / 2
+       && spr_data_writes <= narrow_data * 5 / 2);
+
+    // ...and the BITPLANE field must not widen a sprite. The two fields
+    // are separate, and software sets a bitplane burst without wanting
+    // its sprites to change.
+    sprite_fetch(0x0003);
+    printf("       FMODE 3 in the bitplane bits: %d DATA words\n",
+           spr_data_writes);
+    ckx("the bitplane width leaves the sprites alone",
+        spr_data_writes, narrow_data);
+
     // ---- BPAGEM: chip RAM page mode -------------------------------------------
     //
     // FMODE bit 15. A DRAM access is a row and then a column, and a row

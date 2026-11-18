@@ -91,15 +91,11 @@ module agnus_bpldma #(
     // here rather than re-derived.
     output var logic         bpagem,
 
-    // FMODE bits 3..2, the SPRITE fetch width, are NOT brought out
-    // here, and that is deliberate rather than an omission: widening a
-    // sprite fetch needs the slot allocator to hold the slot and Lisa
-    // to have wide sprite shifters, exactly as the bitplane fetch
-    // needed both halves. Half of it would be worse than none -- the
-    // extra words would arrive and overwrite SPRxDATA. It stays a
-    // recorded gap in doc/agnus_alice.md; what this file fixes is
-    // which bits it is, which the project had recorded as 3..2 and is
-    // followed here.
+    // FMODE bits 3..2, the SPRITE fetch width -- the same three widths
+    // as the bitplane fetch and the same reason. Brought out for
+    // agnus_sprdma, which holds its slot for the extra words exactly
+    // as the bitplane engine does.
+    output var logic [2:0]   spr_words,
 
     output var logic         display_window,  // for the DMA allocator
     output var logic         diw_active,      // for Denise: both axes
@@ -146,6 +142,19 @@ module agnus_bpldma #(
     // Only an AGA part has it, for the same reason it is the only one
     // with a wide fetch: there is nothing to page through otherwise.
     assign bpagem = (PLANES >= 8) & fmode[15];
+
+    always_comb begin
+        if (PLANES < 8)
+            spr_words = 3'd1;
+        else begin
+            unique case (fmode[3:2])
+                2'b00: spr_words = 3'd1;
+                2'b01: spr_words = 3'd2;   // both codes are a 32-bit
+                2'b10: spr_words = 3'd2;   // sprite fetch
+                2'b11: spr_words = 3'd4;
+            endcase
+        end
+    end
 
     // THE DISPLAY WINDOW'S HIGH BITS, which on OCS are not stored
     // anywhere: the hardware makes them up (see the +256 rule above).

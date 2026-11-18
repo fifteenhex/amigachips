@@ -33,7 +33,22 @@
 
 `default_nettype none
 
-module denise_sprites (
+// THE WIDE SPRITE FETCH (FMODE 3..2). An AGA sprite is still sixteen
+// sprite-pixels wide, but at the super-hires pixel rate each is a
+// quarter the width -- so covering the same screen distance takes four
+// times the data, which is what the wide fetch supplies. Alice sends
+// the extra words as SUCCESSIVE WRITES to the same register, exactly
+// as it does for a wide bitplane fetch, and this module assembles
+// them: see rtl/denise8362/denise_bitplanes.sv for the other instance
+// of the same mechanism.
+//
+// `WIDTH` is the widest a build supports: 16 on OCS and ECS, where
+// there is no FMODE at all, and 64 on AGA. `wide` says how many words
+// a fetch actually is, and a sprite shown at that width shows that
+// many pixels.
+module denise_sprites #(
+    parameter int WIDTH = 16
+) (
     input  var logic        clk,
     input  var logic        rst,
 
@@ -49,6 +64,37 @@ module denise_sprites (
     output var logic [7:0]  active       // this sprite covers this pixel
 );
 
+    // FMODE is decoded HERE rather than passed in, which is the same
+    // arrangement denise_bitplanes.sv uses for its own half of the
+    // register: both halves of this chip see the register bus, so
+    // plumbing a width through the parent would be a wire where a
+    // decode already is.
+    localparam logic [8:0] A_FMODE_S = 9'h1FC;
+
+    logic [15:0] fmode_s;
+    always_ff @(posedge clk) begin
+        if (rst)
+            fmode_s <= 16'd0;
+        else if (we && addr == A_FMODE_S[8:1] && WIDTH > 16)
+            fmode_s <= din;
+    end
+
+    // Bits 3..2: one, two or four words a DATA fetch. A build with
+    // 16-bit shifters has no FMODE and is always one.
+    logic [2:0] wide;
+    always_comb begin
+        if (WIDTH <= 16)
+            wide = 3'd1;
+        else begin
+            unique case (fmode_s[3:2])
+                2'b00: wide = 3'd1;
+                2'b01: wide = 3'd2;
+                2'b10: wide = 3'd2;
+                2'b11: wide = 3'd4;
+            endcase
+        end
+    end
+
     localparam logic [8:0] A_SPR0POS = 9'h140;
 
     // $140..$17F is the sprite block: addr[8:6] picks it out, addr[5:3]
@@ -62,8 +108,11 @@ module denise_sprites (
 
     for (genvar n = 0; n < 8; n++) begin : g_spr
         logic [8:0]  hstart;
-        logic [15:0] shift_a, shift_b;
-        logic [4:0]  count;     // 0 = idle, else pixels left + 1
+        logic [WIDTH-1:0] shift_a, shift_b;
+        // Words of this fetch assembled so far, per half.
+        logic [2:0]       wc_a, wc_b;
+        // Wide enough for 64 pixels on AGA, not just 16.
+        logic [6:0]  count;     // 0 = idle, else pixels left + 1
         logic        armed;
 
         wire sel   = we & in_block & (spr_n == n[2:0]);
@@ -94,28 +143,54 @@ module denise_sprites (
 
         always_ff @(posedge clk) begin
             if (rst) begin
-                shift_a <= 16'd0;
-                shift_b <= 16'd0;
-                count   <= 5'd0;
+                shift_a <= '0;
+                shift_b <= '0;
+                wc_a    <= 3'd0;
+                wc_b    <= 3'd0;
+                count   <= 7'd0;
             end else begin
-                if (wr_data) shift_a <= din;
-                if (wr_datb) shift_b <= din;
+                // ASSEMBLED FROM SUCCESSIVE WRITES, newest at the
+                // bottom: the first word of a fetch is the leftmost
+                // pixels, so it has to end up at the top of the
+                // shifter by the time the last word arrives.
+                if (wr_data) begin
+                    shift_a <= WIDTH'({shift_a, din});
+                    wc_a    <= (wc_a + 3'd1 >= wide) ? 3'd0 : wc_a + 3'd1;
+                end
+                if (wr_datb) begin
+                    shift_b <= WIDTH'({shift_b, din});
+                    wc_b    <= (wc_b + 3'd1 >= wide) ? 3'd0 : wc_b + 3'd1;
+                end
 
-                if (armed && count == 5'd0 && hpos == hstart) begin
-                    // The beam has arrived: display 16 pixels.
-                    count <= 5'd16;
-                end else if (pix_en && count != 5'd0) begin
-                    shift_a <= {shift_a[14:0], 1'b0};
-                    shift_b <= {shift_b[14:0], 1'b0};
-                    count   <= count - 5'd1;
+                if (armed && count == 7'd0 && hpos == hstart) begin
+                    // The beam has arrived: display as many pixels as
+                    // the fetch supplied, sixteen per word.
+                    count <= 7'(wide) * 7'd16;
+                end else if (pix_en && count != 7'd0) begin
+                    shift_a <= {shift_a[WIDTH-2:0], 1'b0};
+                    shift_b <= {shift_b[WIDTH-2:0], 1'b0};
+                    count   <= count - 7'd1;
                 end
             end
         end
 
-        assign sprdat[2*n]   = (count != 5'd0) ? shift_a[15] : 1'b0;
-        assign sprdat[2*n+1] = (count != 5'd0) ? shift_b[15] : 1'b0;
-        assign active[n]     = (count != 5'd0)
-                             & (shift_a[15] | shift_b[15]);
+        // THE TAP FOLLOWS THE WIDTH ACTUALLY FETCHED, not the widest
+        // the build supports. Words are assembled newest-at-the-bottom,
+        // so after a fetch of `wide` words the first pixel sits at bit
+        // `wide*16 - 1` -- which for a one-word fetch on a 64-bit build
+        // is bit 15 and not bit 63. Tapping the top of the register
+        // instead would show a 16-bit sprite as 48 blank pixels
+        // followed by its data, which is what the first version of this
+        // did and what Lisa's own testbench caught at once.
+        // Sized to the register, so a 16-bit build indexes with four
+        // bits and a 64-bit one with six.
+        localparam int TW = (WIDTH > 1) ? $clog2(WIDTH) : 1;
+        wire [TW-1:0] tap = TW'(7'(wide) * 7'd16 - 7'd1);
+
+        assign sprdat[2*n]   = (count != 7'd0) ? shift_a[tap] : 1'b0;
+        assign sprdat[2*n+1] = (count != 7'd0) ? shift_b[tap] : 1'b0;
+        assign active[n]     = (count != 7'd0)
+                             & (shift_a[tap] | shift_b[tap]);
 
         // The ATT bit on the ODD sprite of a pair is the one that
         // counts; the even sprite's is not stored because it does

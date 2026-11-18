@@ -178,21 +178,20 @@ lint_off -rule UNUSEDSIGNAL -file "*/budgie.sv" -match "*'a'[11:0]*"
 // when the offsets are built.
 lint_off -rule UNUSEDSIGNAL -file "*/denise8362.sv" -match "*'bplcon4'[7:0]*"
 
-// FMODE's other bits are Alice's business, not the shifters'. Lisa
-// needs bits 1..0 -- how many words a bitplane fetch is -- and the
-// sprite fetch width (3..2), BPAGEM (15) and BSCAN2 (14) belong to the
+// FMODE's other bits are not the BITPLANE shifters' business. This
+// half needs bits 1..0 -- how many words a bitplane fetch is. The
+// sprite fetch width (3..2) is decoded in denise_sprites.sv, which has
+// the sprite shifters, and BPAGEM (15) and BSCAN2 (14) belong to the
 // fetching half of the chipset. See doc/agnus_alice.md.
 lint_off -rule UNUSEDSIGNAL -file "*/denise_bitplanes.sv" -match "*'fmode'[15:2]*"
 
-// FMODE bits 13..4 are not assigned to anything in any document found
-// so far -- the register has four fields and ten spare bits. The four
-// implemented here are the bitplane fetch width (1..0), BSCAN2 (14)
-// and BPAGEM (15, chip RAM page mode, handed to the memory
-// controller). The SPRITE fetch width is bits 3..2 and is a recorded
-// gap -- see doc/agnus_alice.md -- so those two are in this range too.
-// Writable and read back, as every spare bit in this project is, so
-// software that sets one still gets it back.
-lint_off -rule UNUSEDSIGNAL -file "*/agnus_bpldma.sv" -match "*'fmode'[13:2]*"
+// All four of FMODE's fields are implemented: the bitplane fetch width
+// (1..0), the SPRITE fetch width (3..2, handed to agnus_sprdma),
+// BSCAN2 (14) and BPAGEM (15, chip RAM page mode, handed to the memory
+// controller). Bits 13..4 are not assigned to anything in any document
+// found so far -- writable and read back, as every spare bit in this
+// project is, so software that sets one still gets it back.
+lint_off -rule UNUSEDSIGNAL -file "*/agnus_bpldma.sv" -match "*'fmode'[13:4]*"
 
 // The sprite engine wants DMAEN and SPREN out of DMACON and nothing
 // else: the allocator owns the register and acts on the rest of it
@@ -279,3 +278,9 @@ lint_off -rule UNOPTFLAT -file "*/akiko_pins.sv"
 // Specification describes; the wrapper takes bit 7 of it and leaves the
 // other seven, which this waiver names rather than hides.
 lint_off -rule UNUSEDSIGNAL -file "*/fatgary_pins.sv" -match "*'dout'[6:0]*"
+
+// FMODE's other bits are not this half's: denise_sprites needs 3..2,
+// the SPRITE fetch width, and the bitplane width, BSCAN2 and BPAGEM
+// belong to the shifters and to the fetching half of the chipset. The
+// whole register is stored so software reads back what it wrote.
+lint_off -rule UNUSEDSIGNAL -file "*/denise_sprites.sv" -match "*'fmode_s'[15:4,1:0]*"

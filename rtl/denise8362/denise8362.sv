@@ -131,7 +131,9 @@ module denise8362 #(
         .bplcon0_out(bplcon0_out)
     );
 
-    denise_sprites u_spr (
+    // 64-bit shifters on AGA, where FMODE can make a sprite fetch
+    // four words; sixteen on every earlier part, which has no FMODE.
+    denise_sprites #(.WIDTH((AGA != 0) ? 64 : 16)) u_spr (
         .clk(clk), .rst(rst),
         .addr(addr), .we(we), .din(din),
         .pix_en(pix_en), .hpos(hpos),

@@ -142,4 +142,63 @@ mutate "the word counter never counts down" agnus8367/agnus_sprdma.sv '
 s = s.replace("                    words[n] <= words[n] - 2\x27d1;", "")
 '
 
+# ---- the WIDE SPRITE FETCH (FMODE 3..2) ----------------------------------
+#
+# An AGA sprite is the same sixteen sprite-pixels wide at four times the
+# data, and the extra words belong to the slot that was granted. Each of
+# these is a machine that fetches the wrong number of words or lets the
+# slot go in the middle of a fetch -- and the one that matters most is
+# the control pair, which does NOT widen: SPRxPOS and SPRxCTL are 16-bit
+# registers whatever FMODE says, and a core that fetched four words for
+# each of them would read the next sprite\x27s list as this one\x27s position.
+
+mutate "the fetch width is ignored" agnus8367/agnus_sprdma.sv '
+s = s.replace("                    sub[n]   <= next_ctl[n] ? 3\x27d1 : words_wide;",
+              "                    sub[n]   <= 3\x27d1;")
+'
+
+mutate "the control words are as wide as the data" agnus8367/agnus_sprdma.sv '
+s = s.replace("                    sub[n]   <= next_ctl[n] ? 3\x27d1 : words_wide;",
+              "                    sub[n]   <= words_wide;")
+'
+
+mutate "the width is not restored after the control pair" agnus8367/agnus_sprdma.sv '
+s = s.replace("                        sub[n]   <= ctl_line[n] ? 3\x27d1 : words_wide;",
+              "                        sub[n]   <= 3\x27d1;")
+'
+
+mutate "the second fetch of a line is as wide as the first was" agnus8367/agnus_sprdma.sv '
+s = s.replace("                        sub[n]   <= ctl_line[n] ? 3\x27d1 : words_wide;",
+              "                        sub[n]   <= words_wide;")
+'
+
+mutate "a wide fetch counts its words off the register pair instead" agnus8367/agnus_sprdma.sv '
+s = s.replace("""                    if (sub[n] > 3\x27d1) begin
+                        sub[n] <= sub[n] - 3\x27d1;
+                    end else begin""",
+"""                    if (1\x27b0) begin
+                        sub[n] <= sub[n] - 3\x27d1;
+                    end else begin""")
+'
+
+mutate "the slot is never held, so the extra words go to other clients" agnus8367/agnus_sprdma.sv '
+s = s.replace("    assign dma_more = ack_any & (sub[ack_n] > 3\x27d1);",
+              "    assign dma_more = 1\x27b0;")
+'
+
+mutate "the slot is held for the last word of a fetch too" agnus8367/agnus_sprdma.sv '
+s = s.replace("    assign dma_more = ack_any & (sub[ack_n] > 3\x27d1);",
+              "    assign dma_more = ack_any & (sub[ack_n] > 3\x27d0);")
+'
+
+mutate "the slot is held whether this sprite was granted or not" agnus8367/agnus_sprdma.sv '
+s = s.replace("    assign dma_more = ack_any & (sub[ack_n] > 3\x27d1);",
+              "    assign dma_more = (sub[ack_n] > 3\x27d1);")
+'
+
+mutate "the hold follows sprite 0 whichever sprite was granted" agnus8367/agnus_sprdma.sv '
+s = s.replace("    assign dma_more = ack_any & (sub[ack_n] > 3\x27d1);",
+              "    assign dma_more = ack_any & (sub[0] > 3\x27d1);")
+'
+
 mut_summary

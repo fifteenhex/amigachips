@@ -699,6 +699,102 @@ int main(int argc, char **argv) {
     wr(A_BPLCON0, 0x1000 | ECSENA | (1 << 6));
     ck("SHRES is still reported", top->shres == 1);
 
+    // ---- the WIDE SPRITE FETCH -----------------------------------------------
+    //
+    // FMODE bits 3..2 widen a SPRITE's data fetch the way bits 1..0
+    // widen a bitplane's. An AGA sprite is still sixteen sprite-pixels
+    // wide, but at the super-hires rate each one is a quarter the
+    // width -- so covering the same screen distance takes four times
+    // the data, and Alice sends it as successive writes to the same
+    // register. This is the build where the width is observable at all:
+    // the shifters are 64 bits only when AGA is set, and on a 16-bit
+    // build FMODE does nothing (which tb_denise_sprites.cpp checks).
+    //
+    // Counted in PIXELS SHOWN, because that is the only thing that can
+    // tell the widths apart.
+    printf("\nthe WIDE SPRITE FETCH\n");
+    {
+        auto sprite_pixels = [&](uint16_t fmode, int words) {
+            reset_chip();
+            set_bank(0);
+            wr_color(0, 0x0000);             // background: black
+            wr_color(17, 0x0F00);            // the sprite: red
+            wr(A_BPLCON4, 0x0011);           // ESPRM/OSPRM at their reset value
+            wr(A_BPLCON2, 0x0004);           // PF1P = 4: sprites in front
+            wr(A_BPLCON0, 0x0000);           // no bitplanes at all
+            wrb(0x1FC, fmode);
+            top->hpos = 0x1FF; top->eval();  // nowhere near HSTART yet
+            wrb(0x140, 0x0020);              // SPR0POS: HSTART $040
+            wrb(0x142, 0x0000);              // SPR0CTL: disarm, HSTART bit 0 = 0
+            // The fetch: `words` writes to each half, DATA last so the
+            // arming write is the last thing that happens.
+            for (int w = 0; w < words; w++) {
+                wrb(0x146, 0x0000);          // SPR0DATB: the high plane, clear
+                wrb(0x144, 0xFFFF);          // SPR0DATA: every pixel visible
+            }
+            top->hpos = 0x040; top->eval();
+            clk1();                          // the beam arrives
+            top->hpos = 0x1FF; top->eval();  // and moves on, so it cannot retrigger
+            int on = 0;
+            while (on < 200 && pixel24() == 0xFF0000) on++;
+            return on;
+        };
+        ckx("FMODE 0: one word, sixteen pixels",
+            sprite_pixels(0x0000, 1), 16);
+        ckx("FMODE $4: two words, thirty-two",
+            sprite_pixels(0x0004, 2), 32);
+        ckx("FMODE $8 is two words as well",
+            sprite_pixels(0x0008, 2), 32);
+        ckx("FMODE $C: four words, sixty-four",
+            sprite_pixels(0x000C, 4), 64);
+        // A BITPLANE width must not widen a sprite: the two halves of
+        // FMODE are separate fields, and software sets bitplane bursts
+        // without wanting wide sprites.
+        ckx("FMODE 3 in the BITPLANE bits leaves a sprite at sixteen",
+            sprite_pixels(0x0003, 1), 16);
+    }
+
+    // A SPRITE IS BUSY FOR EXACTLY AS LONG AS ITS DATA, and no longer.
+    // The count loaded when the beam arrives is the width FETCHED, not
+    // the width of the register: a core that loaded 64 either way would
+    // look identical while the data lasts -- the pixels past the
+    // sixteenth are zeros -- and then show the NEXT word written,
+    // without the beam having returned to HSTART. Which is the whole
+    // arming mechanism, undone.
+    printf("\na sprite is busy for exactly as long as its data\n");
+    {
+        reset_chip();
+        set_bank(0);
+        wr_color(0, 0x0000);
+        wr_color(17, 0x0F00);
+        wr(A_BPLCON4, 0x0011);
+        wr(A_BPLCON2, 0x0004);
+        wr(A_BPLCON0, 0x0000);
+        wrb(0x1FC, 0x0000);                  // FMODE 0: one word
+        top->hpos = 0x1FF; top->eval();
+        wrb(0x140, 0x0020);                  // SPR0POS: HSTART $040
+        wrb(0x142, 0x0000);
+        wrb(0x146, 0x0000);
+        wrb(0x144, 0xFFFF);                  // arms it
+        top->hpos = 0x040; top->eval();
+        clk1();
+        top->hpos = 0x1FF; top->eval();
+        int on = 0;
+        while (on < 100 && pixel24() == 0xFF0000) on++;
+        ckx("sixteen pixels and then it stops", on, 16);
+        // Fresh data, with the beam nowhere near HSTART. The sprite is
+        // armed and loaded and must still show nothing.
+        wrb(0x144, 0xFFFF);
+        ck("a write to SPRxDATA alone puts no pixel on the screen",
+           pixel24() != 0xFF0000);
+        // ...and it shows again as soon as the beam does arrive.
+        top->hpos = 0x040; top->eval();
+        clk1();
+        top->hpos = 0x1FF; top->eval();
+        ck24("and when the beam comes back, there it is",
+             pixel24(), 0xFF0000);
+    }
+
     printf("\n%s: %d failure(s)\n", fails ? "FAILED" : "passed", fails);
     delete top;
     return fails ? 1 : 0;
