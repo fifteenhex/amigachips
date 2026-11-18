@@ -200,7 +200,8 @@ module agnus_fat #(
         D_ROW,     // /RAS low, row still presented
         D_COL,     // present the column
         D_CAS,     // /CAS low, column still presented
-        D_PRE      // both high again
+        D_PRE,     // both high again
+        D_HELD     // /CAS high, THE ROW STILL OPEN: page mode
     } dstate_t;
 
     dstate_t dstate;
@@ -252,7 +253,36 @@ module agnus_fat #(
     // comparison exists to make impossible.
     wire [9:0] next_row  = wrapped_addr[20:11];
     wire       same_row  = (next_row == row_half);
-    wire       page_next = mem_page & mem_req & same_row;
+
+    // AND A DIFFERENT WORD, which is the condition that took a
+    // testbench to find. `mem_req` is still asserted for one cycle
+    // after the access that satisfied it -- the client drops it the
+    // cycle after its acknowledgement -- and the precharge state is
+    // exactly one cycle after /CAS. So without this test the
+    // controller sees the finished request again and pages a SECOND
+    // strobe to the same column: five column strobes for a four-word
+    // fetch, one of them spurious.
+    //
+    // The unpaged path never noticed because it reaches D_IDLE two
+    // cycles later, by which time the request has gone. Measured, not
+    // reasoned: the testbench counted 4640 column strobes where 3712
+    // words were fetched, and the difference was exactly the number of
+    // fetches.
+    // AND THE ROW IS HELD THROUGH IDLE, not closed in precharge, which
+    // is the structure a testbench had to find. `mem_req` is still
+    // asserted for one cycle after the access that satisfied it -- the
+    // client drops it the cycle after its acknowledgement -- and the
+    // precharge state is exactly one cycle after /CAS. A controller
+    // that decided there would see the FINISHED request again and page
+    // a second strobe to the same column: five strobes for a four-word
+    // fetch, one of them spurious. Measured, not reasoned -- 4640
+    // column strobes where 3712 words were fetched, the difference
+    // being exactly the number of fetches.
+    //
+    // Deciding one cycle later instead, with the row still open, is
+    // both correct and what a real controller does: a row stays open
+    // until something wants a different one. D_HELD is that state.
+    wire       page_now = mem_page & mem_req & same_row;
 
     always_ff @(posedge clk) begin
         if (rst) begin
@@ -296,18 +326,37 @@ module agnus_fat #(
             D_PRE: begin
                 // /CAS always rises here: one column strobe per word,
                 // whatever happens to the row.
-                cas_n <= 1'b1;
-                if (page_next) begin
-                    // The row stays open and /RAS stays LOW. Straight
-                    // to the next column, which is three states saved
-                    // out of six.
-                    addr_q    <= wrapped_addr;
-                    dram_we_n <= 1'b1;
-                    dstate    <= D_COL;
+                cas_n     <= 1'b1;
+                dram_we_n <= 1'b1;
+                if (mem_page) begin
+                    // Hold the row and decide next cycle, when the
+                    // client's next request is real. /RAS stays LOW.
+                    dstate <= D_HELD;
                 end else begin
-                    ras_n     <= 1'b1;
-                    dram_we_n <= 1'b1;
-                    dstate    <= D_IDLE;
+                    ras_n  <= 1'b1;
+                    dstate <= D_IDLE;
+                end
+            end
+            D_HELD: begin
+                // The row is open and nothing is being strobed. Three
+                // ways out:
+                if (page_now) begin
+                    // Another word in the same row: straight to its
+                    // column, which is three states saved out of six.
+                    addr_q <= wrapped_addr;
+                    dstate <= D_COL;
+                end else if (mem_req || !mem_page) begin
+                    // A different row, or a client that may not page,
+                    // or page mode switched off. Close the row and let
+                    // D_IDLE start a full cycle -- which also gives the
+                    // array its precharge time, so this costs a cycle
+                    // on a row change and is meant to.
+                    //
+                    // Refresh arrives this way: it is not a paging
+                    // client, so it closes any row being held, which is
+                    // what stops a row being held open indefinitely.
+                    ras_n  <= 1'b1;
+                    dstate <= D_IDLE;
                 end
             end
             endcase

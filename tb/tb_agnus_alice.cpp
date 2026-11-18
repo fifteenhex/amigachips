@@ -37,12 +37,15 @@
 static Vagnus_alice *top;
 static int fails;
 
-enum { A_VPOSR = 0x004 >> 1, A_DMACON = 0x096 >> 1, A_BPLCON0 = 0x100 >> 1,
+enum { A_COP1LCH = 0x080 >> 1, A_COP1LCL = 0x082 >> 1,
+       A_COPJMP1 = 0x088 >> 1,
+       A_VPOSR = 0x004 >> 1, A_DMACON = 0x096 >> 1, A_BPLCON0 = 0x100 >> 1,
        A_DIWSTRT = 0x08E >> 1, A_DIWSTOP = 0x090 >> 1,
        A_DDFSTRT = 0x092 >> 1, A_DDFSTOP = 0x094 >> 1,
        A_BPL1PTH = 0x0E0 >> 1, A_FMODE = 0x1FC >> 1 };
 
-static const uint16_t SET = 0x8000, DMAEN = 0x0200, BPLEN = 0x0100;
+static const uint16_t SET = 0x8000, DMAEN = 0x0200, BPLEN = 0x0100,
+                      COPEN = 0x0080;
 
 static void ck(const char *w, bool ok) {
     if (ok) printf("  ok   %s\n", w);
@@ -83,6 +86,7 @@ static std::vector<int> line_of_fetch;
 static int line_no;
 static int ras_falls, cas_falls;
 static int prev_cas = 1;
+static int last_col = -1, same_col = 0;
 
 static void clk1(bool cck) {
     top->cck = cck; top->eval();
@@ -94,6 +98,14 @@ static void clk1(bool cck) {
         rows_seen.insert(top->dram_addr);
         row_queue.push_back(top->dram_addr);
         ras_falls++;
+    }
+    if (prev_cas && !top->cas_n) {
+        // The COLUMN, which is what is on the address pins when /CAS
+        // falls. Recorded so that a paged access can be checked to
+        // have moved the column at all -- skipping the column state
+        // would strobe the same word again, silently.
+        if (cas_falls > 0 && top->dram_addr == last_col) same_col++;
+        last_col = top->dram_addr;
     }
     if (prev_cas && !top->cas_n) cas_falls++;   // a FALL: 1 then 0
     prev_cas = top->cas_n;
@@ -545,19 +557,100 @@ int main(int argc, char **argv) {
     ckx("and the same planes are written: this is timing, not data",
         writes, writes_off);
 
-    printf("\nthe saving is about the ROW, not the fetch width\n");
-    // Consecutive single-word fetches are in the same row too, so page
-    // mode saves strobes there as well. Worth testing because it says
-    // what the condition in the controller really is -- "the row is
-    // already open" -- rather than "this is the second word of a
-    // fetch", which is what a narrower implementation would check.
+    printf("\nthe column still advances on every paged access\n");
+    // Holding the row open is the saving; strobing the same COLUMN
+    // twice would read the same word twice and lose half the display.
+    // One plane fetching consecutive words means every column differs
+    // from the one before it.
+    reset_chip();
+    wr(A_FMODE, 0x8003);
+    set_up_display(1);
+    ras_falls = 0; cas_falls = 0; last_col = -1; same_col = 0;
+    for (int i = 0; i < 227 * 60; i++) colour();
+    ck("columns were strobed", cas_falls > 0);
+    ckx("and no two consecutively were the same", same_col, 0);
+    // One row strobe per four-word fetch, which is the whole saving.
+    ckx("one row addressed per four-word fetch", ras_on * 4, cas_on);
+
+    // AND NO EXTRA COLUMN STROBES, which is the check that found a real
+    // bug: the controller used to decide about paging one cycle too
+    // early, in the precharge state, where the request that had just
+    // been satisfied is still asserted. It paged a fifth strobe to the
+    // same column of every four-word fetch. The fix was to hold the row
+    // through idle and decide a cycle later -- which is also what a real
+    // controller does, a row staying open until something wants another.
+    ckx("exactly as many column strobes as without page mode",
+        cas_on, cas_off);
+
+    printf("\nand a row boundary still forces a row address\n");
+    // A DRAM row here is 1024 words, and a four-word fetch that
+    // STRADDLES a boundary has to open the second row: a paged access
+    // against the wrong open row reads the wrong word, silently, and
+    // only when a fetch happens to straddle.
+    //
+    // The measurement is a comparison, because the effect is small: the
+    // same display fetched from an address that straddles must cost
+    // MORE row strobes than one that does not. Nothing else about the
+    // two runs differs.
+    reset_chip();
+    wr(A_FMODE, 0x8003);
+    wr(A_DIWSTRT, 0x2C81); wr(A_DIWSTOP, 0xF4C1);
+    wr(A_DDFSTRT, 0x0038); wr(A_DDFSTOP, 0x00D0);
+    wr(A_BPLCON0, 0x1000);               // one plane
+    wr(A_BPL1PTH, 0x0000);
+    wr(A_BPL1PTH + 1, 0x0400);           // word $200, mid-row: no straddle
+    wr(A_DMACON, SET | DMAEN | BPLEN);
+    ras_falls = 0; cas_falls = 0;
+    for (int i = 0; i < 227 * 60; i++) colour();
+    int ras_aligned = ras_falls, cas_aligned = cas_falls;
+
+    reset_chip();
+    wr(A_FMODE, 0x8003);
+    wr(A_DIWSTRT, 0x2C81); wr(A_DIWSTOP, 0xF4C1);
+    wr(A_DDFSTRT, 0x0038); wr(A_DDFSTOP, 0x00D0);
+    wr(A_BPLCON0, 0x1000);
+    wr(A_BPL1PTH, 0x0000);
+    wr(A_BPL1PTH + 1, 0x07FC);           // word $3FE: the first fetch straddles
+    wr(A_DMACON, SET | DMAEN | BPLEN);
+    ras_falls = 0; cas_falls = 0;
+    for (int i = 0; i < 227 * 60; i++) colour();
+
+    ckx("the same number of words either way", cas_falls, cas_aligned);
+    ck("but a straddling fetch costs an extra row strobe",
+       ras_falls > ras_aligned);
+    ck("more than one row was addressed", rows_seen.size() > 1);
+
+    printf("\nthe copper gets no page mode: BPAGEM is not about it\n");
+    // A copper MOVE is one word at a time, so there is no row to keep
+    // open between them -- and granting it page mode anyway would be a
+    // controller holding a row open across unrelated accesses. With
+    // only the copper running, every fetch must address its row.
+    reset_chip();
+    wr(A_FMODE, 0x8003);                 // BPAGEM set, and ignored here
+    wr(A_COP1LCH, 0x0000);
+    wr(A_COP1LCL, 0x1000);
+    wr(A_COPJMP1, 0x0000);
+    wr(A_DMACON, SET | DMAEN | COPEN);
+    ras_falls = 0; cas_falls = 0;
+    for (int i = 0; i < 227 * 20; i++) colour();
+    ck("the copper fetched", cas_falls > 0);
+    ckx("and every fetch addressed its row", ras_falls, cas_falls);
+
+    printf("\nand a one-word fetch has nothing to save\n");
+    // With FMODE 0 each fetch is a single word, so there is no second
+    // word in the same slot to page to -- and the row does not survive
+    // to the NEXT bitplane slot either, because refresh and the CPU
+    // take slots in between and neither may page, so each closes the
+    // row on its way through. Page mode is therefore a within-fetch
+    // saving, which is exactly what makes a 64-bit fetch affordable
+    // and is all it claims to be.
     reset_chip();
     wr(A_FMODE, 0x8000);                 // BPAGEM with a 16-bit fetch
     set_up_display(1);
     ras_falls = 0; cas_falls = 0;
     for (int i = 0; i < 227 * 60; i++) colour();
     ck("words were fetched", cas_falls > 0);
-    ck("and rows were still saved", ras_falls < cas_falls);
+    ckx("and every one addressed its row", ras_falls, cas_falls);
 
     CLKS_PER_CCK = 8;
 

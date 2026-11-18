@@ -156,11 +156,29 @@ and one of them provokes it deliberately to prove the report works.
    collapse, and **the planes written are identical**, because page
    mode is a timing optimisation and must not change what is read.
 
-   It also showed that the saving is about the *row* and not about the
-   fetch width: consecutive single-word fetches are in the same row
-   too, so BPAGEM helps them as well. That is what the controller's
-   condition really says, and it is worth knowing it is not "the
-   second word of a fetch".
+   **And the testbench found a real bug in the first version**, which
+   is the clearest argument for measuring rather than reasoning. The
+   controller decided about paging in its precharge state — one cycle
+   after /CAS — where the request that had just been satisfied is
+   *still asserted*, because a client drops its request the cycle
+   after its acknowledgement. So it paged a fifth column strobe to the
+   same column of every four-word fetch. The count gave it away at
+   once: 4640 column strobes where 3712 words were fetched, the
+   difference being exactly the number of fetches.
+
+   The fix was structural, not a patch: hold the row through the idle
+   state and decide a cycle later, when the next request is real. That
+   is also what a real controller does — a row stays open until
+   something wants a different one — so the state machine now has a
+   `D_HELD` state where /RAS is low and nothing is being strobed.
+
+   It follows that the saving is a **within-fetch** one: 3712 words in
+   928 row strobes, exactly four to one. A single-word fetch saves
+   nothing, and the row does not survive to the next bitplane slot
+   either, because refresh and the CPU take slots in between and
+   neither may page, so each closes the row on its way through. That is
+   all page mode claims to be, and it is what makes a 64-bit fetch fit
+   where a 16-bit one used to.
 3. **The 32-bit bus.** The core's memory interface is 16 bits, so a
    64-bit fetch is four accesses where the real part needs two. Page
    mode is what makes the four affordable; the bus width is a property
