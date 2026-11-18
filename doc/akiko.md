@@ -31,11 +31,11 @@ All four are now modelled, in blocks of their own:
 
 | | What | Checks | Mutations |
 |---|---|---|---|
-| `rtl/akiko/akiko_mem.sv` | the chip RAM controller: Alice's /CAS fanned out to four byte lanes, /RAS and /BWE passed on, BDRA(1), the 32-bit data path | 33 | 23 |
-| `rtl/akiko/akiko_io.sv` | the joypad buttons, the keyboard's two wires, /LED, /MUTE and the three interrupt lines | 38 | 21 |
-| `rtl/akiko/akiko_decode.sv` | /RAMEN, /REGEN, /ROMEN, /BLS, the ROM overlay and the expansion port's /PUNT override | 33 | 24 |
+| `rtl/akiko/akiko_mem.sv` | the chip RAM controller: Alice's /CAS fanned out to four byte lanes, /RAS and /BWE passed on, BDRA(1), the 32-bit data path | 36 | 23 |
+| `rtl/akiko/akiko_io.sv` | the joypad buttons, the keyboard's two wires, /LED, /MUTE and the three interrupt lines | 39 | 21 |
+| `rtl/akiko/akiko_decode.sv` | /RAMEN, /REGEN, /ROMEN, /BLS, the ROM overlay and the expansion port's /PUNT override | 31 | 24 |
 | `rtl/akiko/akiko_cd.sv` | **the CD interface**: the drive's serial command link and its subcode receiver | 45 | 26 |
-| `rtl/akiko/akiko_i2s.sv` | the I²S audio path out to the DAC, with the C2 pointer | 20 | 19 |
+| `rtl/akiko/akiko_i2s.sv` | the I²S audio path out to the DAC, with the C2 pointer | 18 | 19 |
 
 29, 77, 44, 263 and 200 cells respectively.
 

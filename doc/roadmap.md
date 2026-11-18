@@ -180,14 +180,14 @@ new blocks between them:
 * ~~**Akiko's memory controller, selects, I/O and CD interface.**~~
   **Closed**, in five blocks:
   `akiko_mem.sv` (the 32-bit chip RAM controller: Alice's /CAS fanned
-  out to four byte lanes, 33 checks, 23 mutations),
+  out to four byte lanes, 36 checks, 23 mutations),
   `akiko_io.sv` (the joypads, the keyboard's two wires, /LED, /MUTE and
-  three interrupt lines, 38 checks, 21),
+  three interrupt lines, 39 checks, 21),
   `akiko_decode.sv` (/RAMEN, /REGEN, /ROMEN, /BLS, the overlay and the
-  expansion port's /PUNT override, 33 checks, 24),
+  expansion port's /PUNT override, 31 checks, 24),
   `akiko_cd.sv` (**the CD interface**: the drive's serial command link
   and its subcode receiver, 45 checks, 26) and
-  `akiko_i2s.sv` (the I²S audio path with its C2 pointer, 20 checks,
+  `akiko_i2s.sv` (the I²S audio path with its C2 pointer, 18 checks,
   19).
 * ~~**Budgie's 32-to-16 bridge and its clock tree.**~~ **Closed:**
   `rtl/budgie/budgie_xbus.sv` makes /UDS and /LDS from SIZE and A0 and
