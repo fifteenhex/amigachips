@@ -133,17 +133,17 @@ has to be removed when the gap is closed.
 $ make check
 lint: clean
 ...
-amigachips: all checks passed     <- 48 testbenches
+amigachips: all checks passed     <- 51 testbenches
 
 $ make mutants
 mutants-cia8520:          all 16 mutations were caught
 mutants-gary5719:         all 22 mutations were caught
 mutants-paula_floppy:     all 24 mutations were caught
-...                               <- 48 suites, 1010 mutations
+...                               <- 51 suites, 1086 mutations
 mutants-denise_lisa:      all 43 mutations were caught
 ```
 
-**1962 checks across 48 testbenches, and all 1010 mutations caught.**
+**2063 checks across 51 testbenches, and all 1086 mutations caught.**
 
 Each chip's doc ends with its open questions — the things that need a
 board, a scope or a document rather than more thought.

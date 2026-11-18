@@ -33,10 +33,21 @@ Three things, and each is a claim about the real chip:
 
    An open-drain line driven high is the single most destructive
    mistake available here. `/DTACK`, `/RESET`, `/HALT`, `/INT2`,
-   `/DSACK`, `/BR`, `/BERR` and I²C's two wires are all shared with
-   other devices that are pulling them low at the same time, and a
-   push-pull driver on one of them is a short circuit through two output
-   stages — not a logic error, a current path.
+   `/DSACK`, `/BR`, `/BERR`, the CD32's keyboard pair and I²C's two
+   wires are all shared with other devices that are pulling them low at
+   the same time, and a push-pull driver on one of them is a short
+   circuit through two output stages — not a logic error, a current
+   path.
+
+   **And every one of them is read back AS A PIN, not as the drive.**
+   That is the same claim from the other side and it is where this
+   project has found the most bugs: an I²C master that read its own SDA
+   drive would never see a device acknowledge; a keyboard end that read
+   its own KDAT would see a handshake it generated itself; Akiko's
+   `IF_DATA` is driven by the drive half the time and by Akiko the
+   other half, which is the entire reason `IF_DIR` is a pin. Each of
+   those cores takes the pin as a separate input from the value it
+   drives, and each has a mutation that connects them together.
 
 3. **The bus protocol at the pins**: which strobe qualifies an access,
    whether the chip answers byte-wide or word-wide, and what it does
