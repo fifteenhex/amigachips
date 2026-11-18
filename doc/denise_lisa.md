@@ -255,8 +255,13 @@ which was wrong in both halves.
 
 The testbench models the 74HCT166 on the other end of the wire rather
 than watching the core's shift register — the same reason
-`tb_akiko_cd.cpp` plays the CD drive. 16 checks, 17 mutations, 165
-cells / 50 flops.
+`tb_akiko_cd.cpp` plays the CD drive.
+
+The two are **separate blocks now**: `denise_burst.sv` is the colour
+burst gate and every Denise has it, pin 18 on the 8362 and 58 here, so
+the 8362 drives it too; `denise_opts.sv` is the strap reader and is
+this board's and this chip's alone. They were only ever in one file
+because they were read off the same schematic sheet.
 
 ## Area, and what the figure means
 

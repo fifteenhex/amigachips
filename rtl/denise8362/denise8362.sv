@@ -104,7 +104,24 @@ module denise8362 #(
     // showing BACKGROUND, so another picture can be keyed through
     // there. BPLCON3's three remaining bits say what it carries.
     output var logic        zd,
-    input  var logic        ext_blank    // an external source's blanking
+    input  var logic        ext_blank,   // an external source's blanking
+
+    // ---- the colour burst ----
+    //
+    // BURST* is pin 18 of the DIP-48 and 58 of Lisa's PLCC-84: every
+    // Denise has it, and it is the COLOUR burst -- the reference a
+    // composite receiver phase-locks its subcarrier oscillator to, on
+    // the back porch of every line. See denise_burst.sv, which is
+    // shared with Lisa.
+    //
+    // `vsync` comes in as a signal rather than off a pin, which is the
+    // same arrangement as `hpos` and `window`: this chip is given the
+    // beam's state by Agnus and does not derive it. The 8362's /CSYNC
+    // pin (32) is an input and is a recorded gap for that reason --
+    // there is nothing in here that wants to be told the sync it is
+    // already given.
+    input  var logic        vsync,
+    output var logic        burst
 );
 
     localparam int PLANES = (AGA != 0) ? 8 : 6;
@@ -333,6 +350,15 @@ module denise8362 #(
     wire oe_id = (ECS != 0 || AGA != 0) && (addr == A_DENISEID[8:1]);
 
     assign dout_oe = oe_collision | oe_mouse | oe_id | oe_colour;
+
+    denise_burst u_burst (
+        .clk        (clk),
+        .rst        (rst),
+        .pix_en     (pix_en),
+        .line_start (line_start),
+        .vsync      (vsync),
+        .burst      (burst)
+    );
 
 endmodule
 

@@ -222,6 +222,32 @@ Sprites have a separate enable because ECS Super Denise can let them
 into the border on their own (BRDSPRT); on an 8362 both follow the
 window.
 
+## The colour burst
+
+**BURST\*** is pin 18, and every Denise has it — 58 on Lisa's PLCC-84.
+It is the **colour burst**: the reference a composite receiver
+phase-locks its subcarrier oscillator to, sent on the back porch of
+every line, and without it a composite picture is monochrome. The gate
+is open for a window measured **from the start of the line** (a counter,
+not a comparison against `hpos`, because the window is relative to the
+line and an ECS or AGA part can reprogram HTOTAL) and **shut through
+vertical sync**, because the broad pulses carry no burst in either
+standard.
+
+`denise_burst.sv` is shared with Lisa, which is where it was written —
+the A4000 schematic is what settled that _BURST is the *colour* burst
+and not a memory burst, by putting the net in a group with BLANK and
+the syncs. Lisa's option straps, which used to live in the same file,
+are `denise_opts.sv`: that is a feature of the A4000's **board** and
+this chip has no such pins.
+
+`vsync` comes in as a signal rather than off a pin, which is the same
+arrangement as `hpos` and `window`: Agnus owns the beam and this chip is
+told about it. That is also why **/CSYNC (pin 32) is a recorded gap** —
+it is composite sync coming *in*, for a Denise that synchronises its own
+internal timing to an external source, and this core has no internal
+timing to synchronise.
+
 ## What ECS adds, and where
 
 [Super Denise](denise_super.md) is this chip with an `ECS` parameter

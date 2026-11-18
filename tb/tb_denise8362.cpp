@@ -81,6 +81,7 @@ static void reset_chip() {
     top->wide = 0; top->din_hi = 0;
     top->rst = 1; top->we = 0; top->addr = 0; top->din = 0;
     top->pix_en = 0; top->hpos = 0x1FF; top->line_start = 0;
+    top->vsync = 0;                      // for the colour burst gate
     top->quad_a = 0; top->quad_b = 0; top->ext_blank = 0;
     // Inside the display window: outside it there is no playfield at
     // all, and every check here is about what the pipeline makes of
@@ -380,6 +381,51 @@ int main(int argc, char **argv) {
     top->window = 0; top->eval();
     ck16("in the border the same pixel is colour 0", pixel(), 0x123);
     ck("and an OCS part never blanks it", top->blank == 0);
+
+    // ---- the colour burst --------------------------------------------------
+    //
+    // BURST* is pin 18 and every Denise has it: the reference a
+    // composite receiver phase-locks its subcarrier oscillator to, on
+    // the back porch of every line. The window itself is checked in
+    // tb_denise_burst.cpp; what is checked HERE is that this chip
+    // drives it at all and that its own `vsync` reaches the gate --
+    // a wrapper that tied that input off would put a burst in the
+    // middle of the vertical sync pulses, where there must not be one.
+    printf("\nthe colour burst is driven, and vertical sync stops it\n");
+    reset_chip();
+    {
+        int first_at = -1;
+        auto burst_clocks = [&](int vs) {
+            top->vsync = vs; top->eval();
+            line_start();
+            int n = 0;
+            first_at = -1;
+            for (int h = 0; h < 227; h++) {
+                if (top->burst) { if (first_at < 0) first_at = h; n++; }
+                top->pix_en = 1; top->eval(); clk1();
+                top->pix_en = 0; top->eval();
+            }
+            return n;
+        };
+        int open_clocks = burst_clocks(0);
+        int open_at     = first_at;
+        printf("       the gate was open for %d colour clocks, from %d\n",
+               open_clocks, open_at);
+        ck("there is a burst window on a normal line", open_clocks > 0);
+        ck("and it is a window, not the whole line", open_clocks < 227);
+        ck("none at all through vertical sync", burst_clocks(1) == 0);
+        ck("and it comes back after it",
+           burst_clocks(0) == open_clocks);
+        // AND IT IS IN THE SAME PLACE, which is what the line strobe
+        // is for: the window is measured from the start of the line,
+        // so a gate that never saw a line start would put its burst
+        // somewhere different on every line -- and a receiver would
+        // have nothing to lock to.
+        ck("in the same place as the line before", first_at == open_at);
+        int third = burst_clocks(0);
+        ck("and on the line after that", third == open_clocks
+                                         && first_at == open_at);
+    }
 
     printf("\n%s: %d failure(s)\n", fails ? "FAILED" : "passed", fails);
     delete top;

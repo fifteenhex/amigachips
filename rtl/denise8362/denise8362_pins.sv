@@ -12,12 +12,12 @@
 //   08     M1H        mouse 1 horizontal   I     <- `quad_b`, see below
 //   09     M0H        mouse 0 horizontal   I     <- `quad_a`
 //   10-17  RGA8-RGA1  register address bus I     <- `addr`
-//   18     BURST*     colour burst         O     RECORDED GAP
+//   18     BURST*     colour burst         O     <- `burst_n`
 //   19     VCC        +5 V
 //   20-23  R0-R3      video red 0..3       O     <- `r`
 //   24-27  B0-B3      video blue 0..3      O     <- `b`
 //   28-31  G0-G3      video green 0..3     O     <- `g`
-//   32     /CSYNC     composite sync       I     RECORDED GAP
+//   32     /CSYNC     composite sync       I     RECORDED GAP, below
 //   33     ZD*        background indicator O     (Super Denise; see
 //                                                denise_super_pins.sv)
 //   34     N/C        not connected              (old Denise)
@@ -28,6 +28,17 @@
 //   38     M0V        mouse 0 vertical     I
 //   39     M1V        mouse 1 vertical     I
 //   40-48  D15-D7     data bus 15..7       I/O   <- `d[15:7]`
+//
+// /CSYNC (32) IS AN INPUT AND IS A RECORDED GAP WITH A REASON. On the
+// real chip it is composite sync coming IN -- from a genlock, or from
+// the board -- and what a Denise does with it is synchronise its own
+// internal pixel timing to an external source. This core has no
+// internal timing to synchronise: it is GIVEN the beam position
+// (`hpos`), the pixel strobe (`pix_en`), the line strobe and now the
+// vertical sync, all from Agnus, which is the division of labour
+// everywhere in this project. So there is nothing for the pin to
+// drive. A recreation that had to accept an external sync would need
+// its own counters first, which is a bigger change than a pad.
 //
 // NOTE WHAT THE APPENDIX DOES NOT SAY. It gives Denise FOUR mouse pins
 // -- M0H, M0V, M1H, M1V -- and quadrature decoding needs TWO signals
@@ -101,6 +112,9 @@ module denise8362_pins (
     input  var  logic [8:0]  hpos,
     input  var  logic        line_start,
     input  var  logic        window,
+    // For the colour burst gate below. Agnus generates vertical sync
+    // and this chip is given it, as it is given the beam position.
+    input  var  logic        vsync,
 
     // ---- the controller ports ----
     input  var  logic [3:0]  quad_a,
@@ -113,12 +127,23 @@ module denise8362_pins (
 
     // ---- what the rest of the machine is told ----
     output wire logic [15:0] bplcon0_out,
-    output wire logic        hires
+    output wire logic        hires,
+
+    // BURST* (18), push-pull: the COLOUR burst gate, open on the back
+    // porch of every line and shut through vertical sync. It goes to
+    // the modulator's encoder and nowhere else, which is why it is a
+    // pin of its own and not part of the sync.
+    output wire logic        burst_n
 );
 
     logic [15:0] dout;
     logic        dout_oe;
     logic [11:0] rgb;
+    logic        burst;
+
+    // ACTIVE LOW on the pin, active high in the core -- the division of
+    // labour everywhere in this project.
+    assign burst_n = ~burst;
 
     denise8362 #(.ECS(0), .AGA(0)) u_denise (
         .clk         (clk),
@@ -126,6 +151,8 @@ module denise8362_pins (
         .addr        (addr),
         .we          (we),
         .din         (d),
+        .vsync       (vsync),
+        .burst       (burst),
         // Sixteen data pins on an 8362; the wide bus is Lisa's.
         .din_hi      (16'd0),
         .wide        (1'b0),

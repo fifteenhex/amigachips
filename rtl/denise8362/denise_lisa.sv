@@ -104,7 +104,7 @@ module denise_lisa (
     // which sits in the video group with BLANK and the syncs, and
     // MDAT (20) / _MLD (21) with SCLK are a serial read of the eight
     // jumpers on J975 through a 74HCT166. See
-    // rtl/denise8362/denise_burst.sv.
+    // rtl/denise8362/denise_burst.sv and denise_opts.sv.
     input  var logic        vsync,       // for suppressing the burst
     output var logic        burst,
     output var logic        mld,
@@ -114,13 +114,13 @@ module denise_lisa (
     output var logic        opts_valid
 );
 
-    denise_burst u_burst (
+    // The burst gate is EVERY Denise's and lives in denise8362.sv, so
+    // this wrapper passes `vsync` down and takes `burst` back up rather
+    // than instantiating a second one. The option straps are this
+    // board's and this chip's alone.
+    denise_opts u_opts (
         .clk        (clk),
         .rst        (rst),
-        .pix_en     (pix_en),
-        .line_start (line_start),
-        .vsync      (vsync),
-        .burst      (burst),
         .mld        (mld),
         .sclk       (sclk),
         .mdat       (mdat),
@@ -152,7 +152,9 @@ module denise_lisa (
         .rgb24(rgb24),
         .spres(spres),
         .zd(zd),
-        .ext_blank(ext_blank)
+        .ext_blank(ext_blank),
+        .vsync(vsync),
+        .burst(burst)
     );
 
 endmodule

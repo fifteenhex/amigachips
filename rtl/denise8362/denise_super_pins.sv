@@ -64,6 +64,9 @@ module denise_super_pins (
     input  var  logic [8:0]  hpos,
     input  var  logic        line_start,
     input  var  logic        window,
+    // For the colour burst gate: Agnus generates vertical sync and this
+    // chip is given it, as it is given the beam position.
+    input  var  logic        vsync,
 
     // ---- the controller ports ----
     input  var  logic [3:0]  quad_a,
@@ -82,12 +85,19 @@ module denise_super_pins (
     // ---- what the rest of the machine is told ----
     output wire logic [15:0] bplcon0_out,
     output wire logic        hires,
-    output wire logic        shres
+    output wire logic        shres,
+
+    // BURST* (18), push-pull: the colour burst gate, as on the 8362.
+    output wire logic        burst_n
 );
 
     logic [15:0] dout;
     logic        dout_oe;
     logic [11:0] rgb;
+    logic        burst;
+
+    // ACTIVE LOW on the pin, active high in the core.
+    assign burst_n = ~burst;
 
     denise_super u_super (
         .clk         (clk),
@@ -101,6 +111,8 @@ module denise_super_pins (
         .hpos        (hpos),
         .line_start  (line_start),
         .window      (window),
+        .vsync       (vsync),
+        .burst       (burst),
         .quad_a      (quad_a),
         .quad_b      (quad_b),
         .rgb         (rgb),

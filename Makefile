@@ -40,7 +40,7 @@ BLOCKS := cia8520 cia8520_bus gary5719 \
           paula8364 paula_precomp \
           denise_bitplanes denise_sprites denise_priority \
           denise_collision denise_colortable denise_mouse denise8362 \
-          denise_super denise_lisa denise_burst \
+          denise_super denise_lisa denise_burst denise_opts \
           agnus_beam agnus_copper agnus_blitter agnus_dma \
           agnus_bpldma agnus_ptrdma agnus_sprdma \
           agnus8367 agnus_fat agnus_ecs agnus_alice \
@@ -118,6 +118,7 @@ SRC_denise_colortable := rtl/denise8362/denise_colortable.sv
 SRC_denise_mouse      := rtl/denise8362/denise_mouse.sv
 
 SRC_denise8362 := rtl/denise8362/denise8362.sv \
+                  rtl/denise8362/denise_burst.sv \
                   rtl/denise8362/denise_bitplanes.sv \
                   rtl/denise8362/denise_sprites.sv \
                   rtl/denise8362/denise_priority.sv \
@@ -130,7 +131,9 @@ SRC_denise8362 := rtl/denise8362/denise8362.sv \
 # finds the modules by -I path instead of by the list.
 SRC_denise_super := rtl/denise8362/denise_super.sv $(SRC_denise8362)
 SRC_denise_burst := rtl/denise8362/denise_burst.sv
-SRC_denise_lisa  := rtl/denise8362/denise_lisa.sv rtl/denise8362/denise_burst.sv $(SRC_denise8362)
+SRC_denise_opts  := rtl/denise8362/denise_opts.sv
+SRC_denise_lisa  := rtl/denise8362/denise_lisa.sv \
+                    rtl/denise8362/denise_opts.sv $(SRC_denise8362)
 
 SRC_paula_dmal  := rtl/paula8364/paula_dmal.sv
 

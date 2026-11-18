@@ -76,9 +76,10 @@
 //   2 MB chip RAM   more multiplexing through the same ten DRAM address
 //                   pins, as on ECS.
 //
-// The sprite fetch width is a RECORDED GAP -- it needs 64-bit sprite
-// shifters in Lisa -- as is BPAGEM, chip RAM page mode. See
-// doc/agnus_alice.md.
+// Both of the gaps this note used to record are closed: the SPRITE
+// fetch width (FMODE 3..2) is implemented in agnus_bpldma.sv and
+// agnus_sprdma.sv with Lisa's 64-bit sprite shifters at the other end,
+// and so is BPAGEM, chip RAM page mode. See doc/agnus_alice.md.
 //
 // SPDX-License-Identifier: GPL-2.0-only
 // Copyright (C) 2026 amigachips contributors

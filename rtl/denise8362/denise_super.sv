@@ -89,7 +89,12 @@ module denise_super (
     // showing BACKGROUND, so another picture can be keyed through
     // there. BPLCON3's three remaining bits say what it carries.
     output var logic        zd,
-    input  var logic        ext_blank    // an external source's blanking
+    input  var logic        ext_blank,
+
+    // The colour burst, which every Denise has on a pin of its own --
+    // 18 on the DIP-48. See denise_burst.sv.
+    input  var logic        vsync,
+    output var logic        burst    // an external source's blanking
 );
 
     denise8362 #(.ECS(1)) u_denise (
@@ -117,7 +122,9 @@ module denise_super (
         .rgb24(rgb24),
         .spres(spres),
         .zd(zd),
-        .ext_blank(ext_blank)
+        .ext_blank(ext_blank),
+        .vsync(vsync),
+        .burst(burst)
     );
 
 endmodule

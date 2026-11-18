@@ -130,4 +130,21 @@ s = s.replace("        .wide(wide & (AGA != 0)), .din_hi(din_hi),",
               "        .wide(wide), .din_hi(din_hi),")
 '
 
+# ---- the colour burst, as the chip wires it -----------------------------
+#
+# The window itself is mutants-denise_burst.sh\x27s; what these two are
+# about is the WIRING, which is this chip\x27s. A gate given a tied-off
+# vsync puts a burst in the middle of the broad pulses, where a
+# receiver phase-locks to something that is not a back porch.
+
+mutate "the burst gate is given no vertical sync" denise8362/denise8362.sv '
+s = s.replace("        .vsync      (vsync),\n        .burst      (burst)",
+              "        .vsync      (1\x27b0),\n        .burst      (burst)")
+'
+
+mutate "the burst gate is given no line start" denise8362/denise8362.sv '
+s = s.replace("        .line_start (line_start),\n        .vsync      (vsync),",
+              "        .line_start (1\x27b0),\n        .vsync      (vsync),")
+'
+
 mut_summary
