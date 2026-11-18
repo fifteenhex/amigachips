@@ -52,6 +52,7 @@ static int last_row, last_col, dram_cycles, vertb_count;
 // leaves /CAS low holds the DRAM's output drivers on, and the next
 // access fights it.
 static int precharges;
+static int ras_low, ras_low_max;
 // Slots granted while the memory was still busy: see colour().
 static int overruns;
 // Lines, counted from inside the clock: line_start is a pulse on a
@@ -99,6 +100,12 @@ static void clk1(bool cck) {
     prev_addr = top->dram_addr;
     if (!top->ras_n && dstate_prev_ras) dram_cycles++;
     if (top->ras_n && !dstate_prev_ras && top->cas_n) precharges++;
+    // HOW LONG /RAS stays low, in clocks. A strobe a clock longer
+    // than it should be is invisible to a counter of edges and is
+    // a real difference on a DRAM array, which has a maximum
+    // RAS-low time as well as a minimum.
+    if (!top->ras_n) { ras_low++; if (ras_low > ras_low_max) ras_low_max = ras_low; }
+    else ras_low = 0;
     dstate_prev_ras = top->ras_n;
     // int_vertb is a pulse on a colour clock, so it has to be counted
     // inside the clock -- it is gone by the time colour() returns.
@@ -146,6 +153,7 @@ static void reset_chip() {
     top->cpu_req = 0; top->mem_din = 0;
     last_row = last_col = -1; dram_cycles = 0; vertb_count = 0;
     precharges = 0; line_starts = 0; bpl_writes = 0;
+    ras_low = 0; ras_low_max = 0;
     dstate_prev_ras = 1;
     row_at_ras = col_at_cas = row_before_ras = -1;
     prev_addr = 0; prev_ras = 1; prev_cas = 1;
@@ -212,10 +220,23 @@ int main(int argc, char **argv) {
     dram_cycles = 0; precharges = 0;
     // Run into the display window.
     for (int i = 0; i < 227 * 50; i++) colour();
-    ck("Agnus drove DRAM cycles for its bitplane fetches",
-       dram_cycles > 0);
+    // MANY cycles, not just one, and the number matters: the relation
+    // below is `precharges >= dram_cycles - 1`, which a single cycle
+    // with no precharge at all satisfies (0 >= 0). A controller that
+    // never released /RAS would open one row, hold it for the whole
+    // display, and pass. Asking for a display's worth of cycles is
+    // what closes that.
+    ck("Agnus drove a display's worth of DRAM cycles for its fetches",
+       dram_cycles > 50);
     ck("and both strobes were released between them",
        precharges >= dram_cycles - 1);
+    // Three clocks of the sampled kind: /RAS goes low in D_ROW and comes
+    // up in D_IDLE, and the observer samples once a clock. Pinned
+    // exactly, because a strobe held a clock longer is invisible to an
+    // edge count and is the difference between a part that meets a
+    // DRAM's timing and one that does not.
+    ckx("and /RAS was low for exactly three sampled clocks a cycle",
+        ras_low_max, 3);
 
     // EXACT row and column, for a known word address with bits in both
     // halves. Checking only that they differ lets a swap, or a column

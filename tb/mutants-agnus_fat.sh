@@ -96,11 +96,28 @@ s = s.replace("                if (mem_req) begin\n                    addr_q <=
 '
 
 mutate "/CAS is left low after the access" agnus8367/agnus_fat.sv '
-s = s.replace("""            D_PRE: begin
-                ras_n     <= 1\x27b1;
-                cas_n     <= 1\x27b1;""",
-"""            D_PRE: begin
-                ras_n     <= 1\x27b1;""")
+s = s.replace("""                cas_n     <= 1'"'"'b1;
+                dram_we_n <= 1'"'"'b1;
+                if (mem_page) begin""",
+"""                dram_we_n <= 1'"'"'b1;
+                if (mem_page) begin""")
+'
+
+# The row must come UP when page mode is off, which is the other half
+# of the same state. A controller that left it low without a held-row
+# state would never precharge.
+mutate "/RAS is left low with page mode off" agnus8367/agnus_fat.sv '
+s = s.replace("""                end else begin
+                    ras_n  <= 1'"'"'b1;
+                    dstate <= D_IDLE;
+                end
+            end
+            D_HELD: begin""",
+"""                end else begin
+                    dstate <= D_IDLE;
+                end
+            end
+            D_HELD: begin""")
 '
 
 # An OCS part does not HAVE a programmable beam: the ECS registers are
