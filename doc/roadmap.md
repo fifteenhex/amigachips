@@ -261,7 +261,7 @@ missing for any of them -- they are work, not obstacles:
 | ~~Amber~~ | **closed** for the two external line stores -- three strobes, two 12-bit buses, no address pins because they are FIFOs. FIELD0-2 and field weaving move to the blocked list: three field signals where one would do, and nothing says what the other two carry |
 | ~~DMAC~~ | **closed**: DAWR's pulse width, and the A3000 part's 32-bit bus with its 68030 /DSACK termination. IO_DX moves to the blocked list -- what CNTR bit 0 does is in no document found |
 | ~~Alice~~ | **closed**: the sprite fetch width (FMODE 3..2), in both halves -- Alice fetches the extra words into the same register and holds the slot while it does, and Lisa assembles them |
-| Budgie | DRA(0) |
+| ~~Budgie~~ | **closed**: DRA(0) is Alice's lowest word-address bit and says which HALF of the 32-bit chip RAM word her 16-bit cycle is to -- settled by counting pins (her data bus is 16 bits, the array is 32, nineteen of her twenty word-address bits address it) rather than by finding a document. It fixed a real fault: an Alice WRITE strobed all four byte lanes, so every blit and every disk sector destroyed the word beside the one it wrote. See [budgie.md](budgie.md#dra0-which-half-of-the-word-alice-is-talking-to) |
 | Keyboard MCU | which port bits carry KCLK and KDAT -- in the mask ROM, so this one IS blocked |
 
 ## What reading the arithmetic found: the two windows' units
@@ -293,6 +293,35 @@ both units, and five mutations that put the old scaling back.
 The sprite fix also built something the old comparison threw away:
 SPRxCTL bit 0 is the **odd lores pixel**, half a colour clock, which is
 how a sprite is positioned to one lores pixel.
+
+## What counting pins found: DRA(0), on two chips
+
+The last gap in the table above closed the same way the units did —
+by asking what the numbers mean rather than by finding a document.
+
+**Budgie** (A1200) and **Akiko** (CD32) each have a single DRAM address
+pin, DRA(0), where Alice supplies ten. Both schematics give the rest of
+the arithmetic: **Alice's own chip RAM data bus is sixteen bits** — her
+DRD15..DRD0 are pins 83, 84 and 1..14, and there are no DRD16..DRD31 —
+while **both bridge chips' buses are thirty-two** with four /CAS byte
+lanes, and nineteen of Alice's twenty word-address bits address a 2 MB
+32-bit array. So every access of hers is **half a long word**, and
+DRA(0) is which half.
+
+That closed a gap and fixed a fault at the same time. Both cores
+strobed **all four byte lanes** for an Alice cycle, on the argument
+that she fetches 32 bits at a time — which the pin count says she
+cannot. On a read it is harmless; on a **write** it puts her word in
+the half she addressed *and* in the one beside it, so every blit, every
+disk sector and every copper MOVE into chip RAM destroyed the
+neighbouring word. Each core now strobes two lanes, and moves the even
+word between the halves of its own bus, because Alice's pins are on the
+low half and big-endian puts the even word in the high one.
+
+It also settles what an AGA wide fetch *is* on these machines: with a
+16-bit Alice bus a 32- or 64-bit FMODE fetch can only be several 16-bit
+accesses inside one slot, which is exactly how the sprite and bitplane
+engines fetch.
 
 **And none of it is validated against hardware.** Every figure in this
 file comes from simulation. Nothing here has been on an FPGA or in an

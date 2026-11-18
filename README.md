@@ -92,9 +92,9 @@ Commodore. So the engines are there and every offset is a parameter.
 are worth keeping apart because only the first of them is work:
 
 * **Work not done**, with no document missing: Agnus's light pen pin
-  and the `LPENDIS` bit that disables it, `DISPLAYDUAL` (UHRES, which
-  needs a register set this core lacks), and Budgie's `DRA(0)`. Each is
-  named in its chip's doc with what it would take.
+  and the `LPENDIS` bit that disables it, and `DISPLAYDUAL` (UHRES,
+  which needs a register set this core lacks). Each is named in its
+  chip's doc with what it would take.
 * **Blocked on a document that does not exist**: the *addresses* in
   Akiko's CD register map; the *bit positions* of Super Denise's
   ZDCTL/ZDBPSEL; Ramsey's `/DMAEN`, which the Developer Notes mark

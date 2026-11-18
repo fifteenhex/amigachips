@@ -168,13 +168,56 @@ carries the rest: no cycle, another master, or Alice using the bus. A
 second test of /DBR here would be the same decision twice, and the
 mutation suite says so.
 
+## DRA(0): which HALF of the word Alice is talking to
+
+This was the last gap on the chip and it closed by counting pins rather
+than by finding a document. The A1200 Rev 2 schematic says all of it:
+
+* **Alice's chip RAM data bus is sixteen bits.** DRD15..DRD0 are pins
+  83, 84 and 1..14 of her 84-pin package and there are no DRD16..DRD31
+  on it.
+* **Budgie's is thirty-two** — DRD(31:0), pins 37..71 — with four /CAS
+  byte lanes and two /RAS banks, and the array is four 512Kx8 DRAMs:
+  2 MB, 32 bits wide.
+* **Alice supplies ten address bits**, DRA0-DRA9. A 32-bit array of
+  that size needs ten rows and nine columns — **nineteen** of her
+  twenty word-address bits. The twentieth, the lowest, is not an
+  address to that array at all.
+* **And Budgie has exactly one DRA pin**: DRA(0), pin 29.
+
+So every access of Alice's is **sixteen bits to a thirty-two bit
+memory**, and DRA(0) is which half. Two things follow, and the second is
+the one that matters:
+
+**The lanes.** An Alice cycle strobes **two** of the four byte lanes,
+not all four — the upper half of the long word (which big-endian puts at
+the lower address, so DRA(0) clear) is CAS_UU and CAS_UM, and the lower
+half is CAS_LM and CAS_LL. On a read all four would be harmless; on a
+**write** all four would put her word in the half she addressed *and* in
+the one beside it, so every blit, every disk sector and every copper
+MOVE into chip RAM would destroy the neighbouring word. That is what
+this core did before DRA(0) was understood.
+
+**The halves.** Alice's sixteen data pins are wired to the **low** half
+of the array's thirty-two — the same DRD(15:0) nets — so her cycle to
+the odd word needs nothing from Budgie: she and the memory are already
+connected. Her cycle to the **even** word needs Budgie to join the two
+halves of its own DRD bus, in the direction the cycle has: DRD(31:16) →
+DRD(15:0) for a read, DRD(15:0) → DRD(31:16) for a write. The direction
+comes from Alice's own write strobe, because she drives no R/W to this
+chip. Hence one output enable per half.
+
+It also settles what an AGA wide fetch *is* on this machine: with a
+16-bit Alice bus, a 32- or 64-bit FMODE fetch can only be several
+16-bit accesses inside one slot — which is exactly how `agnus_bpldma.sv`
+and `agnus_sprdma.sv` fetch, holding the slot until the last word. See
+[agnus_alice.md](agnus_alice.md).
+
 ## What is still a gap
 
-**DRA(0)**, the one DRAM address bit Budgie has where Alice supplies
-the rest, and it is the only one left on this chip. Akiko's three
-turned out to be readable — see [akiko.md](akiko.md) — but that
-reading does not transfer: it rests on Akiko having a `BDRA(1)` to
-pair with a `DRA(1)`, and Budgie has neither.
+Nothing on the decode. `CAS_XX_`'s *meaning* is still a reading rather
+than a fact — see the open questions — and the clock tree is this
+chip's as well (`budgie_clocks.sv`).
 
 **`CAS_XX_` is not in this list**, though its *meaning* is unverified:
 the pin is driven, as Alice's /CAS with no lane gating, because
@@ -240,13 +283,11 @@ separate pins, which a half-period shift would make redundant.
    Alice's /CAS with no lane gating, because the alternative is leaving
    a /CAS pin on a DRAM array undriven and a floating strobe is worse
    than a wrong one. The *reading* is unverified; the pin is driven.
-8. **What `DRA(0)` is for.** The one DRAM address bit Budgie has where
-   Alice supplies the rest. Akiko's three (`DRA(0)`, `DRA(1)`,
-   `BDRA(1)`) turned out to be readable — the B prefix means buffered,
-   as it does in `WE_`/`BWE_`, and a 32-bit memory has no pin for
-   Alice's lowest word-address bit; see [akiko.md](akiko.md). Whether
-   Budgie's single pin is the same dropped bit or something else is
-   still open, and it is the one gap left on this chip.
+8. ~~**What `DRA(0)` is for.**~~ **Answered, and implemented:** it is
+   Alice's lowest word-address bit, and it says which half of the
+   32-bit chip RAM word her 16-bit cycle is to. The argument is a pin
+   count and is above; the same dropped bit as Akiko's, reached from
+   Budgie's own pins rather than by transferring Akiko's reading.
 9. ~~**Whether `XSTORED`-style latching applies here too.**~~ Budgie
    has no equivalent pin, so its 32-to-16 path is transparent where
    Bridgette's is latched, and `budgie_xbus.sv` is written that way.

@@ -56,13 +56,31 @@
 // datasheet.
 //
 // DRA(0) (68) HAS NO BUFFERED PARTNER, and that asymmetry is the
-// interesting part. Alice multiplexes a DRAM address for a 16-bit
-// word; this memory is 32 bits wide, so its lowest word-address bit
-// has no DRAM pin to go to -- what it would have selected is selected
-// by the four CAS lanes instead. So DRA(0) comes in and goes nowhere,
-// which is the same situation Ramsey's dropped eleventh address bit is
-// in (see rtl/ramsey/ramsey_pins.sv): a bit this package cannot carry,
-// named where it is lost rather than silently dropped.
+// interesting part -- it is not an address to this memory at all. It is
+// WHICH HALF of the 32-bit word Alice's 16-bit cycle is to, and the
+// CD32 Rev 4 schematic settles it by pin count the same way the A1200's
+// settles Budgie's single DRA pin (see rtl/budgie/budgie.sv and
+// doc/budgie.md, where the argument is written out in full):
+//
+//   * ALICE'S CHIP RAM DATA BUS IS SIXTEEN BITS -- DRD15..DRD0 on pins
+//     83, 84 and 1..14 of her package, and no DRD16..DRD31.
+//   * THIS CHIP'S IS THIRTY-TWO -- DRD(31:0) on pins 21..54 -- with
+//     four /CAS byte lanes.
+//   * Alice supplies ten address bits and a 32-bit array of 2 MB needs
+//     nineteen of her twenty word-address bits. The twentieth, the
+//     lowest, addresses nothing.
+//
+// So every access of hers is sixteen bits to a thirty-two bit memory,
+// and DRA(0) says which half: TWO lanes, not four, and on a cycle to
+// the EVEN word -- which big-endian puts in D31-D16, where Alice's pins
+// are not -- the two halves of this chip's DRD bus have to be joined in
+// the direction of the cycle.
+//
+// THE LANES MATTER MOST ON A WRITE: all four would put her word in the
+// half she addressed AND in the one beside it, so every blit, every
+// disk sector and every copper MOVE into chip RAM would destroy the
+// neighbouring word. This core strobed all four until the pin was
+// understood.
 //
 // SPDX-License-Identifier: GPL-2.0-only
 // Copyright (C) 2026 amigachips contributors
@@ -98,7 +116,8 @@ module akiko_mem (
     output var logic         cpu_doe,
     input  var logic [31:0]  ram_din,
     output var logic [31:0]  ram_dout,
-    output var logic         ram_doe
+    // One enable per half: see the data path below.
+    output var logic [1:0]   ram_doe
 );
 
     // SIZE = 00 is four bytes.
@@ -116,8 +135,14 @@ module akiko_mem (
                 lanes[b] = 1'b1;
     end
 
+    // Alice's cycle takes TWO lanes and DRA(0) says which two. `active`
+    // is indexed by BYTE OFFSET -- offset 0 is the top byte, see the
+    // note below -- so the even word, at the lower address, is offsets
+    // 0 and 1.
     wire alice = ~dbr_n;
-    wire [3:0] active = alice ? 4'b1111 : lanes;
+    wire [3:0] alice_lanes = dra0_in ? 4'b1100   // D15-D0:  offsets 2, 3
+                                     : 4'b0011;  // D31-D16: offsets 0, 1
+    wire [3:0] active = alice ? alice_lanes : lanes;
 
     // CAS_UU is the UPPER UPPER byte, which on a big-endian 68k is the
     // one at the lowest address -- so the lane numbering runs the other
@@ -143,24 +168,40 @@ module akiko_mem (
     // possible failure to debug.
     assign bdra1_out = dra1_in;
 
-    // DRA(0) comes in and goes nowhere. See the note at the top: this
-    // memory is 32 bits wide, so Alice's lowest word-address bit has no
-    // pin to go to and the CAS lanes carry what it would have said.
-    wire _unused_dra0 = dra0_in;
-
     // ---- the data path ------------------------------------------------------
     //
-    // One buffer with a direction. Driven only on a chip RAM cycle
-    // that the CPU owns: while Alice has the bus, or another master
-    // does, neither side is driven, because the memory and the chipset
-    // are talking to each other directly.
+    // A buffer with a direction, for the CPU's cycles -- and, for
+    // Alice's, a path between the two halves of the memory's own bus.
+    //
+    // The CPU's: driven only on a chip RAM cycle it owns. While another
+    // master has the bus neither side is driven.
     wire cpu_cycle = ~ramen_n & ~as_n & dbr_n & bg_n;
 
+    // Alice's: her sixteen data pins are wired to the LOW half of the
+    // array's thirty-two -- the same DRD(15:0) nets -- so her cycle to
+    // the ODD word needs nothing from this chip. The EVEN word, which
+    // big-endian puts in D31-D16, needs the halves joined:
+    //
+    //   she reads the even word    DRD(31:16) -> DRD(15:0)
+    //   she writes the even word   DRD(15:0)  -> DRD(31:16)
+    //
+    // The direction comes from her own write strobe, because she drives
+    // no R/W to this chip.
+    wire alice_even       = alice & ~dra0_in;
+    wire alice_even_read  = alice_even &  we_in_n;
+    wire alice_even_write = alice_even & ~we_in_n;
+
     assign cpu_doe = cpu_cycle &  rw;     // a read: memory to CPU
-    assign ram_doe = cpu_cycle & ~rw;     // a write: CPU to memory
+
+    // One enable per half, because an Alice cycle drives one of them
+    // from the other. [1] is DRD(31:16) and [0] is DRD(15:0).
+    assign ram_doe[1] = (cpu_cycle & ~rw) | alice_even_write;
+    assign ram_doe[0] = (cpu_cycle & ~rw) | alice_even_read;
 
     assign cpu_dout = ram_din;
-    assign ram_dout = cpu_din;
+    assign ram_dout = alice_even_write ? {ram_din[15:0], 16'h0000}
+                    : alice_even_read  ? {16'h0000, ram_din[31:16]}
+                                       : cpu_din;
 
 endmodule
 

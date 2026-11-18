@@ -265,16 +265,27 @@ attached rather than a bus timeout. That is deliberate: a CD32 with no
 drive boots to the "insert disc" animation, which is a useful state for
 an FPGA build, whereas a bus timeout is a crash.
 
-**`DRA(0)`.** It comes in and goes nowhere, and the reason is
-arithmetic rather than ignorance: Alice multiplexes a DRAM address for
-a 16-bit word, this memory is 32 bits wide, and the lowest
-word-address bit therefore has no DRAM pin to go to — what it would
-have selected is selected by the four CAS lanes instead. The same
-situation as Ramsey's dropped eleventh address bit (see
-`rtl/ramsey/ramsey_pins.sv`): a bit this package cannot carry, named
-where it is lost. `DRA(1)` and `BDRA(1)` **are** modelled, the B
-prefix meaning buffered as it does in `WE_`/`BWE_` on the same
-symbol.
+**`DRA(0)`.** No longer unused, and the argument came from the A1200's
+bridge chip, which has the same pin for the same reason — see
+[budgie.md](budgie.md#dra0-which-half-of-the-word-alice-is-talking-to),
+where it is written out in full. In short: **Alice's chip RAM data bus
+is sixteen bits** (DRD15..DRD0 on pins 83, 84 and 1..14 of her package,
+and no DRD16..DRD31), **this memory is thirty-two** with four /CAS byte
+lanes, and nineteen of her twenty word-address bits address a 2 MB
+32-bit array. So every access of hers is **half a long word**, and
+DRA(0) is which half.
+
+Two consequences, and the second is why this matters: her cycle strobes
+**two** lanes and not four, and her cycle to the **even** word — which
+big-endian puts in D31-D16, where her pins are not — needs this chip to
+join the two halves of its own DRD bus in the direction of the cycle.
+All four lanes on a **write** would put her word in the half she
+addressed *and* in the one beside it, so every blit and every disk
+sector into chip RAM would destroy the neighbouring word. This core
+strobed all four until the pin was understood.
+
+`DRA(1)` and `BDRA(1)` are modelled as a buffered pair, the B prefix
+meaning buffered as it does in `WE_`/`BWE_` on the same symbol.
 
 **`_CPU`.** An input, driven by a 74F86 on the board; what its two XOR
 inputs are needs net tracing the schematic's text layer does not

@@ -67,6 +67,7 @@ static void no_cycle() { top->as_n = 1; top->eval(); }
 
 static void idle_state() {
     top->a = 0; top->as_n = 1; top->bgack_n = 1; top->dbr_n = 1; top->ovl = 0;
+    top->dra0 = 0;
     top->ras_in_n = 1; top->cas_in_n = 1; top->we_in_n = 1;
     top->siz = 2; top->a1a0 = 0; top->rw = 1;
     top->cpu_din = 0; top->ram_din = 0;
@@ -290,13 +291,37 @@ int main(int argc, char **argv) {
     ckx("a word at offset 2 takes the bottom two", lanes_for(2, 2), 0x3);
     ckx("three bytes at offset 1 take three", lanes_for(3, 1), 0x7);
 
-    // ALICE'S OWN CYCLES TAKE ALL FOUR, whatever SIZ says: she fetches
-    // 32 bits and does not drive the CPU's size pins, so a controller
-    // that applied the CPU's decode to her cycles would fetch a quarter
-    // of every bitplane word.
+    // ALICE'S CYCLES TAKE TWO LANES, AND DRA(0) SAYS WHICH TWO. Her own
+    // chip RAM data bus is sixteen bits wide against the array's
+    // thirty-two, so every access of hers is half a long word, and the
+    // one DRAM address pin this chip has is the bit that says which
+    // half -- see the note in budgie.sv, which works it out from the
+    // pin counts.
+    //
+    // SIZ is the CPU's and she does not drive it, so it must make no
+    // difference here: that is checked by reading the same answer with
+    // two different SIZ values.
     top->dbr_n = 0; top->eval();
-    ckx("Alice's cycle takes every lane, whatever SIZ says",
-        lanes_for(1, 2), 0xF);
+    // DRA(0) CLEAR is the EVEN word, which big-endian puts in D31-D16:
+    // the lanes CAS_UU and CAS_UM, which read as bits 3 and 2 here.
+    top->dra0 = 0; top->eval();
+    ckx("Alice's cycle to the EVEN word takes the top two lanes",
+        lanes_for(1, 2), 0xC);
+    ckx("...whatever SIZ says", lanes_for(0, 0), 0xC);
+    top->dra0 = 1; top->eval();
+    ckx("and the ODD word the bottom two",
+        lanes_for(1, 2), 0x3);
+    ckx("...whatever SIZ says", lanes_for(0, 0), 0x3);
+    // Which matters most on a WRITE: all four lanes would put her word
+    // in the half she addressed AND in the one next to it, so every
+    // blit and every disk sector would destroy the word beside it.
+    top->we_in_n = 0; top->eval();
+    ckx("a write to the odd word strobes two lanes, not four",
+        lanes_for(0, 0), 0x3);
+    top->dra0 = 0; top->eval();
+    ckx("and a write to the even word the other two",
+        lanes_for(0, 0), 0xC);
+    top->we_in_n = 1; top->eval();
     top->dbr_n = 1; top->eval();
 
     // No /CAS from Alice, no /CAS out: this chip adds a decode, not a
@@ -358,17 +383,43 @@ int main(int argc, char **argv) {
     ckx("with what the memory is holding", top->cpu_dout, 0x12345678);
 
     top->rw = 0; top->eval();
-    ck("a write drives the memory's bus", top->ram_doe);
+    ckx("a write drives BOTH halves of the memory's bus",
+        top->ram_doe, 0x3);
     ck("and not the CPU's", !top->cpu_doe);
     ckx("with what the CPU is holding", top->ram_dout, 0xA5A5A5A5u);
 
-    // NEITHER SIDE WHILE ALICE HAS THE BUS: she talks to the memory
-    // directly, and a buffer left on would put the CPU's last data on
-    // her bus.
-    top->dbr_n = 0; top->eval();
-    ck("neither side is driven while Alice has the bus",
-       !top->cpu_doe && !top->ram_doe);
-    top->dbr_n = 1; top->eval();
+    // ---- AND THE TWO HALVES, WHICH IS WHAT DRA(0) IS FOR ------------------
+    //
+    // While Alice has the bus the CPU's side is off: she talks to the
+    // memory directly and a buffer left on would put the CPU's last
+    // data on her bus. The MEMORY side is a different matter, and this
+    // is the one thing in this chip that the pin names do not tell you:
+    // Alice's sixteen data pins are wired to the LOW half of the
+    // array's thirty-two, so her cycle to the ODD word of a long word
+    // needs nothing moved, and her cycle to the EVEN word -- which
+    // big-endian puts in D31-D16 -- needs this chip to join the two
+    // halves of its own DRD bus, in the direction of the cycle.
+    //
+    // DRA(0) is the bit that says which, and the direction comes from
+    // Alice's write strobe because she drives no R/W here.
+    top->dbr_n = 0;
+    top->dra0 = 1; top->we_in_n = 1; top->eval();
+    ck("the CPU's side is off while Alice has the bus", !top->cpu_doe);
+    ckx("and her cycle to the ODD word needs nothing moved",
+        top->ram_doe, 0x0);
+    top->dra0 = 0; top->eval();
+    ckx("an EVEN-word read drives the low half", top->ram_doe, 0x1);
+    ckx("...with the high half's data", top->ram_dout & 0xFFFF, 0x1234);
+    top->we_in_n = 0; top->eval();
+    ckx("an EVEN-word write drives the high half", top->ram_doe, 0x2);
+    ckx("...with Alice's word, which arrives on the low half",
+        (top->ram_dout >> 16) & 0xFFFF, 0x5678);
+    ck("and the CPU's side stays off throughout", !top->cpu_doe);
+    // Never both halves at once on an Alice cycle: that would be this
+    // chip driving the half the memory is driving.
+    top->we_in_n = 1; top->eval();
+    ck("never both halves on a cycle of hers", top->ram_doe != 0x3);
+    top->dra0 = 0; top->we_in_n = 1; top->dbr_n = 1; top->eval();
 
     // ...nor for a cycle that is not the chip RAM's. The path exists
     // for the memory; a ROM or Gayle cycle has nothing to do with it.

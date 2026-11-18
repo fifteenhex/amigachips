@@ -93,6 +93,12 @@ module budgie #(
     // on one array would be two row counters disagreeing -- so there
     // is no refresh timer here.
     input  var logic        ras_in_n,
+    // DRA(0) (pin 29), ALICE'S LOWEST WORD-ADDRESS BIT, and the whole
+    // reason this chip has one DRAM address pin where Alice has ten.
+    // See the note on the halves further down: a 32-bit array does not
+    // need it as an address, and the chip in the middle needs it to
+    // know WHICH HALF of the 32-bit word Alice is talking to.
+    input  var logic        dra0,
     input  var logic        cas_in_n,
     input  var logic        we_in_n,
 
@@ -123,7 +129,11 @@ module budgie #(
     output var logic        cpu_doe,
     input  var logic [31:0] ram_din,
     output var logic [31:0] ram_dout,
-    output var logic        ram_doe,
+    // ONE ENABLE PER HALF, because the two halves of this bus are not
+    // always driven together: an Alice cycle to the upper half joins
+    // them, one driving the other. [1] is DRD(31:16) and [0] is
+    // DRD(15:0).
+    output var logic [1:0]  ram_doe,
 
     // ---- selects ----
     output var logic        chipram_n,
@@ -265,13 +275,47 @@ module budgie #(
                 lanes[b] = 1'b1;
     end
 
-    // ALICE'S OWN CYCLES TAKE ALL FOUR. She fetches 32 bits at a time
-    // -- that is what FMODE and Lisa's 32-bit bus are for -- and she
-    // does not drive SIZ, so a controller that applied the CPU's lane
-    // decode to her cycles would fetch a quarter of every bitplane
-    // word. `dbr_n` low is her cycle.
+    // ---- ALICE'S CYCLES TAKE TWO LANES, AND DRA(0) SAYS WHICH TWO ---------
+    //
+    // This is what the one DRA pin is for, and the A1200 Rev 2
+    // schematic settles it by pin count alone:
+    //
+    //   * ALICE'S CHIP RAM DATA BUS IS SIXTEEN BITS. Its DRD15..DRD0
+    //     are pins 83, 84 and 1..14 of the 84-pin package, and there
+    //     are no DRD16..DRD31 on it.
+    //   * THIS CHIP'S IS THIRTY-TWO -- DRD(31:0), pins 37..71 -- and it
+    //     has four /CAS byte lanes and two /RAS banks. The array is
+    //     four 512Kx8 DRAMs: 2 MB, 32 bits wide.
+    //   * ALICE SUPPLIES TEN ADDRESS BITS, DRA0-DRA9, and a 32-bit
+    //     array of that size needs nine columns and ten rows -- NINETEEN
+    //     of Alice's twenty word-address bits. The twentieth, the
+    //     LOWEST, is not an address to that array at all.
+    //   * AND THIS CHIP HAS EXACTLY ONE DRA PIN: DRA(0), pin 29.
+    //
+    // So every Alice access is SIXTEEN BITS to a thirty-two bit memory,
+    // and DRA(0) is which half. (That it is sixteen bits also settles
+    // what an AGA wide fetch is on this machine: several 16-bit
+    // accesses inside one slot, which is how agnus_bpldma.sv and
+    // agnus_sprdma.sv already fetch -- see doc/agnus_alice.md.)
+    //
+    // THE LANES MATTER MOST ON A WRITE. A read that strobed all four
+    // lanes would be harmless -- the other half's data goes nowhere --
+    // but a WRITE that strobed all four would write Alice's word into
+    // the half she addressed AND the neighbouring word, so every blit,
+    // every disk sector and every copper MOVE into chip RAM would
+    // destroy the word next to it. That is the bug this closes.
+    //
+    // WHICH two lanes. The 68000 family is BIG-ENDIAN, so the word at
+    // the LOWER address is the one in D31-D16: Alice's lowest
+    // word-address bit CLEAR means the upper half of the long word.
+    // And `active` is indexed by BYTE OFFSET, not by bit position --
+    // offset 0 is the top byte, which is the 68020's convention and the
+    // reason CAS_UU is `cas_lane_n[3]` below -- so the upper half is
+    // offsets 0 and 1 and the lower half offsets 2 and 3.
     wire alice = ~dbr_n;
-    wire [3:0] active = alice ? 4'b1111 : lanes;
+    wire [3:0] alice_lanes = dra0 ? 4'b1100   // D15-D0:  offsets 2, 3
+                                  : 4'b0011;  // D31-D16: offsets 0, 1
+    wire [3:0] active = alice ? alice_lanes : lanes;
 
     // Lane 3 is the TOP byte, D31-D24, which is the one a byte access
     // at offset 0 uses: a 68020 puts the first byte of a transfer on
@@ -340,11 +384,36 @@ module budgie #(
     // access that has nothing to do with it.
     wire ram_cycle = ~chipram_n;
 
+    // ---- AND THE TWO HALVES OF THE CHIP RAM BUS ---------------------------
+    //
+    // Alice's sixteen data pins are wired to the LOW half of the array's
+    // thirty-two -- they are the same DRD(15:0) nets -- so her cycle to
+    // the ODD word of a long word needs nothing from this chip: she and
+    // the memory are already connected. The EVEN word is the one that
+    // needs work, because big-endian puts it in D31-D16, and what it
+    // needs is this chip joining the two halves of its own DRD bus in
+    // the direction the cycle has:
+    //
+    //   Alice reads the even word    DRD(31:16) -> DRD(15:0)
+    //   Alice writes the even word   DRD(15:0)  -> DRD(31:16)
+    //
+    // The direction comes from Alice's own write strobe, since she
+    // drives no SIZ or R/W to this chip -- WE_ in, BWE_ out.
+    wire alice_even       = alice & ~dra0;
+    wire alice_even_read  = alice_even &  we_in_n;   // memory -> Alice
+    wire alice_even_write = alice_even & ~we_in_n;   // Alice  -> memory
+
     assign cpu_doe  = ram_cycle &  rw;      // a read: memory to CPU
-    assign ram_doe  = ram_cycle & ~rw;      // a write: CPU to memory
+
+    // A CPU write drives both halves; an Alice cycle to the even word
+    // drives ONE of them, from the other.
+    assign ram_doe[1] = (ram_cycle & ~rw) | alice_even_write;
+    assign ram_doe[0] = (ram_cycle & ~rw) | alice_even_read;
 
     assign cpu_dout = ram_din;
-    assign ram_dout = cpu_din;
+    assign ram_dout = alice_even_write ? {ram_din[15:0], 16'h0000}
+                    : alice_even_read  ? {16'h0000, ram_din[31:16]}
+                                       : cpu_din;
 
 endmodule
 

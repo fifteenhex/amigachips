@@ -327,7 +327,10 @@ module akiko_pins #(
 
     // ---- the chip RAM ------------------------------------------------
     logic [31:0] mem_cpu_dout, mem_ram_dout;
-    logic        mem_cpu_doe, mem_ram_doe;
+    logic        mem_cpu_doe;
+    // One enable per half of the chip RAM bus: an Alice cycle to the
+    // even word drives one half from the other. See akiko_mem.sv.
+    logic [1:0]  mem_ram_doe;
 
     akiko_mem u_mem (
         .as_n       (as_n),
@@ -401,7 +404,8 @@ module akiko_pins #(
                cd_dout_oe ? cd_dout : 16'bz;
 
     assign d32 = mem_cpu_doe ? mem_cpu_dout : 32'bz;
-    assign drd = mem_ram_doe ? mem_ram_dout : 32'bz;
+    assign drd[31:16] = mem_ram_doe[1] ? mem_ram_dout[31:16] : 16'bz;
+    assign drd[15:0]  = mem_ram_doe[0] ? mem_ram_dout[15:0]  : 16'bz;
 
     // ---- the decode ---------------------------------------------------
     logic        overlay_out;

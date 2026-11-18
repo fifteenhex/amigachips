@@ -88,10 +88,17 @@
 //    A3000, pin for pin -- see rtl/fatgary/fatgary.sv, where it IS
 //    implemented, E clock and all. NOT IMPLEMENTED here.
 //
-// Two gaps the names do not close: DRA(0) (29), the one DRAM address
-// bit Budgie supplies where Alice supplies the rest; and CAS_XX_ (19),
-// a FIFTH /CAS where a 32-bit word needs four. Both are in
-// doc/budgie.md's open questions rather than guessed at here.
+// DRA(0) (29) IS NOT A GAP ANY MORE: it is Alice's lowest word-address
+// bit, and what it decides is which half of the 32-bit chip RAM word
+// her 16-bit cycle is to. The schematic settles it by pin count --
+// Alice's own DRD bus is sixteen bits wide and supplies ten address
+// bits, this chip's is thirty-two with four byte lanes, and nineteen
+// address bits address the array -- so the twentieth is a half-select
+// and nothing else. See budgie.sv.
+//
+// One gap the names do not close: CAS_XX_ (19), a FIFTH /CAS where a
+// 32-bit word needs four. It is in doc/budgie.md's open questions
+// rather than guessed at here.
 //
 // What is here is therefore the decode's pads: point-to-point selects,
 // with the cycle termination as the exception -- and the exception is
@@ -164,6 +171,11 @@ module budgie_pins #(
     // and her /RAS into two banks. All push-pull -- a strobe with two
     // drivers is not a strobe.
     input  var  logic        ras_in_n,
+    // DRA(0) (29): Alice's lowest word-address bit, which says WHICH
+    // HALF of the 32-bit chip RAM word her 16-bit cycle is to. An
+    // input -- Alice drives the DRAM address and this chip reads the
+    // one bit of it the array does not use. See budgie.sv.
+    input  var  logic        dra0,
     input  var  logic        cas_in_n,
     input  var  logic        we_in_n,
     input  var  logic [1:0]  siz,
@@ -222,7 +234,10 @@ module budgie_pins #(
 
     logic [1:0]  dsack_core_n;
     logic [31:0] cpu_dout, ram_dout;
-    logic        cpu_doe, ram_doe;
+    logic        cpu_doe;
+    // One enable per half of the chip RAM bus: an Alice cycle to the
+    // upper half drives one half from the other. See budgie.sv.
+    logic [1:0]  ram_doe;
 
     budgie #(
         .FAST_RAM_BASE (FAST_RAM_BASE),
@@ -247,6 +262,7 @@ module budgie_pins #(
         .pcmcia_io_n  (pcmcia_io_n),
         .clockport_n  (clockport_n),
         .ras_in_n     (ras_in_n),
+        .dra0         (dra0),
         .cas_in_n     (cas_in_n),
         .we_in_n      (we_in_n),
         .siz          (siz),
@@ -324,7 +340,8 @@ module budgie_pins #(
     // impossible.
     assign d   = cpu_doe     ? cpu_dout   :
                  x_cpu_doe   ? x_cpu_dout : 32'bz;
-    assign drd = ram_doe ? ram_dout : 32'bz;
+    assign drd[31:16] = ram_doe[1] ? ram_dout[31:16] : 16'bz;
+    assign drd[15:0]  = ram_doe[0] ? ram_dout[15:0]  : 16'bz;
     assign xd  = x_doe   ? x_dout   : 16'bz;
 
     // Pull low or let go; never drive high. See doc/pads.md.

@@ -84,10 +84,34 @@ int main(int argc, char **argv) {
     ck("and it is not treated as the small case",
        cas(SZ_LONG, 0) != cas(SZ_BYTE, 0));
 
-    printf("\nAlice takes all four, whatever the CPU's SIZE says\n");
-    ckx("a one-byte CPU size, her cycle: all four",
-        cas(SZ_BYTE, 1, false), 0xf);
-    ckx("and at any offset", cas(SZ_WORD, 3, false), 0xf);
+    // ALICE TAKES TWO LANES AND DRA(0) SAYS WHICH TWO. Her own chip RAM
+    // data bus is sixteen bits against this memory's thirty-two, so
+    // every access of hers is half a long word -- see the note in
+    // akiko_mem.sv, which works it out from the pin counts, and
+    // doc/budgie.md, where the same argument closed the same pin on the
+    // A1200's bridge.
+    //
+    // The CPU's SIZE is not hers and must make no difference, which is
+    // checked by reading the same answer with two different sizes.
+    printf("\nAlice takes TWO lanes, and DRA(0) says which two\n");
+    top->dra0_in = 0; top->eval();
+    ckx("her cycle to the EVEN word: the top two lanes",
+        cas(SZ_BYTE, 1, false), 0xc);
+    ckx("...whatever the CPU's SIZE says", cas(SZ_WORD, 3, false), 0xc);
+    top->dra0_in = 1; top->eval();
+    ckx("and to the ODD word: the bottom two",
+        cas(SZ_BYTE, 1, false), 0x3);
+    ckx("...whatever the CPU's SIZE says", cas(SZ_WORD, 3, false), 0x3);
+    // Which matters most on a WRITE: all four lanes would put her word
+    // in the half she addressed AND the one beside it, so every blit
+    // and every disk sector would destroy the word next to it.
+    top->we_in_n = 0; top->eval();
+    ckx("a write of hers strobes two lanes, not four",
+        cas(SZ_LONG, 0, false), 0x3);
+    top->dra0_in = 0; top->eval();
+    ckx("and the other two for the even word",
+        cas(SZ_LONG, 0, false), 0xc);
+    top->we_in_n = 1; top->eval();
 
     printf("\nno lane is strobed without Alice's /CAS\n");
     top->cas_in_n = 1; top->siz = SZ_LONG; top->a1a0 = 0;
@@ -124,20 +148,49 @@ int main(int argc, char **argv) {
     ck("and not the memory's", top->ram_doe == 0);
 
     top->rw = 0; top->eval();
-    ck("a write drives the memory's bus", top->ram_doe == 1);
+    ckx("a write drives BOTH halves of the memory's bus",
+        top->ram_doe, 0x3);
     ckx("with what the CPU holds", top->ram_dout, 0x11223344u);
     ck("and not the CPU's", top->cpu_doe == 0);
 
+    // ---- AND THE TWO HALVES, WHICH IS WHAT DRA(0) IS FOR --------------
+    //
+    // Alice's sixteen data pins are on the LOW half of the array's
+    // thirty-two, so her cycle to the odd word needs nothing moved and
+    // her cycle to the EVEN word -- which big-endian puts in D31-D16 --
+    // needs this chip to join the two halves of its own DRD bus, in the
+    // direction her write strobe gives.
+    printf("\nAlice's half-word path, which DRA(0) picks\n");
+    top->dbr_n = 0; top->rw = 1;
+    top->dra0_in = 1; top->we_in_n = 1; top->eval();
+    ck("the CPU's side is off while she has the bus", top->cpu_doe == 0);
+    ckx("and her cycle to the ODD word needs nothing moved",
+        top->ram_doe, 0x0);
+    top->dra0_in = 0; top->eval();
+    ckx("an EVEN-word read drives the low half", top->ram_doe, 0x1);
+    ckx("...with the high half's data", top->ram_dout & 0xFFFF, 0xaabb);
+    top->we_in_n = 0; top->eval();
+    ckx("an EVEN-word write drives the high half", top->ram_doe, 0x2);
+    ckx("...with her word, which arrives on the low half",
+        (top->ram_dout >> 16) & 0xFFFF, 0xccdd);
+    ck("and the CPU's side stays off", top->cpu_doe == 0);
+    top->we_in_n = 1; top->dra0_in = 1; top->eval();
+
     printf("\nand nobody is driven when the CPU does not own the cycle\n");
     top->rw = 1; top->dbr_n = 0; top->eval();
-    ckx("not while Alice has the bus", (top->cpu_doe << 1) | top->ram_doe, 0);
+    ckx("not while Alice has the bus -- bar the half-word path, which"
+        " needs her word address",
+        (top->cpu_doe << 2) | top->ram_doe, 0);
+    top->dra0_in = 0; top->eval();
     top->dbr_n = 1; top->bg_n = 0; top->eval();
-    ckx("nor while another master has it", (top->cpu_doe << 1) | top->ram_doe, 0);
+    ckx("nor while another master has it",
+        (top->cpu_doe << 2) | top->ram_doe, 0);
     top->bg_n = 1; top->ramen_n = 1; top->eval();
     ckx("nor for a cycle to somebody else",
-        (top->cpu_doe << 1) | top->ram_doe, 0);
+        (top->cpu_doe << 2) | top->ram_doe, 0);
     top->ramen_n = 0; top->as_n = 1; top->eval();
-    ckx("nor with no cycle at all", (top->cpu_doe << 1) | top->ram_doe, 0);
+    ckx("nor with no cycle at all",
+        (top->cpu_doe << 2) | top->ram_doe, 0);
 
     printf("\n%s: %d failure(s)\n", fails ? "FAILED" : "passed", fails);
     delete top;

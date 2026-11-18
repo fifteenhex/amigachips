@@ -167,14 +167,94 @@ s = s.replace("    wire cycle = ~as_n & bgack_n;", "    wire cycle = bgack_n;")
 # mutation is the one that matters -- applying the CPU's size decode to
 # Alice's own cycles fetches a quarter of every bitplane word.
 
-mutate "Alice's cycles take the CPU's lane decode" budgie/budgie.sv '
-s = s.replace("    wire [3:0] active = alice ? 4\x27b1111 : lanes;",
+mutate "Alice\x27s cycles take the CPU\x27s lane decode" budgie/budgie.sv '
+s = s.replace("    wire [3:0] active = alice ? alice_lanes : lanes;",
               "    wire [3:0] active = lanes;")
 '
 
 mutate "every cycle takes all four lanes" budgie/budgie.sv '
-s = s.replace("    wire [3:0] active = alice ? 4\x27b1111 : lanes;",
+s = s.replace("    wire [3:0] active = alice ? alice_lanes : lanes;",
               "    wire [3:0] active = 4\x27b1111;")
+'
+
+# ---- DRA(0): WHICH HALF of the 32-bit word Alice is talking to ----------
+#
+# Her own data bus is sixteen bits against the array\x27s thirty-two, so
+# every access of hers is half a long word. The first two of these are
+# a machine where every blit, every disk sector and every copper MOVE
+# into chip RAM destroys the word next to the one it wrote; the rest
+# read or write the wrong half.
+
+mutate "Alice\x27s cycles take all four lanes, whatever DRA(0) says" budgie/budgie.sv '
+s = s.replace("""    wire [3:0] alice_lanes = dra0 ? 4\x27b1100   // D15-D0:  offsets 2, 3
+                                  : 4\x27b0011;  // D31-D16: offsets 0, 1""",
+"""    wire [3:0] alice_lanes = 4\x27b1111;""")
+'
+
+mutate "the halves are the other way round" budgie/budgie.sv '
+s = s.replace("""    wire [3:0] alice_lanes = dra0 ? 4\x27b1100   // D15-D0:  offsets 2, 3
+                                  : 4\x27b0011;  // D31-D16: offsets 0, 1""",
+"""    wire [3:0] alice_lanes = dra0 ? 4\x27b0011 : 4\x27b1100;""")
+'
+
+mutate "DRA(0) is ignored and one half is always used" budgie/budgie.sv '
+s = s.replace("""    wire [3:0] alice_lanes = dra0 ? 4\x27b1100   // D15-D0:  offsets 2, 3
+                                  : 4\x27b0011;  // D31-D16: offsets 0, 1""",
+"""    wire [3:0] alice_lanes = 4\x27b0011;""")
+'
+
+mutate "the even word is not moved to the half Alice can see" budgie/budgie.sv '
+s = s.replace("    wire alice_even       = alice & ~dra0;",
+              "    wire alice_even       = 1\x27b0;")
+'
+
+mutate "the move happens for the odd word instead" budgie/budgie.sv '
+s = s.replace("    wire alice_even       = alice & ~dra0;",
+              "    wire alice_even       = alice & dra0;")
+'
+
+mutate "the direction of the move follows nothing" budgie/budgie.sv '
+s = s.replace("""    wire alice_even_read  = alice_even &  we_in_n;   // memory -> Alice
+    wire alice_even_write = alice_even & ~we_in_n;   // Alice  -> memory""",
+"""    wire alice_even_read  = alice_even;
+    wire alice_even_write = alice_even;""")
+'
+
+mutate "the direction of the move is backwards" budgie/budgie.sv '
+s = s.replace("""    wire alice_even_read  = alice_even &  we_in_n;   // memory -> Alice
+    wire alice_even_write = alice_even & ~we_in_n;   // Alice  -> memory""",
+"""    wire alice_even_read  = alice_even & ~we_in_n;
+    wire alice_even_write = alice_even &  we_in_n;""")
+'
+
+mutate "a read of the even word moves the half Alice can already see" budgie/budgie.sv '
+s = s.replace("""    assign ram_dout = alice_even_write ? {ram_din[15:0], 16\x27h0000}
+                    : alice_even_read  ? {16\x27h0000, ram_din[31:16]}
+                                       : cpu_din;""",
+"""    assign ram_dout = alice_even_write ? {ram_din[15:0], 16\x27h0000}
+                    : alice_even_read  ? {16\x27h0000, ram_din[15:0]}
+                                       : cpu_din;""")
+'
+
+mutate "a write of the even word sends the wrong half up" budgie/budgie.sv '
+s = s.replace("""    assign ram_dout = alice_even_write ? {ram_din[15:0], 16\x27h0000}
+                    : alice_even_read  ? {16\x27h0000, ram_din[31:16]}
+                                       : cpu_din;""",
+"""    assign ram_dout = alice_even_write ? {ram_din[31:16], 16\x27h0000}
+                    : alice_even_read  ? {16\x27h0000, ram_din[31:16]}
+                                       : cpu_din;""")
+'
+
+mutate "both halves are driven on a cycle of Alice\x27s" budgie/budgie.sv '
+s = s.replace("""    assign ram_doe[1] = (ram_cycle & ~rw) | alice_even_write;
+    assign ram_doe[0] = (ram_cycle & ~rw) | alice_even_read;""",
+"""    assign ram_doe[1] = (ram_cycle & ~rw) | alice_even;
+    assign ram_doe[0] = (ram_cycle & ~rw) | alice_even;""")
+'
+
+mutate "a CPU write drives only one half" budgie/budgie.sv '
+s = s.replace("    assign ram_doe[1] = (ram_cycle & ~rw) | alice_even_write;",
+              "    assign ram_doe[1] = alice_even_write;")
 '
 
 mutate "the lanes are numbered the other way up" budgie/budgie.sv '
@@ -225,13 +305,19 @@ s = s.replace("    assign oeb_n = ~(bgack_n & dbr_n & ~as_n);",
 # against each other.
 
 mutate "both sides are driven at once" budgie/budgie.sv '
-s = s.replace("    assign cpu_doe  = ram_cycle &  rw;      // a read: memory to CPU\n    assign ram_doe  = ram_cycle & ~rw;      // a write: CPU to memory",
-              "    assign cpu_doe  = ram_cycle;\n    assign ram_doe  = ram_cycle;")
+s = s.replace("""    assign ram_doe[1] = (ram_cycle & ~rw) | alice_even_write;
+    assign ram_doe[0] = (ram_cycle & ~rw) | alice_even_read;""",
+"""    assign ram_doe[1] = ram_cycle | alice_even_write;
+    assign ram_doe[0] = ram_cycle | alice_even_read;""")
 '
 
 mutate "the direction is inverted" budgie/budgie.sv '
-s = s.replace("    assign cpu_doe  = ram_cycle &  rw;      // a read: memory to CPU\n    assign ram_doe  = ram_cycle & ~rw;      // a write: CPU to memory",
-              "    assign cpu_doe  = ram_cycle & ~rw;\n    assign ram_doe  = ram_cycle &  rw;")
+s = s.replace("    assign cpu_doe  = ram_cycle &  rw;      // a read: memory to CPU",
+              "    assign cpu_doe  = ram_cycle & ~rw;")
+s = s.replace("""    assign ram_doe[1] = (ram_cycle & ~rw) | alice_even_write;
+    assign ram_doe[0] = (ram_cycle & ~rw) | alice_even_read;""",
+"""    assign ram_doe[1] = (ram_cycle & rw) | alice_even_write;
+    assign ram_doe[0] = (ram_cycle & rw) | alice_even_read;""")
 '
 
 mutate "the data buffers stay on while Alice has the bus" budgie/budgie.sv '
@@ -245,8 +331,9 @@ s = s.replace("    wire ram_cycle = ~chipram_n;",
 '
 
 mutate "the two buses are crossed" budgie/budgie.sv '
-s = s.replace("    assign cpu_dout = ram_din;\n    assign ram_dout = cpu_din;",
-              "    assign cpu_dout = cpu_din;\n    assign ram_dout = ram_din;")
+s = s.replace("    assign cpu_dout = ram_din;", "    assign cpu_dout = cpu_din;")
+s = s.replace("""                                       : cpu_din;""",
+"""                                       : ram_din;""")
 '
 
 # NOT "CAS_XX_ is gated on the whole lane decode", because that cannot

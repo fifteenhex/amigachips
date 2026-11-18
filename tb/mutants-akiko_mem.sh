@@ -54,12 +54,12 @@ s = s.replace("3'"'"'(b) < 3'"'"'({1'"'"'b0, a1a0}) + bytes)",
 '
 
 mutate "a DMA cycle gets the CPU lane decode" akiko/akiko_mem.sv '
-s = s.replace("    wire [3:0] active = alice ? 4'"'"'b1111 : lanes;",
+s = s.replace("    wire [3:0] active = alice ? alice_lanes : lanes;",
               "    wire [3:0] active = lanes;")
 '
 
 mutate "everybody gets all four lanes" akiko/akiko_mem.sv '
-s = s.replace("    wire [3:0] active = alice ? 4'"'"'b1111 : lanes;",
+s = s.replace("    wire [3:0] active = alice ? alice_lanes : lanes;",
               "    wire [3:0] active = 4'"'"'b1111;")
 '
 
@@ -81,17 +81,21 @@ s = s.replace("    assign bwe_n = we_in_n;", "    assign bwe_n = cas_in_n;")
 '
 
 mutate "the data path directions swap" akiko/akiko_mem.sv '
-s = s.replace("""    assign cpu_doe = cpu_cycle &  rw;     // a read: memory to CPU
-    assign ram_doe = cpu_cycle & ~rw;     // a write: CPU to memory""",
-"""    assign cpu_doe = cpu_cycle & ~rw;
-    assign ram_doe = cpu_cycle &  rw;""")
+s = s.replace("    assign cpu_doe = cpu_cycle &  rw;     // a read: memory to CPU",
+              "    assign cpu_doe = cpu_cycle & ~rw;")
+s = s.replace("""    assign ram_doe[1] = (cpu_cycle & ~rw) | alice_even_write;
+    assign ram_doe[0] = (cpu_cycle & ~rw) | alice_even_read;""",
+"""    assign ram_doe[1] = (cpu_cycle & rw) | alice_even_write;
+    assign ram_doe[0] = (cpu_cycle & rw) | alice_even_read;""")
 '
 
 mutate "both sides are driven at once" akiko/akiko_mem.sv '
-s = s.replace("""    assign cpu_doe = cpu_cycle &  rw;     // a read: memory to CPU
-    assign ram_doe = cpu_cycle & ~rw;     // a write: CPU to memory""",
-"""    assign cpu_doe = cpu_cycle;
-    assign ram_doe = cpu_cycle;""")
+s = s.replace("    assign cpu_doe = cpu_cycle &  rw;     // a read: memory to CPU",
+              "    assign cpu_doe = cpu_cycle;")
+s = s.replace("""    assign ram_doe[1] = (cpu_cycle & ~rw) | alice_even_write;
+    assign ram_doe[0] = (cpu_cycle & ~rw) | alice_even_read;""",
+"""    assign ram_doe[1] = cpu_cycle | alice_even_write;
+    assign ram_doe[0] = cpu_cycle | alice_even_read;""")
 '
 
 mutate "the data buffers ignore /DBR" akiko/akiko_mem.sv '
@@ -115,10 +119,9 @@ s = s.replace("    wire cpu_cycle = ~ramen_n & ~as_n & dbr_n & bg_n;",
 '
 
 mutate "the two buses are crossed" akiko/akiko_mem.sv '
-s = s.replace("""    assign cpu_dout = ram_din;
-    assign ram_dout = cpu_din;""",
-"""    assign cpu_dout = cpu_din;
-    assign ram_dout = ram_din;""")
+s = s.replace("    assign cpu_dout = ram_din;", "    assign cpu_dout = cpu_din;")
+s = s.replace("""                                       : cpu_din;""",
+"""                                       : ram_din;""")
 '
 
 mutate "BDRA(1) is inverted" akiko/akiko_mem.sv '
@@ -131,6 +134,66 @@ s = s.replace("    assign bdra1_out = dra1_in;", "    assign bdra1_out = dra0_in
 
 mutate "BDRA(1) is tied low" akiko/akiko_mem.sv '
 s = s.replace("    assign bdra1_out = dra1_in;", "    assign bdra1_out = 1'"'"'b0;")
+'
+
+# ---- DRA(0): WHICH HALF of the 32-bit word Alice is talking to ----------
+#
+# Her own data bus is sixteen bits against this memory\x27s thirty-two, so
+# every access of hers is half a long word. The same pin, the same
+# reading and the same mutations as the A1200\x27s bridge -- see
+# tb/mutants-budgie.sh. The first two are a machine where every blit and
+# every disk sector into chip RAM destroys the word beside it.
+
+mutate "Alice\x27s cycles take all four lanes, whatever DRA(0) says" akiko/akiko_mem.sv '
+s = s.replace("""    wire [3:0] alice_lanes = dra0_in ? 4\x27b1100   // D15-D0:  offsets 2, 3
+                                     : 4\x27b0011;  // D31-D16: offsets 0, 1""",
+"""    wire [3:0] alice_lanes = 4\x27b1111;""")
+'
+
+mutate "the halves are the other way round" akiko/akiko_mem.sv '
+s = s.replace("""    wire [3:0] alice_lanes = dra0_in ? 4\x27b1100   // D15-D0:  offsets 2, 3
+                                     : 4\x27b0011;  // D31-D16: offsets 0, 1""",
+"""    wire [3:0] alice_lanes = dra0_in ? 4\x27b0011 : 4\x27b1100;""")
+'
+
+mutate "DRA(0) is ignored and one half is always used" akiko/akiko_mem.sv '
+s = s.replace("""    wire [3:0] alice_lanes = dra0_in ? 4\x27b1100   // D15-D0:  offsets 2, 3
+                                     : 4\x27b0011;  // D31-D16: offsets 0, 1""",
+"""    wire [3:0] alice_lanes = 4\x27b0011;""")
+'
+
+mutate "the even word is not moved to the half Alice can see" akiko/akiko_mem.sv '
+s = s.replace("    wire alice_even       = alice & ~dra0_in;",
+              "    wire alice_even       = 1\x27b0;")
+'
+
+mutate "the move happens for the odd word instead" akiko/akiko_mem.sv '
+s = s.replace("    wire alice_even       = alice & ~dra0_in;",
+              "    wire alice_even       = alice & dra0_in;")
+'
+
+mutate "the direction of the move is backwards" akiko/akiko_mem.sv '
+s = s.replace("""    wire alice_even_read  = alice_even &  we_in_n;
+    wire alice_even_write = alice_even & ~we_in_n;""",
+"""    wire alice_even_read  = alice_even & ~we_in_n;
+    wire alice_even_write = alice_even &  we_in_n;""")
+'
+
+mutate "a read of the even word moves the half Alice can already see" akiko/akiko_mem.sv '
+s = s.replace("""                    : alice_even_read  ? {16\x27h0000, ram_din[31:16]}""",
+"""                    : alice_even_read  ? {16\x27h0000, ram_din[15:0]}""")
+'
+
+mutate "a write of the even word sends the wrong half up" akiko/akiko_mem.sv '
+s = s.replace("""    assign ram_dout = alice_even_write ? {ram_din[15:0], 16\x27h0000}""",
+"""    assign ram_dout = alice_even_write ? {ram_din[31:16], 16\x27h0000}""")
+'
+
+mutate "both halves are driven on a cycle of hers" akiko/akiko_mem.sv '
+s = s.replace("""    assign ram_doe[1] = (cpu_cycle & ~rw) | alice_even_write;
+    assign ram_doe[0] = (cpu_cycle & ~rw) | alice_even_read;""",
+"""    assign ram_doe[1] = (cpu_cycle & ~rw) | alice_even;
+    assign ram_doe[0] = (cpu_cycle & ~rw) | alice_even;""")
 '
 
 mut_summary
