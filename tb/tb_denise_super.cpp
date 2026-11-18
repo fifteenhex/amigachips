@@ -185,7 +185,9 @@ int main(int argc, char **argv) {
     // Arm sprite 0 at the beam position and give it a visible pixel.
     // SPR0POS/SPR0CTL put HSTART where hpos already is, and a write to
     // SPR0DATA is what arms it.
-    top->hpos = 0x040; top->eval();
+    // HSTART is in LORES PIXELS and `hpos` in COLOUR CLOCKS, two lores
+    // pixels each: SPR0POS $20 is lores $40, which is clock $20.
+    top->hpos = 0x020; top->eval();
     wrb(0x140, 0x0020);                  // SPR0POS: HSTART 8..1 = $20
     wrb(0x142, 0x0000);                  // SPR0CTL: HSTART bit 0 = 0
     wrb(0x144, 0xFFFF);                  // SPR0DATA: arms it

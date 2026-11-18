@@ -26,20 +26,17 @@ s = s.replace("""                    diwstop  <= din;
 '
 
 mutate "the display window is used as the fetch window" agnus8367/agnus_bpldma.sv '
-s = s.replace("    assign display_window = v_in & ddf_in & (bpu != 4\x27d0);",
-              "    assign display_window = v_in & h_in & (bpu != 4\x27d0);")
+s = s.replace("""    assign display_window = v_in & ddf_in & (hard_in | hard_disable)
+                          & (bpu != 4\x27d0);""",
+"""    assign display_window = v_in & h_in & (hard_in | hard_disable)
+                          & (bpu != 4\x27d0);""")
 '
 
-mutate "DDFSTRT and DDFSTOP are not scaled by two" agnus8367/agnus_bpldma.sv '
-s = s.replace("""    wire [8:0] ddf_start = {ddfstrt, 1\x27b0};
-    wire [8:0] ddf_stop  = {ddfstop, 1\x27b0};""",
-"""    wire [8:0] ddf_start = {1\x27b0, ddfstrt};
-    wire [8:0] ddf_stop  = {1\x27b0, ddfstop};""")
-'
 
 mutate "fetching happens with no bitplanes enabled" agnus8367/agnus_bpldma.sv '
-s = s.replace("    assign display_window = v_in & ddf_in & (bpu != 4\x27d0);",
-              "    assign display_window = v_in & ddf_in;")
+s = s.replace("""    assign display_window = v_in & ddf_in & (hard_in | hard_disable)
+                          & (bpu != 4\x27d0);""",
+"""    assign display_window = v_in & ddf_in & (hard_in | hard_disable);""")
 '
 
 mutate "diw_active ignores the horizontal window" agnus8367/agnus_bpldma.sv '
@@ -76,4 +73,69 @@ mutate "a pointer does not advance per fetch" agnus8367/agnus_bpldma.sv '
 s = s.replace("                ptr[fetch_plane] <= ptr[fetch_plane] + 20\x27d1;",
               "                ptr[fetch_plane] <= ptr[fetch_plane];")
 '
+# ---- THE UNITS OF THE TWO WINDOWS ----------------------------------------
+#
+# DIWSTRT/DIWSTOP are in LORES PIXELS, DDFSTRT/DDFSTOP in COLOUR CLOCKS,
+# and this counter counts colour clocks -- so one window is scaled to it
+# and the other is not. Both of these mutations are the bug this core
+# actually had: they put a standard display two-thirds off the right-hand
+# end of the line, and no test that compared addresses rather than
+# positions could tell.
+
+mutate "the display window is compared in colour clocks" agnus8367/agnus_bpldma.sv '
+s = s.replace("    wire [9:0] hpos_lores = {hpos, 1\x27b0};",
+              "    wire [9:0] hpos_lores = {1\x27b0, hpos};")
+'
+
+mutate "the fetch window is doubled, as it was" agnus8367/agnus_bpldma.sv '
+s = s.replace("""    wire [8:0] ddf_start = {1\x27b0, ddfstrt};
+    wire [8:0] ddf_stop  = {1\x27b0, ddfstop};""",
+"""    wire [8:0] ddf_start = {ddfstrt, 1\x27b0};
+    wire [8:0] ddf_stop  = {ddfstop, 1\x27b0};""")
+'
+
+mutate "the fetch window opens where the display window does" agnus8367/agnus_bpldma.sv '
+s = s.replace("    wire [8:0] ddf_start = {1\x27b0, ddfstrt};",
+              "    wire [8:0] ddf_start = diw_hstart;")
+'
+
+# ---- the hardware limits of the fetch window -----------------------------
+#
+# $18..$D8 in colour clocks, whatever the registers say, and HARDDIS
+# removes them. The slots to the left of $18 belong to refresh, the
+# disk, the audio and the sprites, so a core without the limits lets a
+# program steal them by writing a DDFSTRT the hardware would have
+# ignored.
+
+mutate "the hardware limits are never applied" agnus8367/agnus_bpldma.sv '
+s = s.replace("""    assign display_window = v_in & ddf_in & (hard_in | hard_disable)
+                          & (bpu != 4\x27d0);""",
+"""    assign display_window = v_in & ddf_in & (bpu != 4\x27d0);""")
+'
+
+mutate "HARDDIS is ignored, so a programmable mode cannot widen" agnus8367/agnus_bpldma.sv '
+s = s.replace("    assign display_window = v_in & ddf_in & (hard_in | hard_disable)",
+              "    assign display_window = v_in & ddf_in & hard_in")
+'
+
+mutate "the hard window starts at the beginning of the line" agnus8367/agnus_bpldma.sv '
+s = s.replace("    localparam logic [8:0] HARD_DDF_START = 9\x27h18;",
+              "    localparam logic [8:0] HARD_DDF_START = 9\x27h01;")
+'
+
+mutate "the hard window runs to the end of the line" agnus8367/agnus_bpldma.sv '
+s = s.replace("    localparam logic [8:0] HARD_DDF_STOP  = 9\x27hD8;",
+              "    localparam logic [8:0] HARD_DDF_STOP  = 9\x27hFF;")
+'
+
+mutate "the hard stop is inclusive, one clock too late" agnus8367/agnus_bpldma.sv '
+s = s.replace("    wire hard_in = (hpos >= HARD_DDF_START) & (hpos < HARD_DDF_STOP);",
+              "    wire hard_in = (hpos >= HARD_DDF_START) & (hpos <= HARD_DDF_STOP);")
+'
+
+mutate "the hard start is exclusive, one clock too late" agnus8367/agnus_bpldma.sv '
+s = s.replace("    wire hard_in = (hpos >= HARD_DDF_START) & (hpos < HARD_DDF_STOP);",
+              "    wire hard_in = (hpos > HARD_DDF_START) & (hpos < HARD_DDF_STOP);")
+'
+
 mut_summary

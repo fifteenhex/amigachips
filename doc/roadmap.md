@@ -252,7 +252,7 @@ missing for any of them -- they are work, not obstacles:
 
 | Chip | What is not built |
 |---|---|
-| Fat(ter) Agnus | BEAMCON0's sync polarities, HCENTER |
+| Fat(ter) Agnus | **mostly closed**: HCENTER (the half line that makes interlace work), the sync polarities (applied in the pad layer, where they belong), composite sync on /CSY with its serration, and HARDDIS with the hardware fetch limits it removes. What is left is five bits of BEAMCON0 with a reason each -- LPENDIS needs the /LP pin, DISPLAYDUAL needs UHRES's register set, VARCSYEN has nothing left to select, and CSCBEN and BLANKEN change what /CSY carries with no citable definition of how. See [agnus_ecs.md](agnus_ecs.md#what-is-not-implemented) |
 | ~~Super Denise~~ | moved to the blocked list: ZDCTL/ZDBPSEL's **bit positions** are not citable from anything on hand — see [denise_super.md](denise_super.md) |
 | ~~Gayle~~ | **closed**: the slot's pins in `gayle_pcmcia.sv` (two card detects rather than one, which is what the pins are for), and the one shared /IORD//IOWR pair the package actually has |
 | ~~Fat Gary~~ | **closed**: the four byte strobes from SIZ and A1/A0, and the one data pin, which the schematic's bus-index column puts on **D31** -- bit 7 of the upper-upper byte, the same bit an A500 Gary uses |
@@ -263,6 +263,36 @@ missing for any of them -- they are work, not obstacles:
 | ~~Alice~~ | **closed**: the sprite fetch width (FMODE 3..2), in both halves -- Alice fetches the extra words into the same register and holds the slot while it does, and Lisa assembles them |
 | Budgie | DRA(0) |
 | Keyboard MCU | which port bits carry KCLK and KDAT -- in the mask ROM, so this one IS blocked |
+
+## What reading the arithmetic found: the two windows' units
+
+Not a gap and not an unverified fact -- a **defect**, found by asking
+what the standard register values mean rather than by any test failing.
+
+**DIWSTRT/DIWSTOP's horizontal fields are in lores pixels and
+DDFSTRT/DDFSTOP are in colour clocks**, two lores pixels each, while the
+beam counter counts colour clocks. The standard values prove it both
+ways: `$81`..`$1C1` is 320 lores pixels, which is the standard display
+width, and `$38`..`$D0` is 152 colour clocks, which at 8 colour clocks a
+lores word is the 20 words that fill it.
+
+This project had the display window compared straight against the
+colour-clock counter and the fetch registers doubled to match, so **both
+windows sat twice as far right as they belong** -- a standard display
+ran from colour clock 129 to the end of the line instead of 64 to 224,
+with the right-hand third of every screen off the end. Denise had the
+same mistake in its sprite comparison, which put **every sprite at twice
+its programmed position**. Neither could fail a test that compared
+addresses or counted words rather than naming positions, and none did.
+
+Fixed in `agnus_bpldma.sv` and `denise_sprites.sv`, with the arithmetic
+written out in [agnus8367.md](agnus8367.md#the-two-windows-are-in-different-units)
+and [denise8362.md](denise8362.md), the testbenches naming every edge in
+both units, and five mutations that put the old scaling back.
+
+The sprite fix also built something the old comparison threw away:
+SPRxCTL bit 0 is the **odd lores pixel**, half a colour clock, which is
+how a sprite is positioned to one lores pixel.
 
 **And none of it is validated against hardware.** Every figure in this
 file comes from simulation. Nothing here has been on an FPGA or in an

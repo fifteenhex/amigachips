@@ -92,6 +92,7 @@ static void reset_chip() {
     top->rst = 1; top->we = 0; top->addr = 0; top->din = 0;
     top->hpos = 0; top->vpos = 0; top->line_end = 0; top->bpu = 0;
     top->dma_ack = 0;
+    top->hard_disable = 0;              // BEAMCON0 HARDDIS: the limits apply
     fetches.clear();
     clk1(); clk1();
     top->rst = 0; clk1();
@@ -118,14 +119,25 @@ int main(int argc, char **argv) {
     at(0xF4, 0x90);
     ck("one line past it is not", !top->diw_line);
 
-    // Horizontally, diw_active needs both axes.
-    at(0x80, 0x80);
+    // Horizontally, diw_active needs both axes -- AND THE TWO WINDOWS
+    // ARE IN DIFFERENT UNITS, which is the thing to keep straight here:
+    // the beam counter and DDFSTRT/DDFSTOP are in COLOUR CLOCKS,
+    // DIWSTRT/DIWSTOP are in LORES PIXELS, and there are two lores
+    // pixels to a colour clock. See the note in agnus_bpldma.sv.
+    //
+    // So the standard window, $81..$1C1 = 129..449 lores pixels, is
+    // colour clocks 64.5 to 224.5 -- and this core compares whole
+    // colour clocks, so it opens at 65 and closes at 225. The half
+    // pixel is Denise's to resolve and is a recorded limit.
+    at(0x80, 0x40);                      // lores 128: one pixel early
     ck("inside vertically but left of the window is not active",
        !top->diw_active);
-    at(0x80, 0x81);
+    at(0x80, 0x41);                      // lores 130
     ck("at the horizontal start it is", top->diw_active);
-    at(0x80, 0x1C0);
+    at(0x80, 0xE0);                      // lores 448, just inside $1C1
     ck("and still inside near the right edge", top->diw_active);
+    at(0x80, 0xE1);                      // lores 450
+    ck("and past the stop it is not", !top->diw_active);
 
     // THE +256 RULE. DIWSTOP's vertical bit 8 is the complement of bit
     // 7, so a stop value of $F4 means line 244 while $2C would mean
@@ -155,26 +167,97 @@ int main(int argc, char **argv) {
     wr(A_DDFSTRT, 0x0038);
     wr(A_DDFSTOP, 0x00D0);
     top->bpu = 1;
-    // The fetch window opens well to the LEFT of the display window.
-    at(0x80, 0x70);                      // $38 * 2 = $70
+    // The fetch window opens before the display window: DDFSTRT $38 is
+    // colour clock 56, which is lores pixel 112 -- seventeen pixels
+    // before the display window opens at 129. That seventeen is the
+    // lead the shifters need, and it is where the rule every Amiga
+    // programming book gives comes from: DDFSTRT = (DIWSTRT - 17) / 2.
+    at(0x80, 0x38);                      // DDFSTRT, in colour clocks
     ck("the fetch window has opened", top->display_window);
     ck("while the display window has not", !top->diw_active);
-    at(0x80, 0x6E);
+    at(0x80, 0x37);
     ck("and just before it, nothing is fetched", !top->display_window);
-    at(0x80, 0x1A0);                     // $D0 * 2 = $1A0
+    at(0x80, 0xD0);                      // DDFSTOP
     ck("the fetch window is still open at DDFSTOP", top->display_window);
-    at(0x80, 0x1A2);
+    at(0x80, 0xD1);
     ck("and shut past it", !top->display_window);
+    // ...and the width of it is what makes a standard display: $38 to
+    // $D0 is 152 colour clocks, and a lores word is 8 of them, so
+    // twenty words a plane -- 320 lores pixels, the display window's
+    // own width.
+    ckx("the fetch window is 152 colour clocks wide", 0xD0 - 0x38, 152);
+    ckx("which is twenty lores words", (0xD0 - 0x38) / 8 + 1, 20);
+
+    // ---- THE HARDWARE LIMITS, and HARDDIS ------------------------------------
+    //
+    // The fetch window has hardware stops as well as the software ones,
+    // $18 to $D8 in colour clocks: a fetch cannot begin before $18 and
+    // cannot continue past $D8 whatever DDFSTRT and DDFSTOP say. They
+    // are why a program that sets DDFSTRT to zero gets a display that
+    // starts at $18 anyway, and they protect the slots to the left of
+    // $18, which belong to refresh, the disk, the audio and the
+    // sprites.
+    //
+    // BEAMCON0's HARDDIS removes them -- and so does either
+    // programmable enable, which agnus_beam.sv resolves before handing
+    // the answer down. An OCS part has no BEAMCON0, so this input is
+    // tied off there and the limits always apply.
+    printf("\nthe hardware limits of the fetch window, $18 to $D8\n");
+    reset_chip();
+    wr(A_DIWSTRT, 0x2C81);
+    wr(A_DIWSTOP, 0xF4C1);
+    wr(A_DDFSTRT, 0x0000);               // ask for the whole line
+    wr(A_DDFSTOP, 0x00FF);
+    top->bpu = 1;
+    at(0x80, 0x10);
+    ck("before $18 nothing is fetched, whatever DDFSTRT says",
+       !top->display_window);
+    at(0x80, 0x17);
+    ck("nor one clock before it", !top->display_window);
+    at(0x80, 0x18);
+    ck("at $18 the fetch window is open", top->display_window);
+    at(0x80, 0xD7);
+    ck("and still open one clock before $D8", top->display_window);
+    at(0x80, 0xD8);
+    ck("at $D8 it is shut", !top->display_window);
+    at(0x80, 0xF0);
+    ck("and stays shut, whatever DDFSTOP says", !top->display_window);
+
+    top->hard_disable = 1; top->eval();
+    at(0x80, 0x10);
+    ck("HARDDIS: the fetch starts where DDFSTRT says", top->display_window);
+    at(0x80, 0xD8);
+    ck("...and runs past the hard stop", top->display_window);
+    at(0x80, 0xF0);
+    ck("...to DDFSTOP", top->display_window);
+    // The SOFTWARE window still applies with HARDDIS set: the bit
+    // removes the hardware limits, not the registers.
+    wr(A_DDFSTRT, 0x0040);
+    at(0x80, 0x30);
+    ck("but DDFSTRT is still obeyed", !top->display_window);
+    at(0x80, 0x40);
+    ck("and the fetch starts there", top->display_window);
+    top->hard_disable = 0; top->eval();
+    // ...and back to the standard window for what follows.
+    wr(A_DDFSTRT, 0x0038);
+    wr(A_DDFSTOP, 0x00D0);
 
     // Outside the vertical window nothing is fetched at all.
     at(0x20, 0x100);
     ck("no fetch outside the vertical display window",
        !top->display_window);
 
-    // With no bitplanes there is nothing to fetch.
+    // With no bitplanes there is nothing to fetch -- tested INSIDE both
+    // windows and inside the hardware limits, so that the answer can
+    // only be about BPU. At a position outside any of them it would be
+    // zero whatever BPU said, which is a test that passes for the wrong
+    // reason.
     top->bpu = 0;
-    at(0x80, 0x100);
+    at(0x80, 0x80);
     ck("no fetch with BPU of zero", !top->display_window);
+    top->bpu = 1;
+    at(0x80, 0x80);
+    ck("and one with a plane, at the same position", top->display_window);
 
     // ---- BPL1DAT IS FETCHED LAST ---------------------------------------------
     printf("\nthe planes are fetched with plane 1 LAST\n");

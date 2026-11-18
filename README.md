@@ -91,13 +91,15 @@ Commodore. So the engines are there and every offset is a parameter.
 **What is left in the gaps column** is three kinds of thing, and they
 are worth keeping apart because only the first of them is work:
 
-* **Work not done**, with no document missing: Fat(ter) Agnus's
-  BEAMCON0 sync polarities and HCENTER, and Budgie's `DRA(0)`. Each is
+* **Work not done**, with no document missing: Agnus's light pen pin
+  and the `LPENDIS` bit that disables it, `DISPLAYDUAL` (UHRES, which
+  needs a register set this core lacks), and Budgie's `DRA(0)`. Each is
   named in its chip's doc with what it would take.
 * **Blocked on a document that does not exist**: the *addresses* in
   Akiko's CD register map; the *bit positions* of Super Denise's
   ZDCTL/ZDBPSEL; Ramsey's `/DMAEN`, which the Developer Notes mark
-  "Reserved"; the DMAC's `IO_DX`; Amber's `FIELD0-2`; and which port
+  "Reserved"; the DMAC's `IO_DX`; Amber's `FIELD0-2`; what BEAMCON0's
+  `CSCBEN` and `BLANKEN` put on the /CSY pin; and which port
   bits of the keyboard MCU carry KCLK and KDAT (that one is in the mask
   ROM). Four of these moved here from the list above when the claim
   they rested on turned out to have no source — which is a result, not
@@ -115,6 +117,20 @@ the **colour** burst and its `MDAT`/`/MLD` are a serial read of the
 board's option straps through a 74HCT166; Alice's `BPAGEM` is chip RAM
 page mode; and Paula's write precompensation was excused as "analogue"
 when a fast core clock expresses it perfectly well.
+
+A later round found something different and worse: **a defect nothing
+could have failed on.** The two display windows are in *different
+units* — DIWSTRT/DIWSTOP's horizontal fields in lores pixels,
+DDFSTRT/DDFSTOP in colour clocks, two lores pixels each — and this
+project compared both against a colour-clock counter, so every display
+sat twice as far right as it belongs with the right-hand third off the
+end of the line, and every sprite at twice its programmed position. The
+standard register values are the proof: `$81`..`$1C1` is 320 lores
+pixels, the standard display width, and `$38`..`$D0` is 152 colour
+clocks, which at 8 clocks a lores word is the 20 words that fill it. No
+test that compares addresses or counts words can see it; only one that
+names positions. See
+[doc/agnus8367.md](doc/agnus8367.md#the-two-windows-are-in-different-units).
 
 **Nothing here is validated against hardware.** Every figure is from
 simulation. That is the largest gap in the project and the only one no

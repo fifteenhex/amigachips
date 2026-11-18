@@ -111,6 +111,13 @@ module agnus8367 #(
     output var logic         diw_active,
     output var logic         hsync,
     output var logic         vsync,
+    // Composite sync, for the /CSY pin -- the two syncs on one wire,
+    // with the serration a colour encoder needs. See agnus_beam.sv.
+    output var logic         csync,
+    // BEAMCON0's polarity bits, 2..0 = CSYNCTRUE, VSYNCTRUE, HSYNCTRUE.
+    // The pad layer applies them: whether a pulse is active high is a
+    // property of the pin, not of the counters.
+    output var logic [2:0]   sync_true,
     output var logic         hblank,
     output var logic         vblank,
     output var logic         lof,          // this is a long frame
@@ -197,6 +204,9 @@ module agnus8367 #(
     logic [15:0] dout_beam;
     logic        oe_beam;
     logic        frame_start;
+    // BEAMCON0's HARDDIS, resolved in the beam block: the bitplane
+    // fetch's HARDWARE limits are off.
+    logic        harddis;
 
     agnus_beam #(.ECS(ECS)) u_beam (
         .clk(clk), .rst(rst), .cck(cck),
@@ -206,7 +216,9 @@ module agnus8367 #(
         .dout_oe(oe_beam),
         .hpos(hpos), .vpos(vpos), .lof(lof), .lol(lol), .pal_mode(pal_mode),
         .line_start(line_start), .frame_start(frame_start),
-        .hsync(hsync), .vsync(vsync), .hblank(hblank), .vblank(vblank),
+        .hsync(hsync), .vsync(vsync), .csync(csync),
+        .sync_true(sync_true), .harddis(harddis),
+        .hblank(hblank), .vblank(vblank),
         .vblend(vblend)
     );
 
@@ -234,6 +246,7 @@ module agnus8367 #(
         .dma_ack(bpl_dma_ack),
         .fetch_plane(fetch_plane),
         .bpagem(bpagem), .spr_words(spr_words),
+        .hard_disable(harddis),
         .display_window(display_window),
         .diw_active(diw_active), .diw_line(diw_line)
     );

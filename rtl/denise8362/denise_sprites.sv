@@ -114,6 +114,9 @@ module denise_sprites #(
         // Wide enough for 64 pixels on AGA, not just 16.
         logic [6:0]  count;     // 0 = idle, else pixels left + 1
         logic        armed;
+        // HSTART's odd lores pixel: the match has happened and the
+        // sprite starts on the NEXT pixel. See the comparison below.
+        logic        pend;
 
         wire sel   = we & in_block & (spr_n == n[2:0]);
         wire wr_pos  = sel & (spr_r == 2'd0);
@@ -148,6 +151,7 @@ module denise_sprites #(
                 wc_a    <= 3'd0;
                 wc_b    <= 3'd0;
                 count   <= 7'd0;
+                pend    <= 1'b0;
             end else begin
                 // ASSEMBLED FROM SUCCESSIVE WRITES, newest at the
                 // bottom: the first word of a fetch is the leftmost
@@ -162,9 +166,27 @@ module denise_sprites #(
                     wc_b    <= (wc_b + 3'd1 >= wide) ? 3'd0 : wc_b + 3'd1;
                 end
 
-                if (armed && count == 7'd0 && hpos == hstart) begin
-                    // The beam has arrived: display as many pixels as
-                    // the fetch supplied, sixteen per word.
+                // THE BEAM ARRIVES. HSTART IS IN LORES PIXELS AND
+                // `hpos` IS IN COLOUR CLOCKS -- two lores pixels each
+                // -- so the comparison is against HSTART's upper eight
+                // bits, which is exactly the byte SPRxPOS holds. The
+                // ninth bit, the one in SPRxCTL, is the ODD LORES
+                // PIXEL: it moves the sprite half a colour clock right,
+                // which is one pixel at the lores rate and two at the
+                // hires one, and it is why that bit is in a register at
+                // all. Comparing the whole nine bits against a
+                // colour-clock counter, which is what this did, put
+                // every sprite at twice its programmed position and
+                // made anything past lores pixel 454 unreachable.
+                if (armed && count == 7'd0 && !pend
+                    && hpos == {1'b0, hstart[8:1]}) begin
+                    if (hstart[0])
+                        // Half a clock later. The next pixel starts it.
+                        pend <= 1'b1;
+                    else
+                        count <= 7'(wide) * 7'd16;
+                end else if (pend && pix_en) begin
+                    pend  <= 1'b0;
                     count <= 7'(wide) * 7'd16;
                 end else if (pix_en && count != 7'd0) begin
                     shift_a <= {shift_a[WIDTH-2:0], 1'b0};

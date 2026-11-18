@@ -75,13 +75,13 @@ built on and how an A3000 drives a VGA monitor at all.
 | BEAMCON0 | `$1DC` | the enables |
 | HSSTRT | `$1DE` | horizontal sync start |
 | VSSTRT | `$1E0` | vertical sync start |
-| HCENTER | `$1E2` | sync position in the long field |
+| HCENTER | `$1E2` | sync position in the long field — **implemented**, see below |
 
 BEAMCON0's bits, with the ones this implementation acts on in bold:
 
 | Bit | Name | Meaning |
 |---|---|---|
-| 14 | HARDDIS | ignore the hard stops |
+| **14** | **HARDDIS** | ignore the hard stops |
 | 13 | LPENDIS | light pen disable |
 | **12** | **VARVBEN** | use VBSTRT/VBSTOP |
 | **11** | **LOLDIS** | no long lines |
@@ -93,7 +93,7 @@ BEAMCON0's bits, with the ones this implementation acts on in bold:
 | **5** | **PAL** | PAL rather than NTSC |
 | 4 | VARCSYEN | |
 | 3 | BLANKEN | |
-| 2..0 | CSYNCTRUE, VSYNCTRUE, HSYNCTRUE | sync polarities |
+| **2..0** | **CSYNCTRUE, VSYNCTRUE, HSYNCTRUE** | sync polarities, applied in the pad layer |
 
 **VARBEAMEN is a master switch and the separate enables are not
 redundant.** Software writes eleven registers one at a time; if each
@@ -177,19 +177,100 @@ resets the start's high bits and leaves the stop's alone.
 
 The layout above is not guessable and is taken from minimig.
 
+## HCENTER, and vertical sync as a POSITION
+
+An interlaced display's two fields are **half a line apart**, and that
+half line lives in the vertical sync pulse: one field's starts where
+horizontal sync starts, the other's starts halfway along the line — at
+**HCENTER**. A receiver measures the displacement and puts the field
+between the other's scanlines. Without it both fields land on top of
+each other and an interlaced picture is a flickering non-interlaced one.
+
+So vertical sync is **not a line comparison**: it is a flip-flop set and
+cleared at (line, position) pairs. The four positions are minimig's
+`agnus_beamcounter.v`, the only place found that writes them down:
+
+| field | set | clear |
+|---|---|---|
+| short | VSSTRT, HSSTRT | VSSTOP, HCENTER |
+| long | VSSTRT, HCENTER | VSSTOP + 1, HSSTRT |
+
+Note the asymmetry: the long field's pulse starts half a line late and
+so must end half a line late, which is the *next* line's HSSTRT — hence
+VSSTOP + 1. A core that used VSSTOP there makes the long field's pulse
+half a line short.
+
+`tb_agnus_ecs.cpp` measures it the only way it can be measured: a
+40-colour-clock line, interlaced, recording **where in the line** the
+pulse rises in each kind of field — HSSTRT in the short one, HCENTER in
+the long one, and moving HCENTER moves one and not the other.
+
+## Composite sync, and the serration
+
+/CSY carries both syncs on one wire, which is what a composite or
+S-video encoder is given. Two things have to be true:
+
+* it carries **both** pulses;
+* it is **serrated** — released for one sync-pulse width immediately
+  before each horizontal sync position — so that a receiver has
+  something to lock its line oscillator to through a vertical pulse that
+  would otherwise swallow three lines of them.
+
+minimig records why the second one matters in practice: "apparently
+generating csync from vsync alligned with leading edge of hsync results
+in malfunction of the AD724 CVBS/S-Video encoder (no colour in
+interlaced mode)".
+
+## The sync polarities, BEAMCON0 2..0
+
+CSYNCTRUE, VSYNCTRUE and HSYNCTRUE make the respective pulse active
+**high** on the pin, which is what a monitor wanting positive sync needs
+and is part of how an A3000 drives one. They come out of the core as a
+three-bit bus and **the pad layer applies them**, because what they
+change is the pin and not when the pulse happens — see
+`rtl/agnus8367/agnus8367_pins.sv`. On an OCS part there is no BEAMCON0,
+so all three read zero and every sync pin is active low, which is what
+the asterisk in the pin table means.
+
+## HARDDIS, and the hardware limits of the fetch
+
+The bitplane fetch window has hardware stops as well as the software
+ones: **colour clocks $18 to $D8**, whatever DDFSTRT and DDFSTOP say.
+They are why a program that sets DDFSTRT to zero gets a display that
+starts at $18 anyway, and they protect the slots to the left of $18,
+which belong to refresh, the disk, the audio and the sprites.
+
+**HARDDIS** (bit 14) removes them — and so does either programmable
+enable, VARBEAMEN or VARVBEN, because software that has taken the beam
+over has already said what its display window is and the limits exist to
+protect a *fixed* one. That resolution is minimig's: `harddis_out =
+harddis || varbeamen || varvben`. `agnus_beam.sv` does the OR and
+`agnus_bpldma.sv` acts on it; the positions are minimig's too.
+
+An OCS part has no BEAMCON0, so the limits always apply there — which
+`tb_agnus8367.cpp` checks by writing $1DC with HARDDIS set and measuring
+that nothing changed.
+
 ## What is not implemented
 
 Each carries a named lint waiver in `rtl/amigachips.vlt`.
 
-**BEAMCON0's remaining bits** — HARDDIS, LPENDIS, CSCBEN, DISPLAYDUAL,
-VARCSYEN, BLANKEN and the three sync polarity bits. The register stores
-them and reads them back and nothing acts on them. The polarities
-decide whether a pulse is active high or low *on the pin*, so they
-belong to the pad layer rather than to the counters.
+**Five bits of BEAMCON0**, and each has its own reason rather than being
+a batch:
 
-**HCENTER** positions the vertical sync pulse in the long field of an
-interlaced programmable mode, which needs a half-line sync these
-counters do not generate.
+* **13 LPENDIS** — the light pen. Agnus has an /LP pin (37 on an 8367,
+  78 on a Fat Agnus) which this core does not have, so there is nothing
+  to disable: the pin is the gap and the bit follows it.
+* **10 CSCBEN** and **3 BLANKEN** — both change *what /CSY carries*, and
+  no document found says what. The names suggest composite blanking, and
+  a guess would put the wrong signal on a pin that goes to an encoder.
+* **6 DISPLAYDUAL** — UHRES, the dual-playfield scan Commodore never
+  finished, which needs a register set (BPLHSTRT, BPLHSTOP, HHPOSW...)
+  this core does not have.
+* **4 VARCSYEN** — "use the variable composite sync", and there is
+  nothing left for it to select: the composite sync here is built from
+  the two syncs, each of which already follows its own enable, so the
+  programmable positions are in it already.
 
 **The ECS display modes themselves** — productivity and super-hires are
 Denise's side of the work (bandwidth and pixel clock), and belong to

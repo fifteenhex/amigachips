@@ -202,12 +202,13 @@ int main(int argc, char **argv) {
     wr(A_BPLCON2, 0x0007);              // sprites in front
     wr_color(0, 0x000);
     wr_color(17, 0x0F0);                // sprite pair 0, value 1
-    // Arm sprite 0 at hpos 40.
+    // Arm sprite 0 at LORES PIXEL 40, which is colour clock 20: HSTART
+    // is in lores pixels and `hpos` counts colour clocks.
     wrb(0x140, 40 >> 1);
     wrb(0x142, 40 & 1);
     wrb(0x146, 0x0000);                  // DATB
     wrb(0x144, 0x8000);                  // DATA: arms it
-    top->hpos = 40; top->eval(); clk1();
+    top->hpos = 20; top->eval(); clk1();
     ck16("the sprite's colour comes out of the pipeline", top->rgb, 0x0F0);
 
     // And the same sprite registers a collision.
@@ -217,7 +218,7 @@ int main(int argc, char **argv) {
     wrb(0x146, 0x0000); wrb(0x144, 0x8000);
     wrb(0x150, 40 >> 1); wrb(0x152, 40 & 1);   // sprite 2
     wrb(0x156, 0x0000); wrb(0x154, 0x8000);
-    top->hpos = 40; top->eval(); clk1();
+    top->hpos = 20; top->eval(); clk1();
     (void)pixel();
     // Sprite 0 is pair 0 and sprite 2 is pair ONE -- pairs are
     // (0,1), (2,3), (4,5), (6,7) -- so this is CLXDAT bit 9, not 10.

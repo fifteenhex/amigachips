@@ -341,7 +341,10 @@ int main(int argc, char **argv) {
     // sprites to colours 0..15 as well, which is a real thing software
     // must not do by accident -- and is checked below.
     wr(A_BPLCON4, 0x2011);
-    top->hpos = 0x040; top->eval();
+    // SPR0POS $20 is HSTART lores pixel $40, and `hpos` is in COLOUR
+    // CLOCKS -- two lores pixels each -- so the beam is at $20. See the
+    // comparison in denise_sprites.sv.
+    top->hpos = 0x020; top->eval();
     wrb(0x140, 0x0020);                  // SPR0POS
     wrb(0x142, 0x0000);                  // SPR0CTL
     wrb(0x144, 0xFFFF);                  // SPR0DATA: arms it
@@ -667,7 +670,7 @@ int main(int argc, char **argv) {
     // clock. Arming it first and then setting up eight bitplanes is
     // fine for the pixels but makes the test harder to read than it
     // needs to be.
-    top->hpos = 0x040; top->eval();
+    top->hpos = 0x020; top->eval();
     wrb(0x140, 0x0020);                  // SPR0POS
     wrb(0x142, 0x0000);                  // SPR0CTL
     wrb(0x144, 0xFFFF);                  // SPR0DATA: arms sprite 0
@@ -732,7 +735,7 @@ int main(int argc, char **argv) {
                 wrb(0x146, 0x0000);          // SPR0DATB: the high plane, clear
                 wrb(0x144, 0xFFFF);          // SPR0DATA: every pixel visible
             }
-            top->hpos = 0x040; top->eval();
+            top->hpos = 0x020; top->eval();
             clk1();                          // the beam arrives
             top->hpos = 0x1FF; top->eval();  // and moves on, so it cannot retrigger
             int on = 0;
@@ -776,7 +779,7 @@ int main(int argc, char **argv) {
         wrb(0x142, 0x0000);
         wrb(0x146, 0x0000);
         wrb(0x144, 0xFFFF);                  // arms it
-        top->hpos = 0x040; top->eval();
+        top->hpos = 0x020; top->eval();
         clk1();
         top->hpos = 0x1FF; top->eval();
         int on = 0;
@@ -788,7 +791,7 @@ int main(int argc, char **argv) {
         ck("a write to SPRxDATA alone puts no pixel on the screen",
            pixel24() != 0xFF0000);
         // ...and it shows again as soon as the beam does arrive.
-        top->hpos = 0x040; top->eval();
+        top->hpos = 0x020; top->eval();
         clk1();
         top->hpos = 0x1FF; top->eval();
         ck24("and when the beam comes back, there it is",

@@ -407,6 +407,53 @@ int main(int argc, char **argv) {
     ckx("DMACON is clear", rd(A_DMACONR) & 0x07FF, 0);
     ck("and nothing is being written to the chipset", !top->rga_we);
 
+    // ---- the hardware limits of the fetch, which an OCS part cannot remove ---
+    //
+    // The fetch window is confined to colour clocks $18..$D8 whatever
+    // DDFSTRT and DDFSTOP say -- the slots to the left of $18 belong to
+    // refresh, the disk, the audio and the sprites. BEAMCON0's HARDDIS
+    // removes them on an ECS part and THIS CHIP HAS NO BEAMCON0, so a
+    // write to $1DC is a write to nothing and the limits stand. A core
+    // that decoded the register anyway would let a program on an A500
+    // steal the slots the machine needs.
+    printf("\nthe hardware fetch limits, which this chip cannot remove\n");
+    auto fetched = [&](bool try_harddis, int ddfstrt, int ddfstop) {
+        reset_chip();
+        if (try_harddis) wr(0x1DC >> 1, 1 << 14);   // BEAMCON0 HARDDIS
+        wr(A_DIWSTRT, 0x2C81); wr(A_DIWSTOP, 0xF4C1);
+        wr(A_DDFSTRT, (uint16_t)ddfstrt);
+        wr(A_DDFSTOP, (uint16_t)ddfstop);
+        wr(A_BPLCON0, 0x1000);           // one plane
+        wr(A_DMACON, SET | DMAEN | BPLEN);
+        rga.clear();
+        colour(227 * 80);
+        int n = 0;
+        for (auto &w : rga)
+            if (w.first >= (0x110 >> 1) && w.first <= (0x11E >> 1)) n++;
+        return n;
+    };
+    // The standard window, $38..$D0: 152 colour clocks, entirely inside
+    // the hard limits, so they make no difference to it.
+    int standard    = fetched(false, 0x0038, 0x00D0);
+    // The whole line asked for: the limits clamp it to $18..$D8, 192
+    // colour clocks, so it fetches MORE than the standard window but
+    // not as much as the 227-clock line it asked for.
+    int ocs_plain   = fetched(false, 0x0000, 0x00FF);
+    int ocs_harddis = fetched(true,  0x0000, 0x00FF);
+    printf("       %d words with the standard window, %d asking for the"
+           " whole line, %d after writing HARDDIS\n",
+           standard, ocs_plain, ocs_harddis);
+    ck("the fetch happened", standard > 100);
+    ck("asking for the whole line fetches more than the standard window",
+       ocs_plain > standard);
+    // 192 clocks against 152 is a quarter more; the unclamped line
+    // would be half again. The bound is what makes this a measurement
+    // of the LIMITS and not just of the registers.
+    ck("...but only as much as the hard limits allow",
+       ocs_plain < standard * 7 / 5);
+    ckx("and HARDDIS does nothing on a chip without BEAMCON0",
+        ocs_harddis, ocs_plain);
+
     printf("\n%s: %d failure(s)\n", fails ? "FAILED" : "passed", fails);
     delete top;
     return fails ? 1 : 0;

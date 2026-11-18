@@ -100,6 +100,10 @@ module agnus_fat #(
     output var logic         diw_active,
     output var logic         hsync,
     output var logic         vsync,
+    // Composite sync and BEAMCON0's three polarity bits -- see
+    // agnus_beam.sv; the pad layer applies the polarities.
+    output var logic         csync,
+    output var logic [2:0]   sync_true,
     output var logic         hblank,
     output var logic         vblank,
     output var logic         lof,
@@ -138,7 +142,8 @@ module agnus_fat #(
         .cpu_req(cpu_req), .cpu_ack(cpu_ack),
         .hpos(hpos), .vpos(vpos), .line_start(line_start),
         .diw_active(diw_active),
-        .hsync(hsync), .vsync(vsync), .hblank(hblank), .vblank(vblank),
+        .hsync(hsync), .vsync(vsync), .csync(csync),
+        .sync_true(sync_true), .hblank(hblank), .vblank(vblank),
         .lof(lof), .lol(lol), .pal_mode(pal_mode),
         .diw_line(diw_line), .refresh(refresh),
         .mem_overrun(mem_overrun),

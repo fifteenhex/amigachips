@@ -202,4 +202,29 @@ s = s.replace("    assign dout_oe = sel_conr;",
               "    assign dout_oe = sel_conr | (addr == A_DMACON[8:1]);")
 '
 
+# ---- the hardware fetch limits, on a chip with no BEAMCON0 ---------------
+#
+# An 8367 has no BEAMCON0, so HARDDIS cannot be set and the limits
+# stand. A core that let the register exist anyway would let a program
+# on an A500 steal the slots refresh, the disk, the audio and the
+# sprites need.
+
+# BOTH GATES AT ONCE, which is the honest shape of this one: the ECS
+# test on the harddis output and the ECS test on the register write are
+# belt and braces, so removing either alone cannot change anything and
+# would be reported as uncovered however good the testbench is. See
+# tb/mutate-lib.sh on mutations that have to remove two statements.
+mutate "an OCS part has BEAMCON0 and HARDDIS after all" agnus8367/agnus_beam.sv '
+s = s.replace("    assign harddis = (ECS != 0) & (harddis_b | varbeamen | varvben);",
+              "    assign harddis = (harddis_b | varbeamen | varvben);")
+s = s.replace("        end else if (we && ECS != 0) begin",
+              "        end else if (we) begin")
+'
+
+mutate "the hardware limits are never applied" agnus8367/agnus_bpldma.sv '
+s = s.replace("""    assign display_window = v_in & ddf_in & (hard_in | hard_disable)
+                          & (bpu != 4\x27d0);""",
+"""    assign display_window = v_in & ddf_in & (bpu != 4\x27d0);""")
+'
+
 mut_summary

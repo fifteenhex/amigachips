@@ -126,6 +126,13 @@ s = s.replace("""            dma_req <= display_window;
             if (dma_ack && display_window) begin""")
 '
 
+# NOT MUTATED: there is no "keep asking until the fetch finishes" term
+# in the request, because the chip level already holds the memory
+# selected for the whole of a wide fetch -- `c_bpl & bpl_dma_more` --
+# and the two mutations above cover that. A term in the request as well
+# would be the same decision twice and no mutation could contradict it.
+# The property is tested instead, with DDFSTOP off a fetch boundary.
+
 mutate "the chip level ignores dma_more" agnus8367/agnus8367.sv '
 s = s.replace("            c_bpl <= c_bpl & bpl_dma_more;", "            c_bpl <= 1\x27b0;")
 '

@@ -115,6 +115,9 @@ module agnus_alice #(
     output var logic         diw_active,
     output var logic         hsync,
     output var logic         vsync,
+    // Composite sync and BEAMCON0's polarity bits -- see agnus_beam.sv.
+    output var logic         csync,
+    output var logic [2:0]   sync_true,
     output var logic         hblank,
     output var logic         vblank,
     output var logic         lof,
@@ -208,6 +211,8 @@ module agnus_alice #(
         .diw_active(diw_active),
         .hsync(hsync),
         .vsync(vsync),
+        .csync(csync),
+        .sync_true(sync_true),
         .hblank(hblank),
         .vblank(vblank),
         .lof(lof),

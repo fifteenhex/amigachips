@@ -121,6 +121,55 @@ display that is the right size in the wrong place.
 The usual values are DIWSTRT `$2C81` and DDFSTRT `$0038`, and the gap
 between them is not slack — it is the pipeline.
 
+### The two windows are in DIFFERENT UNITS
+
+This is the thing that cost a day, and nothing fails loudly when it is
+wrong: the picture is simply the wrong width, and every check that
+compares *addresses* rather than *positions* still passes.
+
+* **DIWSTRT/DIWSTOP's horizontal fields are in LORES PIXELS.** The
+  standard values are `$81` and `$C1`, which with the +256 rule is 129
+  to 449: **320 lores pixels**, the standard display width, exactly.
+  Nothing else makes that arithmetic come out.
+* **DDFSTRT/DDFSTOP are in COLOUR CLOCKS** — two lores pixels each. The
+  standard `$38` to `$D0` is 152 colour clocks; a lores word is 16
+  pixels and so 8 colour clocks, which makes it 19 fetches plus the one
+  that starts at DDFSTOP: **20 words a plane, 320 lores pixels**. Again
+  the only reading that fits.
+* **And the beam counter is in colour clocks** (see above, and VHPOSR
+  reports it directly).
+
+So the *display* window has to be scaled to the counter and the *fetch*
+window does not. It also reproduces the relation every Amiga programming
+book gives — `DDFSTRT = (DIWSTRT - 17) / 2` — because 56 colour clocks
+is lores pixel 112, seventeen pixels before the window opens at 129.
+
+**This core had it the other way round.** It compared the display
+window's lores pixels straight against the colour-clock counter and
+doubled the fetch registers to match, so both windows sat twice as far
+right as they belong: a standard display ran from colour clock 129 to
+the end of the line instead of from 64 to 224 — 97 colour clocks of
+picture where there should be 160, with the right-hand third of every
+screen off the end of the line. `tb_agnus_bpldma.cpp` now names the
+positions in both units at every edge, and two mutations put the old
+scaling back.
+
+**A consequence worth knowing:** with DDFSTOP a colour clock rather than
+twice one, the fetch window now **closes inside the line**, where before
+it ran off the end and was closed by the line itself. So a wide fetch in
+progress when the window closes has to finish anyway — half a 64-bit
+fetch is a plane holding two of its four words and 32 pixels of the
+previous line, once a line, at the right-hand edge.
+
+It does, and **not because the fetch engine keeps asking**: the chip
+level holds the memory selected for the whole of a wide fetch
+(`c_bpl <= c_bpl & bpl_dma_more`), so the words arrive whatever the
+window is doing. A term in the request as well was written, tried, and
+removed — it was the same decision twice and no mutation could
+contradict it. `tb_agnus_alice.cpp` tests the property with DDFSTOP
+deliberately off a fetch boundary, which is the only way to see it:
+`$D0` happens to fall between fetches.
+
 **The +256 rule on DIWSTOP:** the stop register holds only eight bits
 per axis, so the hardware supplies the ninth — always 1 horizontally,
 and the **complement of bit 7** vertically. That is why a window can

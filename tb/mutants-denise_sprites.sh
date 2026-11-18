@@ -29,8 +29,10 @@ s = s.replace("""            else if (wr_ctl)
 '
 
 mutate "sprites display without being armed" denise8362/denise_sprites.sv '
-s = s.replace("                if (armed && count == 7\x27d0 && hpos == hstart) begin",
-              "                if (count == 7\x27d0 && hpos == hstart) begin")
+s = s.replace("""                if (armed && count == 7\x27d0 && !pend
+                    && hpos == {1\x27b0, hstart[8:1]}) begin""",
+"""                if (count == 7\x27d0 && !pend
+                    && hpos == {1\x27b0, hstart[8:1]}) begin""")
 '
 
 mutate "sprites are 15 pixels wide" denise8362/denise_sprites.sv '
@@ -96,4 +98,35 @@ s = s.replace("""        assign active[n]     = (count != 7\x27d0)
 #
 # The mutations that bite live in mutants-denise_lisa.sh, against the
 # 64-bit build, where the width is observable.
+# ---- HSTART IS IN LORES PIXELS -------------------------------------------
+#
+# ...and `hpos` is in colour clocks, two lores pixels each. The first of
+# these is the bug this module had: every sprite appeared at twice its
+# programmed position, and anything past lores pixel 454 was unreachable.
+# The second throws away the ninth bit\x27s whole purpose -- SPRxCTL bit 0
+# exists to place a sprite on an ODD lores pixel.
+
+mutate "HSTART is compared whole against a colour-clock counter" denise8362/denise_sprites.sv '
+s = s.replace("                    && hpos == {1\x27b0, hstart[8:1]}) begin",
+              "                    && hpos == hstart) begin")
+'
+
+mutate "an odd HSTART starts the sprite half a clock early" denise8362/denise_sprites.sv '
+s = s.replace("""                    if (hstart[0])
+                        // Half a clock later. The next pixel starts it.
+                        pend <= 1\x27b1;
+                    else
+                        count <= 7\x27(wide) * 7\x27d16;""",
+"""                    count <= 7\x27(wide) * 7\x27d16;""")
+'
+
+mutate "the odd pixel never arrives" denise8362/denise_sprites.sv '
+s = s.replace("""                end else if (pend && pix_en) begin
+                    pend  <= 1\x27b0;
+                    count <= 7\x27(wide) * 7\x27d16;""",
+"""                end else if (1\x27b0) begin
+                    pend  <= 1\x27b0;
+                    count <= 7\x27(wide) * 7\x27d16;""")
+'
+
 mut_summary

@@ -23,12 +23,14 @@
 //                   not change. `CHIP_RAM_512K` is the parameter and
 //                   doc/agnus_ecs.md has the decode.
 //
-//   HSYNC, VSYNC    still push-pull, but PROGRAMMABLE: BEAMCON0 can
-//                   move them, and on an ECS part they can be inputs
-//                   for genlock instead. That second case is a RECORDED
-//                   GAP -- the core generates sync and does not accept
-//                   it, and the sync polarities and HCENTER are
-//                   likewise not implemented. See doc/agnus_ecs.md.
+//   HSYNC, VSYNC    PROGRAMMABLE and BIDIRECTIONAL: BEAMCON0 moves
+//                   them, its polarity bits decide which way round they
+//                   are ON THE PIN -- applied below -- and under ERSY a
+//                   genlock drives them instead, which is why they are
+//                   `inout` here. /CSYNC is composite sync and an
+//                   output only. HCENTER, which positions the long
+//                   field's vertical pulse, is in the counters. See
+//                   doc/agnus_ecs.md.
 //
 //   the identification in VPOSR, which software reads to decide that
 //                   the ECS features exist. It is driven here, on the
@@ -58,8 +60,9 @@ module agnus_ecs_pins #(
     // are INPUTS -- a genlock drives the Amiga's counters, not the
     // other way round. See doc/agnus8367.md.
     input  var  logic         ersy,
-    input  var  logic         hsy_n,
-    input  var  logic         vsy_n,
+    inout  tri  logic         hsy_n,
+    inout  tri  logic         vsy_n,
+    output wire logic         csy_n,
 
     // ---- the chip bus, shared with the DRAM ----
     input  var  logic         cpu_we,
@@ -116,6 +119,34 @@ module agnus_ecs_pins #(
     logic [15:0] dout, rga_data, mem_dout;
     logic        dout_oe;
 
+
+    logic       hsync_core, vsync_core, csync_core;
+    logic [2:0] sync_true;   // BEAMCON0 2..0: CSYNCTRUE, VSYNCTRUE, HSYNCTRUE
+
+    // /HSYNC (81), /VSYNC (79) AND /CSYNC (80) ARE PINS, and this pad
+    // layer drives them. The two separate syncs are bidirectional -- a
+    // genlock drives them under ERSY, which is the only place in this
+    // project where a register bit decides a pin's direction -- and
+    // composite sync is an output only, because a genlock supplies the
+    // two it is made from.
+    //
+    // THE POLARITY IS A REGISTER BIT: BEAMCON0's HSYNCTRUE, VSYNCTRUE
+    // and CSYNCTRUE make the respective pulse active HIGH, which is
+    // what a monitor wanting positive sync needs and is part of how an
+    // A3000 drives one. The bits belong in the pad layer and not in the
+    // counters: what changes is the pin, not when the pulse happens.
+
+    wire hsy_level = sync_true[0] ?  hsync_core : ~hsync_core;
+    wire vsy_level = sync_true[1] ?  vsync_core : ~vsync_core;
+    wire csy_level = sync_true[2] ?  csync_core : ~csync_core;
+
+    assign hsy_n = ersy ? 1'bz : hsy_level;
+    assign vsy_n = ersy ? 1'bz : vsy_level;
+    assign csy_n = csy_level;
+
+    assign hsync = hsync_core;
+    assign vsync = vsync_core;
+
     agnus_ecs #(
         .CHIP_RAM_512K (CHIP_RAM_512K),
         .CHIP_ID       (CHIP_ID)
@@ -154,8 +185,10 @@ module agnus_ecs_pins #(
         .vpos        (vpos),
         .line_start  (line_start),
         .diw_active  (diw_active),
-        .hsync       (hsync),
-        .vsync       (vsync),
+        .hsync       (hsync_core),
+        .vsync       (vsync_core),
+        .csync       (csync_core),
+        .sync_true   (sync_true),
         .hblank      (hblank),
         .vblank      (vblank),
         .lof         (lof),

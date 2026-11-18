@@ -111,8 +111,25 @@ module agnus_beam #(
     output var logic        frame_start, // first colour clock of a frame
     output var logic        hsync,
     output var logic        vsync,
+    // COMPOSITE SYNC, for the /CSY pin: the two syncs on one wire, with
+    // the serration a colour encoder needs. See below.
+    output var logic        csync,
     output var logic        hblank,
     output var logic        vblank,
+
+    // BEAMCON0's three polarity bits, 2..0 = CSYNCTRUE, VSYNCTRUE,
+    // HSYNCTRUE. They decide whether a pulse is active HIGH on the pin,
+    // which is a property of the pad and not of the counters -- so they
+    // come out of here and the pad layer applies them. See
+    // doc/agnus_ecs.md and rtl/agnus8367/agnus8367_pins.sv.
+    output var logic [2:0]  sync_true,
+
+    // HARDDIS (bit 14), resolved: the bitplane fetch's HARDWARE limits
+    // are off. minimig's agnus_beamcounter.v makes this the bit OR the
+    // two programmable enables -- a programmable mode is exactly the
+    // case where a display wider than the hardware window is wanted --
+    // and agnus_bpldma.sv acts on it.
+    output var logic        harddis,
     // The LAST line of vertical blank, which is where a sprite list is
     // picked up from the start -- the only line on which the sprite
     // engine fetches SPRxPOS and SPRxCTL without a VSTOP match. It has
@@ -167,6 +184,18 @@ module agnus_beam #(
     wire varhsyen  = beamcon0[8];    // use HSSTRT/HSSTOP
     wire varbeamen = beamcon0[7];    // use HTOTAL/VTOTAL -- the master
     wire pal_bit   = beamcon0[5];
+    wire harddis_b = beamcon0[14];   // ignore the hard fetch limits
+
+    // The polarity bits go out as they are: on an OCS part there is no
+    // BEAMCON0, so all three are zero and every pin is active low --
+    // which is what the asterisk in the pin table means.
+    assign sync_true = (ECS != 0) ? beamcon0[2:0] : 3'b000;
+
+    // HARDDIS, or either programmable enable. From minimig
+    // (`harddis_out = harddis || varbeamen || varvben`): software that
+    // has taken the beam over has already said what its display window
+    // is, and the hardware limits exist to protect a FIXED one.
+    assign harddis = (ECS != 0) & (harddis_b | varbeamen | varvben);
 
     logic [8:0]  htotal, hsstrt, hsstop, hbstrt, hbstop, hcenter;
     logic [10:0] vtotal, vsstrt, vsstop, vbstrt, vbstop;
@@ -440,12 +469,84 @@ module agnus_beam #(
         end
     end
 
-    assign hsync  = (varbeamen && varhsyen)
-                  ? ((h >= hsstrt) & (h < hsstop))
-                  : ((h >= 9'(HSYNC_START)) & (h < 9'(HSYNC_END)));
-    assign vsync  = (varbeamen && varvsyen)
-                  ? ((v >= vsstrt) & (v < vsstop))
-                  : ((v >= 11'(VSYNC_START)) & (v < 11'(VSYNC_END)));
+    // The positions in force: the registers when software has taken the
+    // beam over, the parameters otherwise. Named once, because the
+    // composite sync and the serration below need them too.
+    wire [8:0]  hs_start = (varbeamen && varhsyen) ? hsstrt : 9'(HSYNC_START);
+    wire [8:0]  hs_stop  = (varbeamen && varhsyen) ? hsstop : 9'(HSYNC_END);
+    wire [10:0] vs_start = (varbeamen && varvsyen) ? vsstrt : 11'(VSYNC_START);
+    wire [10:0] vs_stop  = (varbeamen && varvsyen) ? vsstop : 11'(VSYNC_END);
+
+    assign hsync  = (h >= hs_start) & (h < hs_stop);
+
+    // ---- VERTICAL SYNC, AND HCENTER ----------------------------------------
+    //
+    // An interlaced display's two fields are HALF A LINE apart, and that
+    // half line lives in the vertical sync: one field's pulse starts
+    // where horizontal sync starts, the other's starts halfway along the
+    // line -- at HCENTER. A receiver measures the displacement and puts
+    // the field between the other's scanlines. Without it both fields
+    // land on top of each other and an interlaced picture is just a
+    // flickering non-interlaced one.
+    //
+    // So vertical sync is NOT a line comparison: it is a flip-flop set
+    // and cleared at (line, position) pairs. The four positions are
+    // minimig's agnus_beamcounter.v, which is the only place found that
+    // writes them down:
+    //
+    //   short frame   set at (VSSTRT, HSSTRT)    clear at (VSSTOP,   HCENTER)
+    //   long frame    set at (VSSTRT, HCENTER)   clear at (VSSTOP+1, HSSTRT)
+    //
+    // Note the asymmetry: the long frame's pulse starts half a line late
+    // and so must end half a line late, which is the NEXT line's
+    // HSSTRT -- hence VSSTOP+1. A core that used VSSTOP there would make
+    // the long field's pulse half a line short.
+    //
+    // HCENTER is a programmable-beam register, so on a fixed display the
+    // position used is the parameter's own HSYNC_START and the pulse is
+    // a whole number of lines -- which is what a fixed interlaced Amiga
+    // display does here, and is the one place this core is known to
+    // differ from the chip. See doc/agnus_ecs.md.
+    wire [8:0] hcenter_eff = (varbeamen && varhsyen) ? hcenter
+                                                     : 9'(HSYNC_START);
+
+    wire vs_set   = lof_q ? ((v == vs_start) & (h == hcenter_eff))
+                          : ((v == vs_start) & (h == hs_start));
+    wire vs_clear = lof_q ? ((v == vs_stop + 11'd1) & (h == hs_start))
+                          : ((v == vs_stop)         & (h == hcenter_eff));
+
+    logic vsync_q;
+    always_ff @(posedge clk) begin
+        if (rst)
+            vsync_q <= 1'b0;
+        else if (cck) begin
+            // Clear first: a one-line pulse would otherwise never end.
+            if (vs_clear)    vsync_q <= 1'b0;
+            else if (vs_set) vsync_q <= 1'b1;
+        end
+    end
+
+    assign vsync = vsync_q;
+
+    // ---- COMPOSITE SYNC ----------------------------------------------------
+    //
+    // The two syncs on one wire, which is what a composite or S-video
+    // encoder is given: /CSY (pin 39 on an 8367) carries horizontal sync
+    // on every line and vertical sync where it falls.
+    //
+    // SERRATION. A vertical sync pulse that simply swallowed the
+    // horizontal ones would leave a receiver with nothing to lock its
+    // line oscillator to for three lines. So the pulse is broken --
+    // serrated -- just before each horizontal sync position, and
+    // minimig's agnus_beamcounter.v records why it matters in practice:
+    // "apparently generating csync from vsync alligned with leading edge
+    // of hsync results in malfunction of the AD724 CVBS/S-Video encoder
+    // (no colour in interlaced mode)". The window is one sync pulse
+    // width, immediately before HSSTRT.
+    wire [8:0] hs_width = hs_stop - hs_start;
+    wire       vser     = (h >= (hs_start - hs_width)) & (h < hs_start);
+
+    assign csync = (hsync | vsync) & ~vser;
     wire [10:0] vbl_last = (varbeamen && varvben) ? (vbstop - 11'd1)
                                                  : 11'(VBLANK_END - 1);
 

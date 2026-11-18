@@ -46,7 +46,18 @@ static void wr_ctl (int n, uint16_t v) { wr(0x140 + 8 * n + 2, v); }
 static void wr_data(int n, uint16_t v) { wr(0x140 + 8 * n + 4, v); }
 static void wr_datb(int n, uint16_t v) { wr(0x140 + 8 * n + 6, v); }
 
-static void set_hpos(int h) { top->hpos = h; top->eval(); clk1(); }
+// THE BEAM, NAMED IN LORES PIXELS -- which is what SPRxPOS/SPRxCTL hold
+// -- while `hpos` is in COLOUR CLOCKS, two lores pixels each. See the
+// comparison in denise_sprites.sv. An ODD position is half a clock into
+// the clock it names, and a sprite there starts on the NEXT pixel, so
+// this consumes one.
+static void set_hpos(int lores_h) {
+    top->hpos = lores_h >> 1; top->eval(); clk1();
+    if (lores_h & 1) {
+        top->pix_en = 1; top->eval(); clk1();
+        top->pix_en = 0; top->eval();
+    }
+}
 
 static int next_pixel() {
     top->pix_en = 1; top->eval();

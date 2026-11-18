@@ -97,6 +97,11 @@ module agnus_bpldma #(
     // as the bitplane engine does.
     output var logic [2:0]   spr_words,
 
+    // BEAMCON0's HARDDIS, already resolved against the programmable
+    // enables: the HARDWARE limits of the fetch window are off. Tied
+    // off on an OCS part, which has no BEAMCON0.
+    input  var logic         hard_disable,
+
     output var logic         display_window,  // for the DMA allocator
     output var logic         diw_active,      // for Denise: both axes
     output var logic         diw_line         // this LINE is displayed
@@ -272,8 +277,44 @@ module agnus_bpldma #(
     wire [8:0]  diw_hstart = {hstrt_hi, diwstrt[7:0]};
     wire [8:0]  diw_hstop  = {hstop_hi, diwstop[7:0]};
 
+    // ---- THE UNITS, which are NOT the same in the two windows ---------------
+    //
+    // This cost a day to find and is worth stating in full, because
+    // nothing fails loudly when it is wrong -- the picture is simply the
+    // wrong width, and every testbench that compares addresses rather
+    // than positions still passes.
+    //
+    // DIWSTRT/DIWSTOP's horizontal fields are in LORES PIXELS. The
+    // standard values are $81 and $C1, and with the +256 rule the stop
+    // is $1C1: 449 - 129 = 320, which is the standard display width in
+    // lores pixels exactly. Nothing else makes that arithmetic come out.
+    //
+    // DDFSTRT/DDFSTOP are in COLOUR CLOCKS -- two lores pixels each. The
+    // standard values are $38 and $D0, which is 152 colour clocks; a
+    // lores word is 16 pixels and so 8 colour clocks, so that window is
+    // 19 fetches of each plane plus the one that starts at DDFSTOP: 20
+    // words, 320 lores pixels. Again the only reading that fits. It also
+    // reproduces the relation every Amiga programming book gives --
+    // DDFSTRT = (DIWSTRT - 17) / 2 -- because 56 colour clocks is lores
+    // pixel 112, which is 17 pixels before the window opens at 129, the
+    // lead the shifters need.
+    //
+    // AND THIS COUNTER IS IN COLOUR CLOCKS (doc/agnus8367.md: VHPOSR
+    // reports it directly, and the copper's position compare is in
+    // colour clocks for the same reason). So the DISPLAY window has to
+    // be scaled to it and the FETCH window does not. An earlier version
+    // here did the opposite -- it compared the display window's lores
+    // pixels straight against the colour-clock counter and doubled the
+    // fetch registers to match -- which put both windows twice as far
+    // right as they belong, so a standard display ran from colour clock
+    // 129 to the end of the line instead of from 64 to 224: 97 colour
+    // clocks of picture where there should be 160, with the right-hand
+    // third of every screen off the end of the line.
+    wire [9:0] hpos_lores = {hpos, 1'b0};
+
     wire v_in = (vpos >= diw_vstart) & (vpos < diw_vstop);
-    wire h_in = (hpos >= diw_hstart) & (hpos < diw_hstop);
+    wire h_in = (hpos_lores >= {1'b0, diw_hstart})
+              & (hpos_lores <  {1'b0, diw_hstop});
 
     // Denise needs both axes: it may only put pixels inside the window
     // horizontally as well as vertically. The modulo, by contrast, is
@@ -284,15 +325,42 @@ module agnus_bpldma #(
 
     // ---- the data fetch window ----------------------------------------------
     //
-    // DDFSTRT and DDFSTOP are in units of two colour clocks, and the
-    // fetch window must open BEFORE the display window: the data has to
-    // be in the shifters before Denise can show it.
-    wire [8:0] ddf_start = {ddfstrt, 1'b0};
-    wire [8:0] ddf_stop  = {ddfstop, 1'b0};
+    // In COLOUR CLOCKS, which is what this counter counts -- see the
+    // note on units above. The window must open BEFORE the display
+    // window: the data has to be in the shifters before Denise can show
+    // it, and at the standard values it opens 17 lores pixels early.
+    wire [8:0] ddf_start = {1'b0, ddfstrt};
+    wire [8:0] ddf_stop  = {1'b0, ddfstop};
 
     wire ddf_in = (hpos >= ddf_start) & (hpos <= ddf_stop);
 
-    assign display_window = v_in & ddf_in & (bpu != 4'd0);
+    // ---- THE HARDWARE LIMITS, and HARDDIS ------------------------------------
+    //
+    // The fetch window has hardware stops as well as the software ones:
+    // a fetch cannot begin before colour clock $18 and cannot continue
+    // past $D8, whatever DDFSTRT and DDFSTOP say. They are why a program
+    // that sets DDFSTRT to zero gets a display that starts at $18
+    // anyway, and they protect the slots that are not the bitplanes' --
+    // refresh, disk, audio and the sprites all live to the left of $18.
+    //
+    // BEAMCON0's HARDDIS removes them, and so does either programmable
+    // enable: software that has taken the beam over has already said
+    // what its display window is, and the hard limits exist to protect a
+    // FIXED one. That resolution is `harddis_out = harddis || varbeamen
+    // || varvben` in minimig's agnus_beamcounter.v, which is also where
+    // the two positions come from; agnus_beam.sv does the OR and hands
+    // the answer down.
+    //
+    // On an OCS part there is no BEAMCON0 at all, so `hard_disable` is
+    // tied off and the limits always apply -- which is the behaviour of
+    // every machine before the A3000.
+    localparam logic [8:0] HARD_DDF_START = 9'h18;
+    localparam logic [8:0] HARD_DDF_STOP  = 9'hD8;
+
+    wire hard_in = (hpos >= HARD_DDF_START) & (hpos < HARD_DDF_STOP);
+
+    assign display_window = v_in & ddf_in & (hard_in | hard_disable)
+                          & (bpu != 4'd0);
 
     // ---- the fetch sequence --------------------------------------------------
     //
@@ -328,6 +396,17 @@ module agnus_bpldma #(
             // written thousands of times. That is what happened here,
             // and the testbench found it by looking at how long each
             // plane's run of writes was.
+            // NO `| (wcnt != 0)` HERE, and it was tried: a fetch that
+            // has started always finishes anyway, because the CHIP
+            // LEVEL holds the memory selected for the whole of a wide
+            // fetch -- `c_bpl <= c_bpl & bpl_dma_more` in agnus8367.sv
+            // -- so the engine has nothing to keep asking for. Adding
+            // the term made a statement no mutation could contradict,
+            // which the suite reported as uncovered, and rightly. The
+            // property it was meant to guarantee is real and is tested
+            // (tb_agnus_alice.cpp, "a fetch that has started
+            // finishes", with DDFSTOP deliberately off a boundary);
+            // the guarantee just lives one level up.
             dma_req <= display_window;
 
             if (dma_ack) begin

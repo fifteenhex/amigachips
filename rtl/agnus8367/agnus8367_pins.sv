@@ -23,7 +23,7 @@
 //   28-36  DRA0-DRA8  DRAM address bus      O    RECORDED GAP, below
 //   37     LP*        light pen input       I    RECORDED GAP
 //   38     VSY*       vertical sync         I/O  <- `vsync` / `vsy_n`
-//   39     CSY*       composite sync        O    RECORDED GAP
+//   39     CSY*       composite sync        O    <- `csy_n`
 //   40     HSY*       horizontal sync       I/O  <- `hsync` / `hsy_n`
 //   41     VSS        ground
 //   42-48  D15-D9     data bus 15..9        I/O  <- `d[15:9]`
@@ -155,6 +155,12 @@ module agnus8367_pins #(
     inout  tri   logic        hsy_n,
     inout  tri   logic        vsy_n,
 
+    // /CSY (39) is COMPOSITE SYNC and an output only -- the package has
+    // no reason to read it back, and a genlock drives the two separate
+    // syncs. The core builds it from the other two with the serration a
+    // colour encoder needs; see agnus_beam.sv.
+    output wire logic         csy_n,
+
     output wire logic [8:0]   hpos,
     output wire logic [10:0]  vpos,
     output wire logic         line_start,
@@ -177,7 +183,9 @@ module agnus8367_pins #(
 
     logic [15:0] dout, rga_data, mem_dout;
     logic        dout_oe;
-    logic        hsync_core, vsync_core;
+    logic        hsync_core, vsync_core, csync_core;
+    // BEAMCON0's 2..0: CSYNCTRUE, VSYNCTRUE, HSYNCTRUE.
+    logic [2:0]  sync_true;
 
     agnus8367 #(.ECS(ECS), .AGA(AGA)) u_agnus (
         .clk         (clk),
@@ -222,6 +230,8 @@ module agnus8367_pins #(
         .diw_active  (diw_active),
         .hsync       (hsync_core),
         .vsync       (vsync_core),
+        .csync       (csync_core),
+        .sync_true   (sync_true),
         .hblank      (hblank),
         .vblank      (vblank),
         .lof         (lof),
@@ -240,8 +250,23 @@ module agnus8367_pins #(
     // is not the same as driving it high -- the board has a 47 ohm
     // terminator, and two drivers on it would be two 47 ohm sources
     // fighting.
-    assign hsy_n = ersy ? 1'bz : ~hsync_core;
-    assign vsy_n = ersy ? 1'bz : ~vsync_core;
+    //
+    // AND THE POLARITY IS A REGISTER BIT. BEAMCON0's HSYNCTRUE,
+    // VSYNCTRUE and CSYNCTRUE make the respective pulse active HIGH
+    // instead, which is what a monitor that wants positive sync needs
+    // and is the whole reason an A3000 can drive one. The bits belong
+    // here and not in the counters: what changes is the pin, not when
+    // the pulse happens. An OCS part has no BEAMCON0, so all three read
+    // zero there and every pin is active low -- which is what the
+    // asterisk in the pin table means.
+    wire hsy_level = sync_true[0] ?  hsync_core : ~hsync_core;
+    wire vsy_level = sync_true[1] ?  vsync_core : ~vsync_core;
+    wire csy_level = sync_true[2] ?  csync_core : ~csync_core;
+
+    assign hsy_n = ersy ? 1'bz : hsy_level;
+    assign vsy_n = ersy ? 1'bz : vsy_level;
+    // /CSY is not shared with a genlock, so it is driven always.
+    assign csy_n = csy_level;
 
     assign hsync = hsync_core;
     assign vsync = vsync_core;

@@ -93,6 +93,25 @@ the write being ignored.
 The vertical comparison is Agnus's job — it decides which lines to
 fetch sprite data on — so there is no VSTART compare here.
 
+**HSTART IS IN LORES PIXELS, and `hpos` is in COLOUR CLOCKS** — two
+lores pixels each. So the comparison is against HSTART's upper eight
+bits, which is exactly the byte SPRnPOS holds, and the ninth bit — the
+one in SPRnCTL — is the **odd lores pixel**: it moves the sprite half a
+colour clock right, which is one pixel at the lores rate and two at the
+hires one. That is why that bit is in a register at all, and why this
+core holds the match for a pixel when it is set rather than starting at
+once.
+
+This module compared the whole nine bits against the colour-clock
+counter until the units were worked through (see
+[agnus8367.md](agnus8367.md#the-two-windows-are-in-different-units),
+where the same mistake was in the display window), which put **every
+sprite at twice its programmed position** and made anything past lores
+pixel 454 unreachable — a sprite at the right-hand side of the screen
+simply never appeared. `tb_denise_sprites.cpp` now names the beam in
+lores pixels and converts, so the two halves of the arithmetic are
+visible in one place.
+
 **ATTACH lives on the ODD sprite of a pair.** Setting it joins the pair
 into one 16-colour sprite indexing colours 16–31. The bit on the even
 sprite does nothing. Reading it from the even sprite would give

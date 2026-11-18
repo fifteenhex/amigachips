@@ -196,6 +196,30 @@ static void set_up_display(int bpu) {
     wr(A_DMACON, SET | DMAEN | BPLEN);
 }
 
+// THE RUN LENGTHS of consecutive writes to the same plane, which is how
+// a wide fetch is seen from outside: four words of plane 2, then four of
+// plane 1.
+//
+// A run ENDS AT A LINE BOUNDARY as well as at a change of plane. The
+// fetch window closes before the end of the line and reopens on the next
+// one with the same plane first, so the last run of a line and the first
+// of the next are adjacent in the write order and the same plane --
+// which a measurement that only looked at the plane number would read as
+// one run of eight. That is the measurement being wrong and not the
+// chip: the two runs are 70-odd colour clocks apart.
+static void run_lengths(int want, int *runs_out, int *bad_out) {
+    int runs = 0, bad = 0, len = 1;
+    for (size_t i = 1; i < write_order.size(); i++) {
+        bool same = (write_order[i] == write_order[i - 1])
+                 && (line_of_fetch[i] == line_of_fetch[i - 1]);
+        if (same) { len++; continue; }
+        if (len != want) bad++;
+        runs++;
+        len = 1;
+    }
+    *runs_out = runs; *bad_out = bad;
+}
+
 int main(int argc, char **argv) {
     Verilated::commandArgs(argc, argv);
     top = new Vagnus_alice;
@@ -467,15 +491,11 @@ int main(int argc, char **argv) {
         printf("\n");
         ck("a plane's four words arrive together", shape);
         // ...and exactly four of them, which the run-length says.
-        int runs = 0, bad = 0, len = 1;
-        for (size_t i = 1; i < write_order.size(); i++) {
-            if (write_order[i] == write_order[i - 1]) { len++; continue; }
-            if (len != 4) bad++;
-            runs++;
-            len = 1;
-        }
+        int runs = 0, bad = 0;
+        run_lengths(4, &runs, &bad);
         printf("       %d complete runs, %d of them not four long\n",
                runs, bad);
+
         ck("and each run is four words", runs > 4 && bad <= 1);
     }
 
@@ -485,13 +505,10 @@ int main(int argc, char **argv) {
     set_up_display(2);
     for (int i = 0; i < 227 * 60; i++) colour();
     {
-        int runs = 0, bad = 0, len = 1;
-        for (size_t i = 1; i < write_order.size(); i++) {
-            if (write_order[i] == write_order[i - 1]) { len++; continue; }
-            if (len != 2) bad++;
-            runs++;
-            len = 1;
-        }
+        int runs = 0, bad = 0;
+        run_lengths(2, &runs, &bad);
+        printf("       FMODE 1: %d runs, %d of them not two long\n",
+               runs, bad);
         ck("FMODE 1 gives two words a plane", runs > 4 && bad <= 1);
     }
     reset_chip();
@@ -499,13 +516,8 @@ int main(int argc, char **argv) {
     set_up_display(2);
     for (int i = 0; i < 227 * 60; i++) colour();
     {
-        int runs = 0, bad = 0, len = 1;
-        for (size_t i = 1; i < write_order.size(); i++) {
-            if (write_order[i] == write_order[i - 1]) { len++; continue; }
-            if (len != 2) bad++;
-            runs++;
-            len = 1;
-        }
+        int runs = 0, bad = 0;
+        run_lengths(2, &runs, &bad);
         ck("and so does FMODE 2 -- both codes are a 32-bit fetch",
            runs > 4 && bad <= 1);
     }
@@ -531,6 +543,48 @@ int main(int argc, char **argv) {
            rows_seen.size() > 1);
         ckx("and the first fetch of the frame was at word 0", first_row, 0);
     }
+    // ---- A FETCH THAT HAS STARTED FINISHES -----------------------------------
+    //
+    // DDFSTOP is a COLOUR CLOCK (see the units note in
+    // agnus_bpldma.sv), so the fetch window now closes INSIDE the line
+    // rather than running off the end of it -- and a 64-bit fetch takes
+    // four memory cycles, so the close can land in the middle of one.
+    // Half a fetch is a plane holding two of its four words and 32
+    // pixels of the previous line, once a line, at the right-hand edge
+    // of the display.
+    //
+    // What guarantees it is the SLOT HOLD at the chip level -- the
+    // memory stays selected while the engine says the fetch has words
+    // to come -- and not anything in the request, which is why this is
+    // checked here and not in the fetch engine's own suite.
+    //
+    // The stop position is deliberately NOT on a fetch boundary here:
+    // $D0 happens to fall between fetches with these slots, which is
+    // why this check uses $CD and the FMODE tests above did not catch
+    // the engine abandoning a fetch at all.
+    printf("\na fetch that has started finishes\n");
+    CLKS_PER_CCK = 32;
+    reset_chip();
+    wr(A_FMODE, 0x0003);                 // 64-bit fetches
+    wr(A_DIWSTRT, 0x2C81); wr(A_DIWSTOP, 0xF4C1);
+    wr(A_DDFSTRT, 0x0038);
+    wr(A_DDFSTOP, 0x00CD);               // NOT a fetch boundary
+    wr(A_BPLCON0, 0x2000);               // two planes
+    for (int p = 0; p < 8; p++) {
+        wr(A_BPL1PTH + 2 * p, 0x0000);
+        wr(A_BPL1PTH + 2 * p + 1, (uint16_t)(0x1000 + 0x100 * p));
+    }
+    wr(A_DMACON, SET | DMAEN | BPLEN);
+    for (int i = 0; i < 227 * 60; i++) colour();
+    {
+        int runs = 0, bad = 0;
+        run_lengths(4, &runs, &bad);
+        printf("       %d runs with DDFSTOP off a boundary, %d not four\n",
+               runs, bad);
+        ck("no fetch was abandoned half way", runs > 4 && bad == 0);
+        ckx("and nothing overran the memory", overruns, 0);
+    }
+
     // ---- THE WIDE SPRITE FETCH (FMODE 3..2) ----------------------------------
     //
     // The other half of FMODE, and a separate field for a reason: a
