@@ -158,10 +158,11 @@ positions the drawings omit. The README says the same.
 
 "Done" here means the three deliverables, a testbench and a mutation
 suite — not "complete". The **gaps** column is the honest remainder,
-and three entries in it are now large enough to name here, because the
-pin tables are what made them visible:
+and the three entries large enough to name here are the ones the
+completed pin tables made visible — all three now closed, with five
+new blocks between them:
 
-* **Akiko's memory controller and I/O** — **closed**:
+* ~~**Akiko's memory controller and I/O.**~~ **Closed:**
   `rtl/akiko/akiko_mem.sv` fans Alice's /CAS out to four byte lanes and
   carries the 32-bit data path (33 checks, 20 mutations), and
   `rtl/akiko/akiko_io.sv` is the joypad buttons, the keyboard's two
@@ -180,7 +181,7 @@ pin tables are what made them visible:
 * ~~**Bridgette's real part.**~~ **Closed:**
   `rtl/bridgette/bridgette_8242.sv` is the 8242 as its 100 pins
   describe it — four 16-bit paths, two latches, and /CBR taking the
-  processor out of a chip-to-expansion transfer. 42 checks, 25
+  processor out of a chip-to-expansion transfer. 38 checks, 25
   mutations. `bridgette.sv` stays as the A3000's function, which is a
   different and also real thing.
 

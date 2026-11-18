@@ -59,14 +59,28 @@ all three deliverables — see
 — and by that definition **all 21 are done**.
 
 Done is not the same as complete. Each chip's **gaps** column in
-[the roadmap](doc/roadmap.md) names what its core does not do, and the
-three completed pin tables turned up three large ones: Akiko's memory
-controller and selects, Budgie's 32-to-16 bridge and clock tree, and
-Bridgette's real part, which the pins say is a three-bus latching
-switch rather than the strobe generator modelled here. None of those
-three is blocked on anything. Exactly one gap in the project is:
-**Akiko's CD register map**, where the eleven pins are now known and
-what software writes to them is not published anywhere citable.
+[the roadmap](doc/roadmap.md) names what its core does not do, and
+completing the last three pin tables turned up three large ones — all
+three of which are now **closed**, with five new blocks between them:
+
+| | What the pins said was missing | Now |
+|---|---|---|
+| **Bridgette** | the real 8242 is a three-bus latching switch, not the strobe generator modelled here | `bridgette_8242.sv` |
+| **Budgie** | it is the A1200's 32-to-16 bridge *and* its clock generator | `budgie_xbus.sv`, `budgie_clocks.sv` |
+| **Akiko** | it is the CD32's chip RAM controller and its whole I/O | `akiko_mem.sv`, `akiko_io.sv` |
+
+What is left in the gaps column is small and named: eight selects on
+Akiko and three DRAM address pins, where a guess would make a chip
+answer for somebody else's addresses or address the wrong row; two
+signal names on Budgie whose meaning the schematic does not give; and
+whether `_CBR`, `CBR_DIR` and `XSTORED` on Bridgette point the way
+their names suggest.
+
+Exactly one gap is **blocked on a document that does not exist**:
+Akiko's CD *register map*. The interface's eleven pins are now known —
+three wires of serial command, four of subcode, four of I²S audio out
+to the DAC — so the shape of the protocol is known. What software
+writes to make a command happen is not published anywhere citable.
 
 The **Zorro II and III slot** is fully known as well — all 100 pins in
 all four bus modes, and the four drive groups, from the *Zorro III Bus
