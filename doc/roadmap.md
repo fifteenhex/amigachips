@@ -259,7 +259,7 @@ missing for any of them -- they are work, not obstacles:
 | ~~Ramsey~~ | **closed** for /BUFEN, CLK90 and RSPEED; /DMAEN moves to the blocked list -- the Developer Notes mark it "Reserved" and say nothing about what it counts |
 | Super Buster | quick interrupts, bus locking, /CIIN and /WAIT, the buffer control set |
 | Amber | the two external line buffers, FIELD0-2, field weaving |
-| DMAC | the A3000 part's 32-bit bus and its I/O port, DAWR's pulse width |
+| ~~DMAC~~ | **closed**: DAWR's pulse width, and the A3000 part's 32-bit bus with its 68030 /DSACK termination. IO_DX moves to the blocked list -- what CNTR bit 0 does is in no document found |
 | Alice | the sprite fetch width (FMODE 3..2) |
 | Budgie | DRA(0) |
 | Keyboard MCU | which port bits carry KCLK and KDAT -- in the mask ROM, so this one IS blocked |
@@ -300,7 +300,7 @@ Docs: [cia8520](cia8520.md), [gary5719](gary5719.md),
 | **Ramsey** | 390541 | A3000/A4000 DRAM controller: page mode, refresh, 68030 burst cycles, /STERM and /WAIT, four banks, four byte lanes, /BUFEN, CLK90, the RSPEED strap | ✓ | ✓ | ✓ | /DMAEN — **blocked**: the Developer Notes mark it "Reserved" and say nothing of what it counts |
 | **Super Buster** | 390539 | Zorro III: the multiplexed cycle, multiple transfers, the bus collision, Zorro II timing, registration | ✓ | ✓ | ✓ | quick interrupts, bus locking, /CIIN and /WAIT, the buffer control set |
 | **Amber** | 390538 | the A3000's line doubler | ✓ | ✓ | ✓ | the two external line buffers, FIELD0-2, field weaving |
-| **DMAC** | 390563 / 8727 (?) | SCSI DMA for the A590, A2091 and A3000 | ✓ | ✓ | ✓* | the A3000 part's 32-bit bus and its I/O port; DAWR's pulse width |
+| **DMAC** | 390563 / 8727 (?) | SCSI DMA for the A590, A2091 and A3000, DAWR's pulse width, and the A3000 part's 32-bit 68030 slave bus | ✓ | ✓ | ✓* | IO_DX — **blocked**: what CNTR bit 0 does is in no document found |
 
 Docs: [agnus_ecs](agnus_ecs.md), [denise_super](denise_super.md),
 [budgie](budgie.md), [fatgary](fatgary.md),

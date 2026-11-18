@@ -61,18 +61,22 @@ static void clk1() {
     top->clk = 1; top->eval();
     top->mem_ack = 0; top->eval();
 }
+// A 68030 cycle, not a 68000 one: the A3000 part has a 32-bit bus and
+// /DSACK termination. A 16-bit port lives in D31..D16, which is where
+// the CPU aligns the operand -- see doc/bridgette.md for the rule.
 static void wr(int a, uint16_t v) {
-    top->cs = 1; top->we = 1; top->addr = a; top->din = v;
-    top->uds_n = 0; top->lds_n = 0;
+    top->cs = 1; top->rw = 0; top->addr = a;
+    top->d_in = (uint32_t)v << 16;
+    top->as_n = 0; top->ds_n = 0;
     clk1();
-    top->cs = 0; top->we = 0; top->addr = 0; top->din = 0;
-    top->uds_n = 1; top->lds_n = 1; top->eval();
+    top->cs = 0; top->rw = 1; top->addr = 0; top->d_in = 0;
+    top->as_n = 1; top->ds_n = 1; top->eval();
 }
 static uint16_t rd(int a) {
-    top->cs = 1; top->we = 0; top->addr = a;
-    top->uds_n = 0; top->lds_n = 0; top->eval();
-    uint16_t v = top->dout;
-    top->cs = 0; top->uds_n = 1; top->lds_n = 1; top->eval();
+    top->cs = 1; top->rw = 1; top->addr = a;
+    top->as_n = 0; top->ds_n = 0; top->eval();
+    uint16_t v = (uint16_t)(top->d_out >> 16);
+    top->cs = 0; top->as_n = 1; top->ds_n = 1; top->eval();
     return v;
 }
 static void idle(int n = 1) { for (int i = 0; i < n; i++) clk1(); }
@@ -89,8 +93,8 @@ static void dev_write_byte(uint8_t b) {
 
 static void reset_chip() {
     top->rst = 1;
-    top->cs = 0; top->we = 0; top->addr = 0; top->din = 0;
-    top->uds_n = 1; top->lds_n = 1;
+    top->cs = 0; top->rw = 1; top->addr = 0; top->d_in = 0;
+    top->as_n = 1; top->ds_n = 1;
     top->mem_din = 0; top->mem_ack = 0;
     top->scsi_din = 0; top->scsi_int = 0;
     top->drq = 0; top->drq_din = 0; top->intx = 0;
@@ -170,6 +174,45 @@ int main(int argc, char **argv) {
     ck("and SP_DMA at $32 stopped it",
        (top->drq = 1, top->eval(), idle(3), top->dack == 0));
     top->drq = 0; top->eval();
+
+    printf("\nthe 68030 slave interface the A3000 part has\n");
+    // The pin table says D0-D31 with /DSACK1, /DSACK0 and /STERM where
+    // an A2091 has a 68000's /UDS and /LDS. The registers are 16 bits,
+    // so they are a 16-BIT PORT on a 32-bit bus -- which on a 68030
+    // means D31..D16, because the CPU aligns every operand to the most
+    // significant end of the transfer.
+    reset_chip();
+    wr(R_WTC_LO, 0x1234);
+    ck16("a register written through the top half reads back",
+        rd(R_WTC_LO), 0x1234);
+
+    printf("\nthe register is in D31..D16 and nothing is in the bottom\n");
+    top->cs = 1; top->rw = 1; top->addr = R_WTC_LO;
+    top->as_n = 0; top->ds_n = 0; top->eval();
+    ck16("the top half carries it", (top->d_out >> 16) & 0xffff, 0x1234);
+    ck16("and the bottom half is zero, not a mirror", top->d_out & 0xffff, 0);
+    ck("the bus is driven", top->d_oe == 1);
+
+    printf("\nand a 16-bit port is acknowledged as one\n");
+    // /DSACK1 asserted, /DSACK0 released. The pair the other way round
+    // tells the CPU the port is 8 bits and it comes back for the other
+    // halves of everything -- which works, at half the speed, and gets
+    // blamed on the drive.
+    ck16("/DSACK says sixteen bits", top->dsack_n, 0x2);
+    ck("and /STERM is not asserted: that is a 32-bit port's",
+       top->sterm_n == 1);
+
+    printf("\nnothing is driven or acknowledged outside a cycle\n");
+    top->rw = 0; top->eval();
+    ck("not on a write", top->d_oe == 0);
+    top->rw = 1; top->as_n = 1; top->eval();
+    ck("not with no /AS", top->d_oe == 0);
+    ck16("and nothing is acknowledged", top->dsack_n, 0x3);
+    top->as_n = 0; top->ds_n = 1; top->eval();
+    ck16("nor outside the data phase", top->dsack_n, 0x3);
+    top->ds_n = 0; top->cs = 0; top->eval();
+    ck16("nor for another board's address", top->dsack_n, 0x3);
+    ck("and the bus is left alone", top->d_oe == 0);
 
     printf("\n%s: %d failure(s)\n", fails ? "FAILED" : "passed", fails);
     delete top;

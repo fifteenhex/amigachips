@@ -173,8 +173,28 @@ and a transfer four times as long as the driver asked for. The
 testbench measures it in *words written to memory*, which is the only
 place the duplication would show.
 
+**The A3000 part's 32-bit bus is implemented.** The pin table settles
+it: D0–D31 with a 68030 slave interface — SIZE1, R/W, /AS, /DS,
+/DSACK1, /DSACK0, /STERM — where an A2091's is a 68000's /UDS and
+/LDS. So the two variants differ in their *bus* as well as in their
+register map, and `dmac_a3000` used to differ only in the map.
+
+The registers are 16 bits, so they are **a 16-bit port on a 32-bit
+bus**, which on a 68030 means **D31..D16**: the CPU aligns every
+operand to the most significant end of the transfer. That is the rule
+[bridgette.md](bridgette.md) works out, and this is the third chip here
+to need it. The cycle is acknowledged with **/DSACK1 asserted and
+/DSACK0 released** — the pair the other way round tells the CPU the
+port is 8 bits and it comes back for the other halves of everything,
+which works at half the speed and gets blamed on the drive.
+
+**/STERM is never asserted**, and that follows rather than being
+chosen: /STERM is the synchronous termination of a *32-bit* port, and a
+16-bit port cannot use it. Asserting both would tell the CPU two
+different things about one cycle.
+
 **IO_DX** (A3000 CNTR bit 0) is stored and read back. What it does is
-not documented anywhere found so far.
+not documented anywhere found so far — **blocked**, not unbuilt.
 
 **The WD33C93 itself.** It is a second-party part (Western Digital), not
 a Commodore custom chip, so it is out of scope here: the DMAC decodes

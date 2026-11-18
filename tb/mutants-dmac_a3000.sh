@@ -56,4 +56,49 @@ s = s.replace("""    localparam logic [7:0] A_WTC_HI = (A3000 != 0) ? 8\x27h02 :
     localparam logic [7:0] A_ACR_LO = (A3000 != 0) ? 8\x27h04 : 8\x27h82;""")
 '
 
+mutate "the register sits in the bottom half of the bus" dmac/dmac_a3000.sv '
+s = s.replace("    assign d_out = {reg_dout, 16\x27h0000};",
+              "    assign d_out = {16\x27h0000, reg_dout};")
+'
+
+mutate "the register is mirrored onto both halves" dmac/dmac_a3000.sv '
+s = s.replace("    assign d_out = {reg_dout, 16\x27h0000};",
+              "    assign d_out = {reg_dout, reg_dout};")
+'
+
+mutate "a write is taken from the bottom half" dmac/dmac_a3000.sv '
+s = s.replace("        .din(d_in[31:16]),", "        .din(d_in[15:0]),")
+'
+
+mutate "the port is acknowledged as eight bits" dmac/dmac_a3000.sv '
+s = s.replace("    assign dsack_n = acc ? 2\x27b10 : 2\x27b11;",
+              "    assign dsack_n = acc ? 2\x27b01 : 2\x27b11;")
+'
+
+mutate "the port is acknowledged as thirty-two bits" dmac/dmac_a3000.sv '
+s = s.replace("    assign dsack_n = acc ? 2\x27b10 : 2\x27b11;",
+              "    assign dsack_n = acc ? 2\x27b00 : 2\x27b11;")
+'
+
+mutate "every cycle is acknowledged, ours or not" dmac/dmac_a3000.sv '
+s = s.replace("    assign dsack_n = acc ? 2\x27b10 : 2\x27b11;",
+              "    assign dsack_n = 2\x27b10;")
+'
+
+mutate "/STERM is asserted as well as /DSACK" dmac/dmac_a3000.sv '
+s = s.replace("    assign sterm_n = 1\x27b1;", "    assign sterm_n = ~acc;")
+'
+
+mutate "the bus is driven on a write too" dmac/dmac_a3000.sv '
+s = s.replace("    assign d_oe  = acc & rw;", "    assign d_oe  = acc;")
+'
+
+mutate "the bus is driven for another board address" dmac/dmac_a3000.sv '
+s = s.replace("    assign d_oe  = acc & rw;", "    assign d_oe  = rw;")
+'
+
+mutate "a cycle does not need the data phase" dmac/dmac_a3000.sv '
+s = s.replace("    wire acc = cs & ~as_n & ~ds_n;", "    wire acc = cs & ~as_n;")
+'
+
 mut_summary

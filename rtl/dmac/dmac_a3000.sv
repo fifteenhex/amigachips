@@ -11,6 +11,25 @@
 // does not. It is stored and read back and nothing acts on it; what it
 // does is not documented anywhere found so far.
 //
+// AND IT HAS A 68030'S SLAVE INTERFACE, which is the other thing the
+// pin table settles (rtl/dmac/dmac_pins.sv, 84 of 84 pins): the data
+// bus is D0-D31 and the cycle is terminated with /DSACK1, /DSACK0 and
+// /STERM, where an A2091's is a 68000's /UDS and /LDS. So the two
+// variants differ in their BUS as well as in their register map, and
+// this one used to differ only in the map.
+//
+// A 16-BIT PORT ON A 68030 IS WIRED TO D31..D16, which is the rule
+// doc/bridgette.md works out and the third chip here to need it: the
+// CPU aligns every operand to the most significant end of the
+// transfer. The DMAC's registers are 16 bits, so they sit in the top
+// half of the 32-bit bus and the cycle is acknowledged as a 16-BIT
+// PORT -- /DSACK1 asserted, /DSACK0 released.
+//
+// /STERM IS NOT ASSERTED FOR THEM, and that follows rather than being
+// chosen: /STERM is the synchronous termination of a 32-BIT port, and
+// a 16-bit port cannot use it. Asserting both /STERM and /DSACK would
+// be telling the CPU two different things about one cycle.
+//
 // SPDX-License-Identifier: GPL-2.0-only
 // Copyright (C) 2026 amigachips contributors
 
@@ -21,14 +40,19 @@ module dmac_a3000 (
     input  var logic         clk,
     input  var logic         rst,
 
-    // ---- the CPU's register accesses ----
+    // ---- the CPU's register accesses, 68030 style ----
     input  var logic         cs,          // the board is selected
-    input  var logic         we,
+    input  var logic         as_n,
+    input  var logic         ds_n,
+    input  var logic         rw,          // 1 = read
     input  var logic [7:0]   addr,        // byte offset within the board
-    input  var logic         uds_n,       // upper data strobe: D15..D8
-    input  var logic         lds_n,       // lower: D7..D0
-    input  var logic [15:0]  din,
-    output var logic [15:0]  dout,
+    input  var logic [31:0]  d_in,        // the whole 32-bit bus
+    output var logic [31:0]  d_out,
+    output var logic         d_oe,
+
+    // ---- and 68030 style termination ----
+    output var logic [1:0]   dsack_n,     // {DSACK1, DSACK0}
+    output var logic         sterm_n,
 
     // ---- bus mastering: where the data goes ----
     output var logic         mem_req,
@@ -60,16 +84,26 @@ module dmac_a3000 (
     output var logic         int_n        // open collector: /INT2
 );
 
+    // The inner core is the A2091's 68000-style slave, so this layer
+    // translates: a 32-bit cycle to a 16-bit port is both byte strobes
+    // asserted, and the data is the top half of the bus.
+    logic [15:0] reg_dout;
+
+    wire acc = cs & ~as_n & ~ds_n;
+
     dmac #(.A3000(1)) u_dmac (
         .clk(clk),
         .rst(rst),
         .cs(cs),
-        .we(we),
+        .we(~rw),
         .addr(addr),
-        .uds_n(uds_n),
-        .lds_n(lds_n),
-        .din(din),
-        .dout(dout),
+        // A 16-bit port takes the whole word or nothing: there is no
+        // byte-lane choice to make, because the 68030 has already
+        // aligned the operand to the top of the transfer.
+        .uds_n(~acc),
+        .lds_n(~acc),
+        .din(d_in[31:16]),
+        .dout(reg_dout),
         .mem_req(mem_req),
         .mem_wr(mem_wr),
         .mem_addr(mem_addr),
@@ -90,6 +124,28 @@ module dmac_a3000 (
         .intx(intx),
         .int_n(int_n)
     );
+
+    // The register in the top half, and nothing in the bottom: the port
+    // is not wired to it. Driven to zero rather than left to float so a
+    // testbench can tell "not driven" from "driven wrongly".
+    assign d_out = {reg_dout, 16'h0000};
+    assign d_oe  = acc & rw;
+
+    // A 16-BIT PORT: /DSACK1 asserted and /DSACK0 released. Getting
+    // this pair the wrong way round tells the CPU the port is 8 bits
+    // and it comes back for the other halves of everything, which
+    // works and halves the speed -- the kind of fault that gets
+    // blamed on the drive.
+    assign dsack_n = acc ? 2'b10 : 2'b11;
+
+    // Never, for the reason at the top: a 16-bit port cannot use the
+    // synchronous termination of a 32-bit one.
+    assign sterm_n = 1'b1;
+
+    // The low half of the bus genuinely takes no part: a 16-bit
+    // port is not wired to it, and a 32-bit access is split by the
+    // CPU into two cycles that each present their half at the top.
+    wire _unused_low = ^d_in[15:0];
 
 endmodule
 
