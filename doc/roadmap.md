@@ -254,7 +254,7 @@ missing for any of them -- they are work, not obstacles:
 |---|---|
 | Fat(ter) Agnus | BEAMCON0's sync polarities, HCENTER |
 | ~~Super Denise~~ | moved to the blocked list: ZDCTL/ZDBPSEL's **bit positions** are not citable from anything on hand — see [denise_super.md](denise_super.md) |
-| Gayle | the PCMCIA card-status pins, the IDE strobes |
+| Gayle | the IDE strobes (/IORD and /IOWR to the drive). **The PCMCIA card-status pins are closed** -- `gayle_pcmcia.sv`, and two card detects rather than one, which is what the pins are for |
 | ~~Fat Gary~~ | **closed**: the four byte strobes from SIZ and A1/A0, and the one data pin, which the schematic's bus-index column puts on **D31** -- bit 7 of the upper-upper byte, the same bit an A500 Gary uses |
 | ~~Ramsey~~ | **closed** for /BUFEN, CLK90 and RSPEED; /DMAEN moves to the blocked list -- the Developer Notes mark it "Reserved" and say nothing about what it counts |
 | Super Buster | quick interrupts, bus locking, /CIIN and /WAIT, the buffer control set |
@@ -294,7 +294,7 @@ Docs: [cia8520](cia8520.md), [gary5719](gary5719.md),
 |---|---|---|---|---|---|---|
 | **Fat(ter) Agnus** | 8372A / 8375 | 1 MB or 2 MB chip RAM, the programmable beam, DIWHIGH | ✓ | ✓ | ✓* | BEAMCON0's sync polarities, HCENTER |
 | **Super Denise** | 8373 | border blank, sprites in the border, KILLEHB, super-hires, the genlock bits and /ZD | ✓ | ✓ | ✓ | ZDCTL/ZDBPSEL — **blocked**: the bit positions are not citable ([why](denise_super.md)) |
-| **Gayle** | 5721 / 391010 (?) | Gary's job on an A600/A1200, plus IDE, PCMCIA and ROM mapping, /DSACK and /DTACK | ✓ | ✓ | ✓* | the PCMCIA card-status pins, the IDE strobes |
+| **Gayle** | 5721 / 391010 (?) | Gary's job on an A600/A1200, plus IDE, the PCMCIA slot's pins, ROM mapping, /DSACK and /DTACK | ✓ | ✓ | ✓* | the IDE strobes to the drive |
 | **Budgie** | 391425 | A1200 decode, port sizes, holding the CPU off the chip bus, Alice's strobes fanned out, the 32-bit data path, the chipset's 16-bit bus and strobes, the clock tree, all five /CAS | ✓ | ✓ | ✓ | DRA(0) (one pin, no derivable purpose) — (unverified: what CAS_XX_ denotes; whether CDAC_ shifts a quarter period or a half) |
 | **Fat Gary** | 390540 | A3000/A4000 32-bit decode, port sizes, the bus timeout, /RAMSLOT and /FPUCS, the clocks, the four byte strobes, the one data pin on D31 | ✓ | ✓ | ✓ | — |
 | **Ramsey** | 390541 | A3000/A4000 DRAM controller: page mode, refresh, 68030 burst cycles, /STERM and /WAIT, four banks, four byte lanes, /BUFEN, CLK90, the RSPEED strap | ✓ | ✓ | ✓ | /DMAEN — **blocked**: the Developer Notes mark it "Reserved" and say nothing of what it counts |

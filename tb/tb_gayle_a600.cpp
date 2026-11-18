@@ -39,7 +39,10 @@ static void at(uint32_t byte_addr, bool is_read = true) {
     top->eval();
 }
 static void reset_chip() {
-    top->rst = 1; top->ovl = 0; top->ide_intrq = 0; top->cc_present = 0;
+    top->rst = 1; top->ovl = 0; top->ide_intrq = 0; top->cc_cd1_n = 1; top->cc_cd2_n = 1;
+    top->cc_bvd1_n = 1; top->cc_bvd2_n = 1;
+    top->cc_wp_n = 1; top->cc_busy_n = 1;
+    top->ds_n = 0; top->a0 = 0;
     top->din = 0;
     idle();
     clk1(); clk1();

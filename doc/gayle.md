@@ -118,10 +118,47 @@ hard disk is busy.
 
 ## What is not implemented
 
-**The PCMCIA slot's own protocol.** Gayle decodes the two windows and
-reports whether a card is present; the card's attribute memory, its
-configuration registers and the hot-insert sequence are the card's and
-the software's. The windows are decoded, which is what a core needs.
+**The card's own side of the protocol**: its attribute memory, its
+configuration registers and the hot-insert sequence it expects. Those
+are the card's and the software's, not Gayle's.
+
+**The slot's PINS are implemented**, in `rtl/gayle/gayle_pcmcia.sv` —
+23 mutations, all caught — and they were worth doing because they are
+not Commodore's to define. Gayle's own specification is a scanned PDF
+with no OCR here, but the slot is the **PC Card standard's** and a card
+does not know what an Amiga is.
+
+**Two card detects, not one.** This chip used to take a single
+`cc_present` input, which threw away exactly what the pins are for:
+`_CC_CD(1)` and `_CC_CD(2)` sit at **opposite corners** of the
+connector and are both grounded by a card, so neither low is an empty
+slot, both low is a card seated square, and *one* low is a card going
+in, coming out, or in crooked. A slot that powered up its buffers on
+one detect would enable a card whose other row of contacts had not met
+yet, which is how a hot-swap slot destroys a card. Both bits are also
+readable separately, so software can tell a partial insertion from an
+empty slot.
+
+**The buffers need a card and software's permission**, and come up off
+with the card held in reset — the only safe power-up state.
+
+**The status pins are read as pins.** Write protect is a switch on the
+card's case, battery voltage detect is its own measurement of its own
+cell, busy is its current state. Latching any of them reports a
+condition the card has moved on from, and for the battery bits that
+means reporting a dead cell after the user has changed it. The six bits
+land in `$DA8000`, in the positions that used to read as zeros
+alongside `cc_present` and the IDE interrupt.
+
+**The memory and I/O strobes are never both.** `/OE` and `/WE` for the
+card's memory, `/IORD` and `/IOWR` for its I/O, because a card has two
+address spaces and a cycle belongs to one of them. `/REG` picks
+attribute memory over common memory, and an I/O cycle counts as a
+register cycle, which is what the standard says.
+
+**And nothing strobes an empty slot**, or one whose buffers are off, or
+outside the data phase. A strobe into an empty slot is a strobe into a
+connector.
 
 **The configuration register's bits.** `$DAB000` is decoded and stored.
 What the individual bits do is in the Gayle specification, which is not

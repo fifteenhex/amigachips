@@ -76,7 +76,10 @@ static void at(uint32_t byte_addr, bool is_read) {
 static void reset_chip() {
     top->rst = 1;
     idle();
-    top->ovl = 0; top->ide_intrq = 0; top->cc_present = 0;
+    top->ovl = 0; top->ide_intrq = 0; top->cc_cd1_n = 1; top->cc_cd2_n = 1;
+    top->cc_bvd1_n = 1; top->cc_bvd2_n = 1;
+    top->cc_wp_n = 1; top->cc_busy_n = 1;
+    top->ds_n = 0; top->a0 = 0;
     clk1(); clk1();
     top->rst = 0; clk1();
     idle();
@@ -209,10 +212,22 @@ int main(int argc, char **argv) {
     // ---- the credit card slot -----------------------------------------------------
     printf("\nthe PCMCIA slot status\n");
     reset_chip();
-    top->cc_present = 0;
+    // TWO card detects now, not one `cc_present` input: they sit at
+    // opposite corners of the connector so that a half-inserted card is
+    // detectable. See rtl/gayle/gayle_pcmcia.sv.
+    top->cc_cd1_n = 1; top->cc_cd2_n = 1; top->eval();
     ckx("no card reports absent", (rd(0xDA8000) >> 14) & 1, 0);
-    top->cc_present = 1;
-    ckx("a card inserted reports present", (rd(0xDA8000) >> 14) & 1, 1);
+    top->cc_cd1_n = 0; top->eval();
+    ckx("one detect is still not a card", (rd(0xDA8000) >> 14) & 1, 0);
+    top->cc_cd2_n = 0; top->eval();
+    ckx("both detects report present", (rd(0xDA8000) >> 14) & 1, 1);
+
+    // And the six status pins land in the bits that used to be zeros.
+    top->cc_wp_n = 0; top->eval();
+    ckx("write protect appears in the status register",
+        (rd(0xDA8000) >> 12) & 1, 1);
+    top->cc_wp_n = 1; top->eval();
+    ckx("and clears with the pin", (rd(0xDA8000) >> 12) & 1, 0);
     // The status register also carries the IDE interrupt state.
     top->ide_intrq = 1; clk1(); top->ide_intrq = 0; clk1();
     ckx("and the status register shows the IDE interrupt too",

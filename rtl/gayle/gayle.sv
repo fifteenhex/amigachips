@@ -82,7 +82,36 @@ module gayle #(
 
     input  var logic         ovl,         // ROM over address 0
     input  var logic         ide_intrq,   // the drive's interrupt
-    input  var logic         cc_present,  // a credit card is in the slot
+    // ---- the credit-card slot's pins ----
+    //
+    // SIX STATUS PINS, not one `cc_present` input -- which is what this
+    // chip had, and which threw away exactly what the two card-detect
+    // pins are for. They sit at opposite corners of the connector, so
+    // one low is a card going in, coming out, or in crooked, and a slot
+    // that powered up on one detect would enable a card whose other row
+    // of contacts had not met yet. See rtl/gayle/gayle_pcmcia.sv.
+    input  var logic         cc_cd1_n,
+    input  var logic         cc_cd2_n,
+    input  var logic         cc_bvd1_n,
+    input  var logic         cc_bvd2_n,
+    input  var logic         cc_wp_n,
+    input  var logic         cc_busy_n,
+    input  var logic         ds_n,        // the data phase, for the strobes
+    // The slot's A0. Gayle's pin table is 78 of 84 and the low
+    // address bits are among the six not drawn, so where this chip
+    // gets A0 from is not settled -- it is taken as an input rather
+    // than synthesised from something it may not have. CC_A0 is pin
+    // 27, so the slot's A0 is certainly Gayle's to drive.
+    input  var logic         a0,
+
+    output var logic         cc_ena_n,
+    output var logic         cc_reset,
+    output var logic         cc_a0,
+    output var logic         cc_reg_n,
+    output var logic         cc_oe_n,
+    output var logic         cc_we_n,
+    output var logic         cc_iord_n,
+    output var logic         cc_iowr_n,
 
     // ---- memory selects, as Gary's ----
     output var logic         rame_n,
@@ -142,6 +171,57 @@ module gayle #(
     assign ide_slow  = da_page[1];                  // pages 2 and 3
 
     // ---- Gayle's own registers ------------------------------------------------
+    // ---- the credit-card slot ------------------------------------------------
+    //
+    // The windows are this chip's decode; the slot's pins are
+    // rtl/gayle/gayle_pcmcia.sv, which owns no registers because this
+    // chip already does -- $DA8000 packs the card's state alongside the
+    // IDE interrupt, and a second decode would have two things
+    // answering one address.
+    //
+    // UNVERIFIED, as the rest of this map is: which of the two PCMCIA
+    // memory windows is COMMON memory and which is ATTRIBUTE memory.
+    // The standard says a card has both and /REG picks between them;
+    // which window an A1200 puts where comes from minimig's region
+    // table, like everything else here. See doc/gayle.md.
+    wire cc_mem   = (addr[23:20] >= 4'h6) & (addr[23:20] <= 4'h9);
+    wire cc_attr  = (addr[23:20] == 4'hA) & ~addr[19];
+    wire cc_io    = (addr[23:20] == 4'hA) &  addr[19];
+
+    logic [5:0] cc_status;
+    logic       cc_present;
+
+    gayle_pcmcia u_cc (
+        .a0          (a0),
+        .as_n        (as_n),
+        .ds_n        (ds_n),
+        .rw          (rw),
+        .mem_window  (cc_mem),
+        .attr_window (cc_attr),
+        .io_window   (cc_io),
+        // THE PINS, not a latch of them: a card holds these levels and
+        // software must see the current one.
+        .cd1_n       (cc_cd1_n),
+        .cd2_n       (cc_cd2_n),
+        .bvd1_n      (cc_bvd1_n),
+        .bvd2_n      (cc_bvd2_n),
+        .wp_n        (cc_wp_n),
+        .busy_n      (cc_busy_n),
+        // The two control bits live in the configuration register.
+        .card_reset  (cfg[1]),
+        .card_ena    (cfg[0]),
+        .cc_ena_n    (cc_ena_n),
+        .cc_reset    (cc_reset),
+        .cc_a0       (cc_a0),
+        .reg_n       (cc_reg_n),
+        .oe_n        (cc_oe_n),
+        .we_n        (cc_we_n),
+        .iord_n      (cc_iord_n),
+        .iowr_n      (cc_iowr_n),
+        .present     (cc_present),
+        .status      (cc_status)
+    );
+
     wire sel_cs     = in_da & (da_page == 4'h8) & acc;   // $DA8000
     wire sel_intreq = in_da & (da_page == 4'h9) & acc;   // $DA9000
     wire sel_intena = in_da & (da_page == 4'hA) & acc;   // $DAA000
@@ -209,7 +289,10 @@ module gayle #(
         dout_oe = 1'b0;
 
         if (rw && sel_cs) begin
-            dout    = {intreq, cc_present, 6'b000000, 8'h00};
+            // The card's state alongside the IDE interrupt, which is
+            // what this register is for -- and the six bits that used
+            // to be zeros are the status pins the slot actually has.
+            dout    = {intreq, cc_present, cc_status, 8'h00};
             dout_oe = 1'b1;
         end else if (rw && sel_intreq) begin
             dout    = {intreq, 15'd0};
