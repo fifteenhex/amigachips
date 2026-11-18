@@ -273,4 +273,44 @@ mutate "the cache inhibit is never set" superbuster/superbuster.sv '
 s = s.replace("        else if (~ciin_n)    cinh_q <= 1\x27b1;", "")
 '
 
+mutate "both data buffers come on for a Zorro II cycle" superbuster/superbuster.sv '
+s = s.replace("    assign dboe1_n = ~(doe & z3_cycle);", "    assign dboe1_n = ~doe;")
+'
+
+mutate "the high address group comes on for a Zorro II cycle" superbuster/superbuster.sv '
+s = s.replace("    assign aboe2_n = ~(addr_driven & z3_cycle);", "    assign aboe2_n = ~addr_driven;")
+'
+
+mutate "/DB16 is asserted for a Zorro III cycle" superbuster/superbuster.sv '
+s = s.replace("    assign db16_n  = ~(~fcs_n & ~z3_cycle);", "    assign db16_n  = ~(~fcs_n & z3_cycle);")
+'
+
+mutate "/DB16 is asserted with no cycle at all" superbuster/superbuster.sv '
+s = s.replace("    assign db16_n  = ~(~fcs_n & ~z3_cycle);", "    assign db16_n  = z3_cycle;")
+'
+
+mutate "the data buffers follow the address phase" superbuster/superbuster.sv '
+s = s.replace("    assign dboe0_n = ~doe;", "    assign dboe0_n = ~addr_driven;")
+'
+
+mutate "the address buffers follow the data phase" superbuster/superbuster.sv '
+s = s.replace("    assign aboe0_n = ~addr_driven;", "    assign aboe0_n = ~doe;")
+'
+
+mutate "the address buffers ignore the Zorro II hold" superbuster/superbuster.sv '
+s = s.replace("    wire addr_driven = addr_latch | addr_hold;", "    wire addr_driven = addr_latch;")
+'
+
+mutate "/D2P ignores who is master" superbuster/superbuster.sv '
+s = s.replace("    wire to_processor = cpu_master ? rw : ~rw;", "    wire to_processor = rw;")
+'
+
+mutate "/D2P points the wrong way" superbuster/superbuster.sv '
+s = s.replace("    assign d2p_n = ~to_processor;", "    assign d2p_n = to_processor;")
+'
+
+mutate "DBLT latches at the wrong moment" superbuster/superbuster.sv '
+s = s.replace("    assign dblt = data_latch;", "    assign dblt = ~data_latch;")
+'
+
 mut_summary

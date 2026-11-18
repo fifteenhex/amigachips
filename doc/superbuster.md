@@ -227,14 +227,42 @@ the address, which is the thing /WAIT exists to prevent. So it is
 checked at the one place a cycle begins, and with it asserted no
 address is latched and no buffer comes on.
 
-**The buffer control set**: `_DBOE0/1`, `_ABOE0..2`, `_D2P`, `_DB16`,
-`DBLT`. This core emits one DOE and one direction; the real part drives
-the address and data transceivers separately and in groups, which is
-what a multiplexed 32-bit bus needs.
+~~**The buffer control set**~~ — **driven.** `_DBOE0/1`, `_ABOE0..2`,
+`_D2P`, `_DB16`, `DBLT`: the core's one `doe` and one `ddir` fanned out
+onto the pins the package has, which is the same shape of change as
+Budgie's /CAS fan-out. A multiplexed bus has the address on it in one
+phase and the data in another, so one enable cannot serve both.
 
-**Autoconfig** (§8), which is a daisy chain of /CFGINn and /CFGOUTn
-between slots. Fat Gary decodes the `$E8xxxx` window; who drives the
-chain is still an open question.
+What the fan-out is **not** is a relabelling. Two things came out of
+doing it:
+
+* **a Zorro II cycle is sixteen bits**, so the upper data buffer and
+  the high address group must stay off for one — that bus has D15..D0
+  and A23..A1 and nothing above either. A controller that enabled them
+  would drive the top half of the backplane from a card with no pins
+  there. `_DB16` is where that fact goes on a pin.
+* **`_D2P` depends on who is master**, which `ddir` does not capture:
+  `ddir` is `rw` and carries the card-master view this core documents
+  at its port. The CPU reading takes data *from* the card; a card
+  reading takes it *from* Amiga memory, which goes the other way. So
+  it is `rw` XOR "a card is master", and getting it wrong points one
+  transceiver into another for the whole data phase.
+
+The **grouping** — two data enables, three address — is a reading of
+the names and is the part to check against a board. That they must be
+separate from each other is what the pin count settles.
+
+~~**Autoconfig** (§8)~~ — **answered, and the answer is that it is not
+this chip's.** The chain of /CFGINn and /CFGOUTn runs slot to slot:
+they are *connector* pins, and on the A2000 Rev 6 schematic they appear
+on the Zorro slot sheet alongside XRDY and the interrupt lines. Super
+Buster's package has **no CFGIN or CFGOUT pin at all** — the pin table
+is 84 of 84, so that is an absence and not a gap in the reading.
+
+So each card's /CFGOUT feeds the next card's /CFGIN, the first slot's
+/CFGIN is driven by the board, and Fat Gary decodes the `$E8xxxx`
+window. There is nothing here for the controller to do, which is why
+it has no pins for it.
 
 **The specified timings in nanoseconds.** The orders and the edges above
 are the document's; the absolute setup and hold times in §5 and the

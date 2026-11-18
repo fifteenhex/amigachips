@@ -141,6 +141,30 @@ module superbuster #(
     output var logic [SLOTS-1:0] registered,  // who is in the schedule
     output var logic [2:0]       granted,     // and whose turn it is
 
+    // ---- the buffer control set ------------------------------------------
+    //
+    // The real part drives the address and data transceivers
+    // SEPARATELY AND IN GROUPS, which is what a multiplexed 32-bit bus
+    // needs: the address is on the bus in one phase and the data in
+    // another, so one enable cannot serve both. This core decided one
+    // `doe` and one `ddir`; these are that decision fanned out onto the
+    // pins the package has, the same shape of change as Budgie's /CAS
+    // fan-out.
+    //
+    // THE GROUPING IS A READING OF THE NAMES, and it is the part to
+    // check against a board: two data enables for the two halves of a
+    // 32-bit path, three address enables for the three groups a Zorro
+    // III address is driven in. What is NOT a reading is that they must
+    // be separate from each other, which the pin count settles.
+    output var logic             dboe0_n,     // D15..D0
+    output var logic             dboe1_n,     // D31..D16
+    output var logic             aboe0_n,
+    output var logic             aboe1_n,
+    output var logic             aboe2_n,
+    output var logic             d2p_n,       // data towards the processor
+    output var logic             db16_n,      // this cycle's path is 16 bits
+    output var logic             dblt,        // latch the data
+
     // ---- for a testbench, and for anyone debugging a backplane ----
     output var logic [2:0]       phase
 );
@@ -467,6 +491,47 @@ module superbuster #(
     // are not multiplexed, so if the low address went away with the
     // rest the card would have nothing to decode.
     assign addr_hold = ~fcs_n & ~z3_cycle;
+
+    // ---- the buffer control set, fanned out ---------------------------------
+    //
+    // A ZORRO II CYCLE IS SIXTEEN BITS, which is where /DB16 comes
+    // from: that bus has D15..D0 and nothing above it. So the upper
+    // data buffer stays off for one, and a core that enabled both
+    // would drive the top half of the backplane from a card that has
+    // no pins there.
+    assign db16_n  = ~(~fcs_n & ~z3_cycle);
+
+    assign dboe0_n = ~doe;
+    assign dboe1_n = ~(doe & z3_cycle);
+
+    // The address buffers follow the address, not the data. On a Zorro
+    // III cycle the address is on the bus for its own phase and the
+    // buffers are on for that; on a Zorro II cycle the address stays
+    // driven for the whole access, which is what `addr_hold` says.
+    wire addr_driven = addr_latch | addr_hold;
+    assign aboe0_n = ~addr_driven;
+    assign aboe1_n = ~addr_driven;
+    // The third group is the high address, which only a Zorro III
+    // cycle has: a Zorro II card sees A23..A1 and no more.
+    assign aboe2_n = ~(addr_driven & z3_cycle);
+
+    // TOWARDS THE PROCESSOR DEPENDS ON WHO IS MASTER, which `ddir`
+    // alone does not capture -- it is `rw` and carries the card-master
+    // view this core documents at its port. Both cases:
+    //
+    //   the CPU is master, reading     the card supplies: to processor
+    //   the CPU is master, writing     the CPU supplies:  to card
+    //   a card is master, reading      Amiga memory supplies: to card
+    //   a card is master, writing      the card supplies: to processor
+    //
+    // So it is `rw` XOR "a card is master", and getting it wrong points
+    // a transceiver into another transceiver for the whole data phase.
+    wire to_processor = cpu_master ? rw : ~rw;
+    assign d2p_n = ~to_processor;
+
+    // The data latch, active high on this pin where Zorro II's own is
+    // `data_latch`. Same moment, different name on the package.
+    assign dblt = data_latch;
 
     // ---- /CINH passed on ----------------------------------------------------
     //

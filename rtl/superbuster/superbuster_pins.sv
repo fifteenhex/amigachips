@@ -71,11 +71,14 @@
 //     Developer Notes §11.1 describes for Ramsey -- "Asserting this
 //     signal will disable... Zorro II/III bus accesses by the BUSTER
 //     chip". Implemented in Ramsey, not here.
-//   * **the buffer control set**: _DBOE0/1 (34, 35), _ABOE0..2 (43,
-//     44, 75), _D2P (33), _DB16 (36), DBLT (37). This core emits one
-//     DOE and one direction; the real part drives the address and data
-//     transceivers separately and in groups, which is what a
-//     multiplexed 32-bit bus needs.
+//   * **the buffer control set is driven now**: _DBOE0/1 (34, 35),
+//     _ABOE0..2 (43, 44, 75), _D2P (33), _DB16 (36), DBLT (37). The
+//     core's one `doe` and one `ddir` fanned out onto the pins the
+//     package has -- two data enables for the two halves of a 32-bit
+//     path, three address enables for the groups a Zorro III address
+//     is driven in. The GROUPING is a reading of the names and is the
+//     part to check against a board; that they must be separate from
+//     each other is what the pin count settles.
 //   * **the space decodes**: _IOZ2 (51), _MEMZ2 (52), _ADDRZ3 (53),
 //     _BIGZ (68). This core takes `z3_cycle` and `local_cycle` as
 //     inputs, which is the same information arriving pre-decoded.
@@ -187,6 +190,22 @@ module superbuster_pins #(
     input  var  logic             lock_n,
     input  var  logic             ciin_n,
     output wire logic             cache_inhibit,
+
+    // ---- the buffer control set, pins 33-37, 43, 44 and 75 ----------------
+    //
+    // Push-pull, every one: each drives one transceiver's enable or
+    // direction and nothing else does. _DBOE0/1 are the two halves of
+    // the 32-bit data path, _ABOE0..2 the three groups a Zorro III
+    // address is driven in, _D2P the data direction, _DB16 "this
+    // cycle's path is sixteen bits", DBLT the data latch.
+    output wire logic             dboe0_n,
+    output wire logic             dboe1_n,
+    output wire logic             aboe0_n,
+    output wire logic             aboe1_n,
+    output wire logic             aboe2_n,
+    output wire logic             d2p_n,
+    output wire logic             db16_n,
+    output wire logic             dblt,
     input  var  logic [SLOTS-1:0] slave_n,
 
     // ---- multiple transfers ----
@@ -240,6 +259,14 @@ module superbuster_pins #(
         .lock_n       (lock_n),
         .ciin_n       (ciin_n),
         .cache_inhibit(cache_inhibit),
+        .dboe0_n      (dboe0_n),
+        .dboe1_n      (dboe1_n),
+        .aboe0_n      (aboe0_n),
+        .aboe1_n      (aboe1_n),
+        .aboe2_n      (aboe2_n),
+        .d2p_n        (d2p_n),
+        .db16_n       (db16_n),
+        .dblt         (dblt),
         .slave_n      (slave_n),
         .mt_want      (mt_want),
         .mtack_n      (mtack_n),

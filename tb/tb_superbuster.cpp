@@ -55,12 +55,22 @@ static void ckx(const char *w, long got, long want) {
 // latch pulses and the buffer enable are single-clock things and are
 // gone by the time a loop body looks at them.
 static int latches, dlatches, doe_during_addr, mtcrs, shorts;
+// NOT cleared by reset_chip: these are totals across the whole run,
+// because the Zorro II exercise that drives the data latch happens
+// long before the section that checks DBLT against it.
+static int dblt_mismatch, dlatches_total;
 static int ccs_lows, berrs;
 
 static void clk1() {
     top->clk = 0; top->eval(); top->clk = 1; top->eval();
     if (top->addr_latch) latches++;
     if (top->data_latch) dlatches++;
+    // DBLT is the same moment under the package's name, so it must
+    // agree on every clock -- checked here rather than in a cycle of
+    // its own, because the full Zorro II exercise below already
+    // drives the latch and this observer sees all of it.
+    if (top->dblt != top->data_latch) dblt_mismatch++;
+    if (top->data_latch) dlatches_total++;
     if (top->phase == P_ADDR && top->doe) doe_during_addr++;
     if (!top->mtcr_n) mtcrs++;
     if (top->phase == P_SHORT) shorts++;
@@ -601,6 +611,71 @@ int main(int argc, char **argv) {
     }
     ckx("and it is granted", (top->bg_n >> 2) & 1, 0);
 
+    printf("\nthe buffer control set follows the phases\n");
+    // The real part drives the address and data transceivers separately
+    // because a multiplexed bus has the address on it in one phase and
+    // the data in another -- one enable cannot serve both.
+    reset_chip();
+    ck("nothing is enabled when nothing is happening",
+       top->dboe0_n && top->dboe1_n && top->aboe0_n && top->aboe2_n);
+    // /DB16 says "this CYCLE's path is sixteen bits", so with no cycle
+    // it says nothing. Asserting it idle would tell the transceivers a
+    // width for an access that is not happening.
+    ck("and /DB16 says nothing with no cycle", top->db16_n == 1);
+    ck("nor does DBLT latch anything", top->dblt == 0);
+
+    // A ZORRO III cycle: the address phase drives all three address
+    // groups, and the data phase both data halves.
+    top->z3_cycle = 1; top->cpu_master = 1; top->rw = 1;
+    top->fcs_n = 0; top->eval(); clk1();
+    ck("the address buffers come on for the address phase",
+       top->aboe0_n == 0 && top->aboe1_n == 0);
+    ck("including the high group, which is Zorro III's",
+       top->aboe2_n == 0);
+    ck("and the path is not sixteen bits", top->db16_n == 1);
+    for (int i = 0; i < 4; i++) clk1();
+    if (!top->doe) for (int i = 0; i < 8 && !top->doe; i++) clk1();
+    ck("the data buffers come on for the data phase", top->dboe0_n == 0);
+    ck("both halves, on a 32-bit cycle", top->dboe1_n == 0);
+    // The CPU is master and reading, so the card supplies the data and
+    // it goes to the processor.
+    ck("and /D2P points at the processor on a CPU read", top->d2p_n == 0);
+    top->rw = 0; top->eval();
+    ck("but at the card on a CPU write", top->d2p_n == 1);
+    // A card master is the other way round: its read takes data FROM
+    // Amiga memory, so that goes to the card.
+    top->cpu_master = 0; top->rw = 1; top->eval();
+    ck("a card master reading points at the card", top->d2p_n == 1);
+    top->rw = 0; top->eval();
+    ck("and writing points at the processor", top->d2p_n == 0);
+    top->cpu_master = 1; top->rw = 1; top->eval();
+    top->fcs_n = 1; top->eval(); clk1(); clk1();
+
+    printf("\nand a Zorro II cycle is sixteen bits\n");
+    // That bus has D15..D0 and nothing above it, so the upper data
+    // buffer must stay off: enabling it would drive the top half of the
+    // backplane from a card that has no pins there.
+    reset_chip();
+    top->z3_cycle = 0; top->cpu_master = 1; top->rw = 1;
+    top->fcs_n = 0; top->eval();
+    // A Zorro II cycle runs on 7M and CDAC, which `bus_cycle`
+    // generates -- plain clocks never reach its S-states.
+    for (int i = 0; i < 8 && !top->doe; i++) bus_cycle(i);
+    ck("the path is reported as sixteen bits", top->db16_n == 0);
+    ck("the low data buffer is on", top->dboe0_n == 0);
+    ck("and the high one is NOT", top->dboe1_n == 1);
+    ck("nor is the high address group", top->aboe2_n == 1);
+
+    // THE ADDRESS STAYS DRIVEN FOR THE WHOLE ZORRO II ACCESS, which is
+    // what `addr_hold` is for: that bus is not multiplexed, so the
+    // address has to be there when the data is. A core that drove the
+    // address buffers from the latch pulse alone would release them
+    // after one clock and the card would see its address vanish.
+    ck("the address buffers are still on in the data phase",
+       top->aboe0_n == 0 && top->aboe1_n == 0);
+
+    top->fcs_n = 1; top->eval(); clk1();
+
     printf("\n/WAIT disables the decoding, it does not hold the cycle off\n");
     // The Developer Notes §11.1: asserting it "will disable address
     // decoding ... by the BUSTER chip". A controller that started the
@@ -674,6 +749,13 @@ int main(int argc, char **argv) {
        top->cache_inhibit == 1);
     top->fcs_n = 1; top->eval(); clk1(); clk1();
     ck("and clears when the cycle ends", top->cache_inhibit == 0);
+
+    printf("\nDBLT is the data latch under the package's name\n");
+    // Checked across everything this testbench has run: the two must
+    // agree on every clock of every cycle, and the Zorro II exercise
+    // above is what actually drives the latch.
+    ck("the data latch fired at some point", dlatches_total > 0);
+    ckx("and DBLT agreed with it on every clock", dblt_mismatch, 0);
 
     printf("\n%s: %d failure(s)\n", fails ? "FAILED" : "passed", fails);
     delete top;
