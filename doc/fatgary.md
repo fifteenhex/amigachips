@@ -81,6 +81,17 @@ are Ramsey's — see [ramsey.md](ramsey.md). A page-wide decode here would
 have the two chips answering each other's registers, which on real
 hardware is two chips driving the bus at once.
 
+**And the chip says when it is answering.** The register byte cannot:
+TOENB clear and the rekick flag clear both read `$00`, which is also
+what every address this chip does not own reads. The pad layer used to
+qualify its one data pin with `gary_n` — the whole `$DE` page — on the
+grounds that this was the only byte-wide register file behind that
+select. It is not: **Ramsey's two registers are in the same page**, so
+that pin was driven for somebody else's register. The core has a
+`dout_oe` now, as Agnus, Denise and Paula do and for the same reason,
+and the pad uses it. Found by wiring both chips into an emulator and
+asking which one answers `$DE0002`.
+
 **A read must not write.** R/W is the only thing that says which kind of
 cycle this is, and during a read the data lines carry whatever the slave
 is driving — so a chip that latched on every cycle would clear its own
@@ -245,7 +256,32 @@ below.
 3. **TOENB's reset state.** Enabled here, reasoning from Kickstart's
    expansion scan needing it. Not confirmed.
 4. **Whether `$DE0000` and `$DE0002`'s other bits are registers at
-   all**, and what else lives in that page on an A4000.
+   all**, and what else lives in that page on an A4000. Sharpened by
+   running the chip inside an emulator with Kickstart 3.1 on top of it
+   and logging the page: **the ROM uses THREE bytes, not two**, and it
+   uses them in this order, as single BYTE accesses (checked by
+   allowing wider ones and watching), identically on an A3000 and an
+   A4000:
+
+   | | |
+   |---|---|
+   | `wr $DE0000 = $00` | nothing in either chip answers |
+   | `wr $DE0001 = $00` | TOENB, as this core has it |
+   | `rd $DE0002`, `wr $DE0002 = $00` | the rekick flag |
+   | `wr $DE0000 = $80` | nothing answers |
+
+   then Ramsey's version, and its control register written `$07` and
+   read back. **The byte the ROM turns back ON at the end is `$DE0000`,
+   and it never sets `$DE0001` again** — which is the shape a bus
+   timeout enable has, and is evidence that TOENB is at `$DE0000` and
+   this core has it one byte too high. It is not proof: the ROM never
+   READS either byte, so nothing here distinguishes a register from a
+   write to empty space. An earlier session's C model of this page put
+   a timeout enable and its "it fired" status at `$DE0000` on the
+   strength of watching `scsi.device` write a zero there before a
+   silent probe, which fits the same story. **Not changed in the RTL on
+   that**: moving a register on an inference is the kind of guess this
+   project does not make, and the fix is a document or a board.
 5. **What decodes the A4000's IDE** at `$DD2020` — Fat Gary, or
    something on the motherboard.
 6. **Whether Fat Gary is affected by /WAIT.** The Developer Notes §11.1

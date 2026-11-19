@@ -70,13 +70,13 @@ static void clear_counts() {
 }
 
 static void wr_reg(uint32_t byte_addr, uint8_t v) {
-    top->addr = byte_addr >> 1; top->rw = 0; top->as_n = 0; top->din = v;
+    top->addr = byte_addr; top->rw = 0; top->as_n = 0; top->din = v;
     top->eval();
     clk1();
     top->as_n = 1; top->rw = 1; top->eval();
 }
 static uint8_t rd_reg(uint32_t byte_addr) {
-    top->addr = byte_addr >> 1; top->rw = 1; top->as_n = 0;
+    top->addr = byte_addr; top->rw = 1; top->as_n = 0;
     top->eval();
     uint8_t v = top->dout_oe ? top->dout : 0xFF;
     clk1();
@@ -134,6 +134,19 @@ int main(int argc, char **argv) {
     ckx("the control register did not disturb the version",
         rd_reg(0xDE0043), 0x0F);
     ckx("and kept its own value", rd_reg(0xDE0003), 0x12);
+    // A0 IS A PIN OF THIS PART, number 19, and both registers are at
+    // ODD addresses. $DE0002 is the byte below the control register and
+    // it belongs to FAT GARY -- it is the A3000's hard-rekick flag -- so
+    // a decode that stopped at A1 would have two chips driving the bus.
+    // Nothing in a register test that only visits this chip's own
+    // addresses can see that, which is why the address below is one of
+    // somebody else's.
+    top->addr = 0xDE0002; top->rw = 1; top->as_n = 0; top->eval();
+    ck("and says nothing at $DE0002, which is Fat Gary's", !top->dout_oe);
+    top->as_n = 1; top->eval();
+    top->addr = 0xDE0042; top->rw = 1; top->as_n = 0; top->eval();
+    ck("nor at $DE0042, below the version register", !top->dout_oe);
+    top->as_n = 1; top->eval();
 
     // ---- a DRAM access ------------------------------------------------------
     printf("\nrow, column, /RAS, /CAS\n");

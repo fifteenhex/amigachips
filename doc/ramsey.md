@@ -21,6 +21,18 @@ differ in what memory they accept.
 | `$00DE0003` | control: refresh rate, page mode, burst, wrap, RAM width |
 | `$00DE0043` | version — `$0D` or `$0F`, and **load-bearing** |
 
+**Both registers are at ODD addresses, and A0 is pin 19 of this part.**
+A decode that stopped at A1 would answer for the byte below each of
+them, and `$DE0002` is not a spare byte: it is **Fat Gary's hard-rekick
+flag** (see [fatgary.md](fatgary.md)). Two chips would drive the bus.
+This core did stop at A1 — it took `addr[23:1]` and never had the pin —
+and nothing in a register test could see it, because a test that visits
+only this chip's own addresses never asks the question. It took wiring
+the chip into an emulator next to Fat Gary and asking *which chip
+answers `$DE0002`* to find it. The testbench now reads two addresses
+that belong to somebody else and requires silence, and two mutations
+put the old decode back.
+
 **The version register is load-bearing**: Kickstart reads it to decide
 which memory arrangement it is talking to, so a core that returned
 something else is a machine with no fast RAM. Both documented values are

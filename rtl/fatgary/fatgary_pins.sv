@@ -205,6 +205,7 @@ module fatgary_pins #(
 );
 
     logic [7:0] dout;
+    logic       dout_oe;
     logic [1:0] dsack_core_n;
     logic       berr_core_n;
 
@@ -223,6 +224,7 @@ module fatgary_pins #(
         // The register bit, in the position the core uses.
         .din        ({d31, 7'b0000000}),
         .dout       (dout),
+        .dout_oe    (dout_oe),
         .siz        (siz),
         .ds_n       (ds_n),
         .byte_ds_n  (byte_ds_n),
@@ -256,11 +258,14 @@ module fatgary_pins #(
         .coldstart  (coldstart)
     );
 
-    // The core has no output enable for its register port: it is the
-    // only byte-wide register file behind the `gary_n` select, and the
-    // read is qualified here, where the pin is. A cycle that is not a
-    // read of this chip leaves the bus alone.
-    wire reading = ~as_n & rw & ~gary_n & bgack_n;
+    // THE CORE SAYS WHEN IT IS ANSWERING, and the pin needs it: the
+    // $DE page this chip selects is not this chip's alone -- RAMSEY's
+    // control and version registers are in it, at $DE0003 and $DE0043 --
+    // so a read qualified only by `gary_n` would drive the bus for
+    // somebody else's register. (It did, until a host asked which chip
+    // answers $DE0002.) /BGACK is still ours to check here: during DMA
+    // the address belongs to another master.
+    wire reading = dout_oe & bgack_n;
 
     // One pin, carrying bit 7 of the core's register byte.
     assign d31 = reading ? dout[7] : 1'bz;

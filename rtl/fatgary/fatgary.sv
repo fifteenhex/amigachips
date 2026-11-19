@@ -96,6 +96,14 @@ module fatgary #(
     // and the 68030 splits a wide access across a narrow port itself.
     input  var logic [7:0]  din,
     output var logic [7:0]  dout,
+    // THIS CHIP IS ANSWERING. The register byte cannot say it on its
+    // own -- TOENB clear and the rekick flag clear both read $00, which
+    // is also what every address this chip does not own reads -- and
+    // the page is shared with Ramsey, whose two registers are three
+    // and sixty-seven bytes away. So the answer and the fact of
+    // answering are two outputs, as they are on Agnus, Denise and
+    // Paula for the same reason.
+    output var logic        dout_oe,
 
     // ---- the overlay ----
     //
@@ -371,6 +379,8 @@ module fatgary #(
         else if (sel_coldstart) dout = {coldstart_q, 7'b0000000};
         else                    dout = 8'h00;
     end
+
+    assign dout_oe = rw & (sel_toenb | sel_coldstart);
 
     // ---- the four byte strobes -------------------------------------------------
     //

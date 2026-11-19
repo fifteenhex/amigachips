@@ -20,9 +20,10 @@
 # The output is a plain static library plus a C header per chip, so the
 # host needs neither verilator nor C++ knowledge, only -lstdc++.
 #
-# ADDING A CHIP: add its name to CHIPS, set SRC_<chip> and TOP_<chip>,
-# write <chip>_shim.cpp and amigachips_<chip>.h, and (please) a
-# test_<chip>.c that checks the LIBRARY rather than the chip.
+# ADDING A CHIP: add its name to MODELS_L and SHIMS_L, set SRC_<chip>
+# and TOP_<chip>, write <chip>_shim.cpp and amigachips_<chip>.h, and
+# (please) a test_<chip>.c that checks the LIBRARY rather than the
+# chip. A shim over more than one model lists them in MOD_<shim>.
 #
 # SPDX-License-Identifier: GPL-2.0-only
 
@@ -36,13 +37,22 @@ VINC           := $(VERILATOR_ROOT)/include
 VFLAGS := --cc -O2 --x-assign fast --x-initial fast -Wall -Wno-fatal \
           -I$(RTL)/rtl/common -I$(RTL)/rtl/cia8520 -I$(RTL)/rtl/kbd6570 \
           -I$(RTL)/rtl/akiko -I$(RTL)/rtl/paula8364 \
-          -I$(RTL)/rtl/gayle \
+          -I$(RTL)/rtl/gayle -I$(RTL)/rtl/fatgary -I$(RTL)/rtl/ramsey \
           $(RTL)/rtl/amigachips.vlt
 
 CXXFLAGS ?= -O2 -g -fPIC -std=c++17
 CFLAGS   ?= -O2 -g -Wall
 
-CHIPS := cia kbd akiko paulaint paulapots gayle
+# THE VERILATED MODELS, one per top-level module...
+MODELS_L := cia kbd akiko paulaint paulapots gayle fatgary ramsey
+
+# ...and the SHIMS, which are usually one per model and are not always:
+# Fat Gary and Ramsey share the $00DE0000 register page and a host
+# cannot ask either of them a question without asking the other, so
+# they have one shim between them. MOD_<shim> names the models a shim
+# needs headers for; it defaults to the shim's own name.
+SHIMS_L := cia kbd akiko paulaint paulapots gayle mobo
+MOD_mobo := fatgary ramsey
 
 TOP_cia := cia8520
 SRC_cia := $(RTL)/rtl/common/ac_edge.sv \
@@ -68,27 +78,40 @@ TOP_gayle := gayle
 SRC_gayle := $(RTL)/rtl/gayle/gayle.sv \
              $(RTL)/rtl/gayle/gayle_pcmcia.sv
 
+TOP_fatgary := fatgary
+SRC_fatgary := $(RTL)/rtl/fatgary/fatgary.sv
+
+TOP_ramsey := ramsey
+SRC_ramsey := $(RTL)/rtl/ramsey/ramsey.sv
+
 LIB     := $(BUILD)/libamigachips.a
-SHIMS   := $(foreach c,$(CHIPS),$(BUILD)/$(c)_shim.o)
-MODELS  := $(foreach c,$(CHIPS),$(BUILD)/$(c)/V$(TOP_$(c)).h)
+SHIMS   := $(foreach c,$(SHIMS_L),$(BUILD)/$(c)_shim.o)
+MODELS  := $(foreach c,$(MODELS_L),$(BUILD)/$(c)/V$(TOP_$(c)).h)
+
+# The models a shim includes, and the -I flags that follow from them.
+mods    = $(if $(MOD_$(1)),$(MOD_$(1)),$(1))
+modhdrs = $(foreach m,$(call mods,$(1)),$(BUILD)/$(m)/V$(TOP_$(m)).h)
+modincs = $(foreach m,$(call mods,$(1)),-I$(BUILD)/$(m))
 
 all: $(LIB)
 
 # ---- one verilated model per chip --------------------------------------
 
-define CHIP_rule
+define MODEL_rule
 $(BUILD)/$(1)/V$(TOP_$(1)).h: $(SRC_$(1))
 	@mkdir -p $(BUILD)/$(1)
 	$(VERILATOR) $(VFLAGS) --Mdir $(BUILD)/$(1) --top-module $(TOP_$(1)) \
 		$(SRC_$(1))
 	$(MAKE) -C $(BUILD)/$(1) -f V$(TOP_$(1)).mk
+endef
+$(foreach m,$(MODELS_L),$(eval $(call MODEL_rule,$(m))))
 
-$(BUILD)/$(1)_shim.o: $(1)_shim.cpp amigachips_$(1).h \
-                      $(BUILD)/$(1)/V$(TOP_$(1)).h
-	$(CXX) $(CXXFLAGS) -I. -I$(BUILD)/$(1) -I$(VINC) -I$(VINC)/vltstd \
+define SHIM_rule
+$(BUILD)/$(1)_shim.o: $(1)_shim.cpp amigachips_$(1).h $(call modhdrs,$(1))
+	$(CXX) $(CXXFLAGS) -I. $(call modincs,$(1)) -I$(VINC) -I$(VINC)/vltstd \
 		-c $$< -o $$@
 endef
-$(foreach c,$(CHIPS),$(eval $(call CHIP_rule,$(c))))
+$(foreach c,$(SHIMS_L),$(eval $(call SHIM_rule,$(c))))
 
 # THE VERILATED RUNTIME GOES IN THE LIBRARY, and it is verilator's own
 # build of it rather than a second compile of verilated.cpp: the runtime
@@ -100,13 +123,13 @@ $(LIB): $(SHIMS) $(MODELS)
 	rm -f $@
 	rm -rf $(BUILD)/ar
 	mkdir -p $(BUILD)/ar
-	set -e; for c in $(CHIPS); do \
+	set -e; for c in $(MODELS_L); do \
 		mkdir -p $(BUILD)/ar/$$c; \
 		(cd $(BUILD)/ar/$$c && ar x ../../$$c/*__ALL.a); \
 	done
 	ar rcs $@ $(SHIMS) $(BUILD)/ar/*/*.o \
-		$(BUILD)/$(firstword $(CHIPS))/verilated.o \
-		$(BUILD)/$(firstword $(CHIPS))/verilated_threads.o
+		$(BUILD)/$(firstword $(MODELS_L))/verilated.o \
+		$(BUILD)/$(firstword $(MODELS_L))/verilated_threads.o
 	@echo "built $@"
 
 # ---- the bridge's own smoke tests ---------------------------------------
@@ -117,7 +140,7 @@ $(LIB): $(SHIMS) $(MODELS)
 # tests the things a host gets wrong, and every one of those looks like
 # "the chip is dead" from inside an emulator.
 
-TESTS := $(foreach c,$(CHIPS),$(BUILD)/test_$(c))
+TESTS := $(foreach c,$(SHIMS_L),$(BUILD)/test_$(c))
 
 check: $(TESTS)
 	@set -e; for t in $(TESTS); do $$t; done

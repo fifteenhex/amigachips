@@ -153,7 +153,10 @@ module ramsey_pins #(
     input  var  logic        rst,
 
     // ---- the register port ----
-    input  var  logic [23:1] addr,
+    //
+    // A0 is pin 19 and both registers are at odd addresses, so the
+    // whole 24 bits come in: see the note in ramsey.sv.
+    input  var  logic [23:0] addr,
     input  var  logic        as_n,
     input  var  logic        rw,          // 1 = read
     inout  tri   logic [7:0] d,           // tri-state

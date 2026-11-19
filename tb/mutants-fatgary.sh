@@ -334,4 +334,29 @@ s = s.replace("    wire ds_active = cycle & ~ds_n;", "    wire ds_active = ~ds_n
 # on D31 rests on the schematic (the bus-index column against pin
 # 71 reads 31), not on a test.
 
+# THE OUTPUT ENABLE. The register byte cannot say "that is not mine":
+# TOENB clear reads $00 and so does every address this chip does not
+# own, and the $DE page is shared with Ramsey. Each of these is a chip
+# driving the bus over somebody else's register, or not driving it over
+# its own.
+mutate "the chip answers for the whole page" fatgary/fatgary.sv '
+s = s.replace("    assign dout_oe = rw & (sel_toenb | sel_coldstart);",
+              "    assign dout_oe = rw & cycle & page_gary;")
+'
+
+mutate "the chip never says it is answering" fatgary/fatgary.sv '
+s = s.replace("    assign dout_oe = rw & (sel_toenb | sel_coldstart);",
+              "    assign dout_oe = 1\x27b0;")
+'
+
+mutate "a write drives the bus too" fatgary/fatgary.sv '
+s = s.replace("    assign dout_oe = rw & (sel_toenb | sel_coldstart);",
+              "    assign dout_oe = sel_toenb | sel_coldstart;")
+'
+
+mutate "only TOENB is answered for" fatgary/fatgary.sv '
+s = s.replace("    assign dout_oe = rw & (sel_toenb | sel_coldstart);",
+              "    assign dout_oe = rw & sel_toenb;")
+'
+
 mut_summary

@@ -61,11 +61,14 @@ static void wr8(uint32_t addr, uint8_t v) {
 // A read is a whole cycle, clock and all -- which is the only way to
 // find out whether the chip writes its registers on a read. It should
 // not: R/W is the only thing that says which a cycle is.
+static bool rd8_oe;             // did the chip say it was answering?
+
 static uint8_t rd8(uint32_t addr) {
     top->a = addr; top->rw = 1; top->din = 0x00;
     top->as_n = 0; top->bgack_n = 1;
     top->eval();
     uint8_t v = top->dout;
+    rd8_oe = top->dout_oe;
     clk1();
     top->as_n = 1; top->eval();
     return v;
@@ -332,6 +335,29 @@ int main(int argc, char **argv) {
     ckx("Fat Gary answers nothing at Ramsey's address",
         rd8(0x00DE0003), 0x00);
     ckx("nor at Ramsey's version register", rd8(0x00DE0043), 0x00);
+
+    // AND IT SAYS SO, which the byte cannot. TOENB clear and the rekick
+    // flag clear both read $00, and so does every address this chip
+    // does not own -- so a host, or the pad layer, cannot tell "I am
+    // answering nought" from "that is not mine" without a separate
+    // output. The $DE page is shared with Ramsey, so the difference is
+    // the difference between answering and driving the bus over
+    // somebody else's register.
+    rd8(0x00DE0001);
+    ck("reading TOENB asserts the output enable", rd8_oe);
+    rd8(0x00DE0002);
+    ck("so does reading the rekick flag", rd8_oe);
+    rd8(0x00DE0003);
+    ck("reading Ramsey's control register does not", !rd8_oe);
+    rd8(0x00DE0043);
+    ck("nor its version register", !rd8_oe);
+    rd8(0x00DE0000);
+    ck("nor the byte below TOENB", !rd8_oe);
+    // A WRITE is not an answer: the data lines are the CPU's.
+    top->a = 0x00DE0001; top->rw = 0; top->as_n = 0; top->bgack_n = 1;
+    top->eval();
+    ck("and a write to TOENB does not drive the bus", !top->dout_oe);
+    top->as_n = 1; top->rw = 1; top->eval();
 
     // ---- during DMA ----------------------------------------------------------
     //

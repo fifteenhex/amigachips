@@ -75,7 +75,13 @@ module ramsey #(
     input  var logic         rst,
 
     // ---- register access ----
-    input  var logic [23:1]  addr,
+    //
+    // A0 IS A PIN OF THIS PART -- number 19, in its own pin table --
+    // and both of its registers are at ODD addresses, $DE0003 and
+    // $DE0043. A decode that stopped at A1 would answer for $DE0002 as
+    // well, which is Fat Gary's hard-rekick flag, and two chips would
+    // drive the bus at once. So the address here is the whole 24 bits.
+    input  var logic [23:0]  addr,
     input  var logic         as_n,
     input  var logic         rw,
     input  var logic [7:0]   din,
@@ -196,8 +202,8 @@ module ramsey #(
     input  var logic         rspeed
 );
 
-    localparam logic [23:1] A_CTRL = 23'(24'hDE0003 >> 1);
-    localparam logic [23:1] A_VERS = 23'(24'hDE0043 >> 1);
+    localparam logic [23:0] A_CTRL = 24'hDE0003;
+    localparam logic [23:0] A_VERS = 24'hDE0043;
 
     wire acc      = ~as_n;
     wire sel_ctrl = acc & (addr == A_CTRL);

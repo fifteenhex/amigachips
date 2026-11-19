@@ -26,6 +26,7 @@ at the host's link.
 | `amigachips_paulaint.h` | `rtl/paula8364/paula_int.sv` | `hw/m68k/amiga_custom.c` — every interrupt in the machine |
 | `amigachips_paulapots.h` | `rtl/paula8364/paula_pots.sv` | `hw/m68k/amiga_custom.c` — POTGO/POTGOR, the extra mouse buttons |
 | `amigachips_gayle.h` | `rtl/gayle/gayle.sv` | `hw/ide/gayle.c` — the A600/A1200 IDE decode, interrupt and ID |
+| `amigachips_mobo.h` | `rtl/fatgary/fatgary.sv` + `rtl/ramsey/ramsey.sv` | `hw/m68k/amiga_mobo.c` — the A3000/A4000 `$DE0000` page |
 
 ## What a host gets wrong
 
@@ -67,6 +68,17 @@ witness has no stake in this project's misunderstandings:
 * The keyboard MCU started its next byte while the machine still held
   KDAT low — a real race, fixed by `ST_ACK_END`, and visible from
   outside only as a key that repeats for ever.
+* **Ramsey answered Fat Gary's `$DE0002`.** Both its registers are at
+  odd addresses and its core took `addr[23:1]`, so it decoded the byte
+  below each of them — including the A3000's hard-rekick flag, which is
+  Gary's. A0 is pin 19 in Ramsey's own pin table. Two chips driving one
+  address is invisible to any testbench that only visits a chip's own
+  registers; it took asking *which chip answers this* with both of them
+  in the same page.
+* **Fat Gary could not say when it was answering**, and its pad layer
+  drove its data pin for every read in the `$DE` page — Ramsey's
+  registers included. It has a `dout_oe` now, like Agnus, Denise and
+  Paula.
 
 ## Adding a chip
 

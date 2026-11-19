@@ -349,4 +349,20 @@ s = s.replace("    always_ff @(posedge clk) begin\n        if (rst) cpuclk_q <= 
               "    always_ff @(posedge clk) begin\n        if (rst) cpuclk_q <= 1'"'"'b0;\n        else     cpuclk_q <= ~cpuclk_q;\n    end")
 '
 
+# A0 IS A PIN OF THIS PART and both registers are at odd addresses, so a
+# decode that stops at A1 answers for the byte below each of them --
+# $DE0002, which is Fat Gary's hard-rekick flag. Two chips drive the bus
+# and nothing in a test that visits only this chip's own addresses sees
+# it. Found by wiring the chip into an emulator and asking which chip
+# answers $DE0002.
+mutate "the control register ignores A0" ramsey/ramsey.sv '
+s = s.replace("    wire sel_ctrl = acc & (addr == A_CTRL);",
+              "    wire sel_ctrl = acc & (addr[23:1] == A_CTRL[23:1]);")
+'
+
+mutate "the version register ignores A0" ramsey/ramsey.sv '
+s = s.replace("    wire sel_vers = acc & (addr == A_VERS);",
+              "    wire sel_vers = acc & (addr[23:1] == A_VERS[23:1]);")
+'
+
 mut_summary
