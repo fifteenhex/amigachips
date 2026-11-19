@@ -138,88 +138,105 @@ names positions. See
 simulation. That is the largest gap in the project and the only one no
 amount of RTL can close.
 
-**But NINE of these chips are now driven by software that did not come
-from this project.** `rtlbridge/` builds them, verilated, as one static
-library with a plain C interface, and a local qemu-amiga tree calls it
-from its devices — so in those emulated Amigas:
+**But THIRTEEN of these chips are now driven by software that did not
+come from this project.** `rtlbridge/` builds them, verilated, as one
+static library with a plain C header each, and a local qemu-amiga tree
+calls it from its devices — so in those emulated Amigas:
 
 * both CIAs are `rtl/cia8520/cia8520.sv`, clocked at PHI2, pin by pin;
 * the keyboard is `rtl/kbd6570/kbd6570.sv`, talking to CIA-A over the
   real KCLK/KDAT handshake rather than a shortcut;
 * every interrupt in the machine goes through
-  `rtl/paula8364/paula_int.sv`, including both CIAs' own — they are two
-  of its fourteen inputs, not a route to the CPU of their own;
+  `rtl/paula8364/paula_int.sv`, including both CIAs' own;
 * POTGO, POTGOR and the extra mouse buttons are
   `rtl/paula8364/paula_pots.sv`;
-* on a CD32, the identification register, the chunky-to-planar port
-  and the NVRAM's two wires are `rtl/akiko/akiko.sv`;
+* **every floppy transfer** is `rtl/paula8364/paula_floppy.sv` — the
+  raw bit stream going past the head, the sync word found bit by bit,
+  the DSKLEN interlock;
+* **the serial port** is `rtl/paula8364/paula_uart.sv`, a bit at a
+  time at the rate SERPER asks for;
+* **every area blit** is `rtl/agnus8367/agnus_blitter.sv`, which is
+  every window border and every icon on a Workbench screen;
 * on an A600 or A1200, the IDE decode, the interrupt latch and the
   serially read ID are `rtl/gayle/gayle.sv`;
-* on an A3000 or A4000, the `$DE0000` page is `rtl/fatgary/fatgary.sv`
-  and `rtl/ramsey/ramsey.sv`, both of them, together, because they
-  share it;
-* and the A3000's SCSI DMA is `rtl/dmac/dmac_a3000.sv` — the first of
-  these that is a bus MASTER, so the emulator gives it memory and a
-  WD33C93 and the chip drives them.
+* on an A3000 or A4000, the `$DE0000` page is
+  `rtl/fatgary/fatgary.sv` and `rtl/ramsey/ramsey.sv`, both together,
+  because they share it;
+* the A3000's SCSI DMA is `rtl/dmac/dmac_a3000.sv`;
+* on a CD32, the identification register, the chunky-to-planar port
+  and the NVRAM's two wires are `rtl/akiko/akiko.sv`;
+* and on an A500 or A2000 the ROM overlay is decided by
+  `rtl/gary5719/gary5719.sv`, which is also asked whether the
+  emulator's memory map is the one it decodes.
 
 Kickstart 3.1 boots on an A500, A500+, A600, A1200, A2000, A3000 and
 A4000, and the CD32 reaches its animation. **Workbench 3.1 boots three
-ways**: from floppy, which puts the CIA's timers, its TOD counter, both
-ports, the FLAG pin and the interrupt line under trackdisk; from an IDE
-disk on an A1200 through Gayle; and from a SCSI disk on an A3000, every
-byte of the filesystem crossing the Super DMAC's own FIFO two at a
-time. Right-Amiga+E opens the Execute requester, which is the
-keyboard's serial shift register and its acknowledge handshake end to
-end, and holding the right mouse button pulls down the menu bar, which
-is Intuition polling POTGOR every frame. It costs nothing measurable:
-Workbench comes up in 30.4 seconds against the C model's 30.5.
+ways**: from floppy, from an IDE disk on an A1200 through Gayle, and
+from a SCSI disk on an A3000 with every byte crossing the Super DMAC's
+FIFO. Right-Amiga+E opens the Execute requester, which is the
+keyboard's shift register and its acknowledge handshake end to end;
+holding the right mouse button pulls down the menu bar, which is
+Intuition polling POTGOR every frame; and a character poked straight
+into SERPER and SERDAT comes out of the host's serial log.
 
 That is not hardware, and a testbench this project wrote is still what
 says a chip is *right*. What it adds is a witness with no stake in the
 misunderstanding: Kickstart was written against the real parts, and it
 does not care what this repo believes.
 
-**And it has already found seven faults no testbench here could have.**
-Three of them are the kind a single chip can hide:
+**And it has already found twelve faults no testbench here could
+have.** Three of them are the kind a single chip can hide:
 
-* Akiko's identification register read `$C0FFEE00` — a value that
-  circulates and looks right, and which 24 passing checks asserted.
-  CD32 Kickstart 3.1 settles it at offset `$00665E`: `lea $B80002,a1 ;
-  cmpi.w #$CAFE,(a1) ; bne`, so the register is `$C0CACAFE` and this
-  core made a CD32 detect itself as an A1200 and never use the
-  chunky-to-planar port it is named for.
-* That port's NVRAM lines are **two** registers, data and direction,
-  and this core had only the data one.
-* The keyboard MCU began its next byte while the machine was still
-  holding KDAT low for the acknowledge — a race no testbench here
-  noticed, because every one of them released the line the moment it
-  had taken the byte. From outside it looks like a key that repeats
-  for ever. `ST_ACK_END` waits for the release.
+* Akiko's identification register was `$C0FFEE00`; CD32 Kickstart
+  compares the second word with `$CAFE`, so it is `$C0CACAFE` — and
+  this core made a CD32 detect itself as an A1200.
+* That port's NVRAM lines are **two** registers, data and direction.
+* The keyboard MCU began its next byte while the machine still held
+  KDAT low — a race no testbench here noticed, because every one of
+  them released the line the moment it had taken the byte.
 
-Two are about chips that SHARE something, which is a question a
-per-chip testbench cannot ask at all:
+Two are about chips that SHARE something, which a per-chip testbench
+cannot ask about at all:
 
-* **Ramsey answered Fat Gary's `$DE0002`.** Both its registers are at
+* **Ramsey answered Fat Gary's `$DE0002`**: both its registers are at
   odd addresses and its core took `addr[23:1]`, so it decoded the byte
-  below each of them — and `$DE0002` is the A3000's hard-rekick flag,
-  which is Gary's. A0 is pin 19 in Ramsey's own pin table and had
-  never been plumbed.
+  below each of them — including the A3000's hard-rekick flag, which
+  is Gary's. A0 is pin 19 in Ramsey's own pin table.
 * **Fat Gary could not say when it was answering**, so its pad layer
   drove its one data pin for every read in the `$DE` page, Ramsey's
-  registers included. It has a `dout_oe` now, as Agnus, Denise and
-  Paula do.
+  registers included.
 
-And two are the Super DMAC's, found while wiring it:
+Two are register maps that were **transcribed instead of counted**,
+and both had testbenches bound to the same wrong addresses, so they
+agreed:
 
-* **Nine of its eleven A3000 register offsets were wrong**, transcribed
-  from the Linux driver's struct instead of counted out of it — and its
-  testbench was transcribed from the same reading, so the two agreed.
-  Twenty passing checks over a map no driver could use.
-* **It decoded the WD33C93's two registers exactly**, where the real
-  part has no A1 at all: it selects that chip for a whole window and
-  the board wires A1 to its register select. `scsi.device` writes SASR
-  at `$49`, so the machine hung at a black screen waiting for an
-  interrupt it could not acknowledge.
+* nine of the Super DMAC's eleven A3000 offsets — ISTR at `$10` where
+  it is `$1E`, CNTR at `$06` where it is `$0A`, and so on down;
+* and the blitter's three data registers, which run **C, B, A** at
+  `$070`, `$072`, `$074` and were B, A, C. Every blit that takes a
+  channel from its register rather than from memory used somebody
+  else's value, and that includes the commonest blit on an Amiga.
+
+One is a pin table nobody asked the right question of:
+
+* the A3000 DMAC decoded the WD33C93's two registers **exactly**,
+  where that package has no A1 at all: it selects the SCSI chip for a
+  whole window and the board wires A1 to its register select.
+  `scsi.device` writes SASR at `$49`, so the machine hung at a black
+  screen waiting for an interrupt it could not acknowledge.
+
+And four are Paula's disk block, which is the most-used path in the
+machine:
+
+* **a sync word inside the data was never stored** — storing and
+  syncing were one branch — and every AmigaDOS sector begins with the
+  sync word *twice*, so every sector arrived a word short of where
+  `trackdisk.device` expects it;
+* and the write path was a word late and a word short, and lost a bit
+  off the front of the first word whenever Agnus answered late in a
+  cell: three faults, fixed by priming the block, counting words put
+  on the wire rather than words fetched, and starting the cell with
+  the data.
 
 The **Zorro II and III slot** is fully known as well — all 100 pins in
 all four bus modes, and the four drive groups, from the *Zorro III Bus
