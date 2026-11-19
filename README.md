@@ -138,7 +138,7 @@ names positions. See
 simulation. That is the largest gap in the project and the only one no
 amount of RTL can close.
 
-**But FIFTEEN of these chips are now driven by software that did not
+**But SIXTEEN of these chips are now driven by software that did not
 come from this project.** `rtlbridge/` builds them, verilated, as one
 static library with a plain C header each, and a local qemu-amiga tree
 calls it from its devices — so in those emulated Amigas:
@@ -161,6 +161,9 @@ calls it from its devices — so in those emulated Amigas:
   frame of beam positions at a time, with the real WAIT comparison;
 * **the four audio channels** are `rtl/paula8364/paula_audio.sv`, and
   the CD32's boot chime comes out of them;
+* **every colour on the screen** is
+  `rtl/denise8362/denise_colortable.sv` — the 256 registers, the LOCT
+  half-writes, the bank, extra half-brite and hold-and-modify;
 * on an A600 or A1200, the IDE decode, the interrupt latch and the
   serially read ID are `rtl/gayle/gayle.sv`;
 * on an A3000 or A4000, the `$DE0000` page is
@@ -185,12 +188,15 @@ holding the right mouse button pulls down the menu bar, which is
 Intuition polling POTGOR every frame; and a character poked straight
 into SERPER and SERDAT comes out of the host's serial log.
 
-**And two of them answer "that would be too slow" with a number.** The
+**And three of them answer "that would be too slow" with a number.** The
 copper and the audio run on a free clock rather than on bus cycles,
 and their bridge tests print what they cost: **3.7 ms a frame** for
 the copper (18% of a core at 50 Hz) and **580 ms a second** for four
 channels at the fastest period the hardware allows (58% of a core, and
-nothing at all while the machine is silent). Both are half what they
+nothing at all while the machine is silent), and **0.3 ms a frame** for
+the colour table read out once a line — against 7.7 ms for a frame of
+HAM taken pixel by pixel, which is what hold-and-modify costs and only
+on a HAM screen. Both are half what they
 first measured, and the halving came from reading what the enable
 actually is in each case — a copper WAIT can only land on an even
 colour clock, and the audio block uses `cck` as a level and never as
@@ -233,6 +239,15 @@ agreed:
   `$070`, `$072`, `$074` and were B, A, C. Every blit that takes a
   channel from its register rather than from memory used somebody
   else's value, and that includes the commonest blit on an Amiga.
+
+One is a mode that only exists in a build the tests never made:
+
+* **extra half-brite looked up the wrong register on AGA.** Index bit
+  5 means "half brightness" and is not part of the register number;
+  the AGA colour table reaches all 256 registers, so keeping it landed
+  32 registers further up. On OCS the table is 32 entries and the mask
+  happens by itself, which is why the block's own testbench — which
+  builds the OCS part — could not see it.
 
 One is a pin table nobody asked the right question of:
 
