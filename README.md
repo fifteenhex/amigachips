@@ -207,7 +207,7 @@ says a chip is *right*. What it adds is a witness with no stake in the
 misunderstanding: Kickstart was written against the real parts, and it
 does not care what this repo believes.
 
-**And it has already found twelve faults no testbench here could
+**And it has already found THIRTEEN faults no testbench here could
 have.** Three of them are the kind a single chip can hide:
 
 * Akiko's identification register was `$C0FFEE00`; CD32 Kickstart
