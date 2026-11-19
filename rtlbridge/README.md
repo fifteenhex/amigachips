@@ -25,6 +25,7 @@ at the host's link.
 | `amigachips_akiko.h` | `rtl/akiko/akiko.sv` | `hw/m68k/cd32_akiko.c` — ID, C2P, NVRAM I²C |
 | `amigachips_paulaint.h` | `rtl/paula8364/paula_int.sv` | `hw/m68k/amiga_custom.c` — every interrupt in the machine |
 | `amigachips_paulapots.h` | `rtl/paula8364/paula_pots.sv` | `hw/m68k/amiga_custom.c` — POTGO/POTGOR, the extra mouse buttons |
+| `amigachips_gayle.h` | `rtl/gayle/gayle.sv` | `hw/ide/gayle.c` — the A600/A1200 IDE decode, interrupt and ID |
 
 ## What a host gets wrong
 
@@ -46,6 +47,10 @@ from the other side.**
 * **Some sources are levels and some are pulses.** Hold a pulse and the
   bit comes back the moment software clears it; pulse a level and an
   interrupt that is still asserted is lost.
+* **A chip that is not a controller must not be asked to be one.** Gayle
+  decides which chip select and which ATA register an address is; the
+  task file is in the drive, and stays the host's. The interface returns
+  what the chip DECIDED, not data.
 * **Every bus cycle costs a tick**, so anything timed must be driven
   from one path that also generates the time-derived pins — see the TOD
   bug in the qemu tree's `AMIGA-RTL-CIA-NOTES.md`.
