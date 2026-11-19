@@ -45,14 +45,16 @@ CXXFLAGS ?= -O2 -g -fPIC -std=c++17
 CFLAGS   ?= -O2 -g -Wall
 
 # THE VERILATED MODELS, one per top-level module...
-MODELS_L := cia kbd akiko paulaint paulapots gayle fatgary ramsey dmac
+MODELS_L := cia kbd akiko paulaint paulapots paulafloppy gayle \
+            fatgary ramsey dmac
 
 # ...and the SHIMS, which are usually one per model and are not always:
 # Fat Gary and Ramsey share the $00DE0000 register page and a host
 # cannot ask either of them a question without asking the other, so
 # they have one shim between them. MOD_<shim> names the models a shim
 # needs headers for; it defaults to the shim's own name.
-SHIMS_L := cia kbd akiko paulaint paulapots gayle mobo dmac
+SHIMS_L := cia kbd akiko paulaint paulapots paulafloppy gayle \
+           mobo dmac
 MOD_mobo := fatgary ramsey
 
 TOP_cia := cia8520
@@ -74,6 +76,20 @@ SRC_paulaint := $(RTL)/rtl/paula8364/paula_int.sv
 
 TOP_paulapots := paula_pots
 SRC_paulapots := $(RTL)/rtl/paula8364/paula_pots.sv
+
+# THE BIT CELL IS TWO COLOUR CLOCKS HERE, not the seven that 2 us works
+# out to.
+# The divisor is a parameter of the core because the real figure is in
+# no document this project has found; the bridge borrows the bit ENGINE
+# -- the sync search, the framing, the counting, the DSKLEN interlock --
+# and the host supplies the timing from its own clock, as it did before.
+# See rtlbridge/amigachips_paulafloppy.h.
+TOP_paulafloppy := paula_floppy
+SRC_paulafloppy := $(RTL)/rtl/paula8364/paula_floppy.sv
+CCK_PER_BIT_FAST := 2
+CCK_PER_BIT_SLOW := 4
+GEN_paulafloppy := -GCCK_PER_BIT_FAST=$(CCK_PER_BIT_FAST) \
+                   -GCCK_PER_BIT_SLOW=$(CCK_PER_BIT_SLOW)
 
 TOP_gayle := gayle
 SRC_gayle := $(RTL)/rtl/gayle/gayle.sv \
@@ -103,10 +119,13 @@ all: $(LIB)
 # ---- one verilated model per chip --------------------------------------
 
 define MODEL_rule
-$(BUILD)/$(1)/V$(TOP_$(1)).h: $(SRC_$(1))
+# Makefile IS a prerequisite: the -G parameters are in it, and a model
+# built with different ones is a different model. Leaving it out cost an
+# afternoon of a chip that would not rebuild.
+$(BUILD)/$(1)/V$(TOP_$(1)).h: $(SRC_$(1)) Makefile
 	@mkdir -p $(BUILD)/$(1)
-	$(VERILATOR) $(VFLAGS) --Mdir $(BUILD)/$(1) --top-module $(TOP_$(1)) \
-		$(SRC_$(1))
+	$(VERILATOR) $(VFLAGS) $(GEN_$(1)) --Mdir $(BUILD)/$(1) \
+		--top-module $(TOP_$(1)) $(SRC_$(1))
 	$(MAKE) -C $(BUILD)/$(1) -f V$(TOP_$(1)).mk
 endef
 $(foreach m,$(MODELS_L),$(eval $(call MODEL_rule,$(m))))

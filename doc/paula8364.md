@@ -372,6 +372,33 @@ the index was. The sync word itself is **not** stored and the word
 boundary restarts after it, so the first word in memory is the one
 following the sync.
 
+**A sync word INSIDE the data is still data.** Storing and syncing used
+to be one branch here — a word that matched DSKSYNC took the
+comparator's branch and so was never stored, whether or not the sync had
+been found long before. Every AmigaDOS sector begins with the sync word
+**twice**, so the second one was swallowed and every sector came out a
+word short of where `trackdisk.device` expects it: a checksum error on
+every sector of every disk. No test that sent ONE sync word could see
+it, and none did. Found by booting Workbench off a floppy through this
+chip in an emulator and watching the ROM re-read the same track for
+ever.
+
+**And the write path was a word late and a word short.** The shifter
+was loaded from DSKDAT only at a cell boundary and the length counted
+words FETCHED, so the first sixteen cells of every track written were
+whatever the shifter held, every word reached the disk a word-time after
+it should, and the last one never reached it at all — the length had run
+out and the write gate had shut over the top of it. The fix is in three
+parts, each of which a mutation now puts back: the block is **primed**
+(a write fetches one word before anything is shifted, and the arrival of
+that word loads the shifter and asks for the next), the length counts
+**words put on the wire**, and the **cell restarts with the data** —
+because Agnus answers in the disk slot, at a fixed point in the scan
+line, so the first word lands wherever in a cell that falls, and the
+remainder of that cell is a runt pulse with a bit of the first word
+missing. The testbench now writes a block at every DMA latency in a
+cell, which is what found the last of the three.
+
 **DSKSYNC resets to `$4489`**, which is the standard Amiga sync word —
 and the testbench's filler data avoids patterns that contain it, because
 `$1111`/`$2222` filler contains `$4489` nine bits early and a sync

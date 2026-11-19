@@ -67,8 +67,14 @@ s = s.replace("                    shifter <= {shifter[14:0], rd_data};",
 '
 
 mutate "words assembled from 15 bits" paula8364/paula_floppy.sv '
-s = s.replace("                    end else if (bit_cnt == 5\x27d15) begin",
-              "                    end else if (bit_cnt == 5\x27d14) begin")
+s = s.replace("""                    if (bit_cnt == 5\x27d15) begin
+                        bit_cnt <= 5\x27d0;
+                        // Store the word, unless WORDSYNC is on and no
+                        // sync has been seen yet.""",
+"""                    if (bit_cnt == 5\x27d14) begin
+                        bit_cnt <= 5\x27d0;
+                        // Store the word, unless WORDSYNC is on and no
+                        // sync has been seen yet.""")
 '
 
 mutate "write shifts LSB first" paula8364/paula_floppy.sv '
@@ -153,6 +159,67 @@ s = s.replace("    wire  [CW-1:0] bit_top = fastmode ? CW\x27(CCK_PER_BIT_FAST -
 
 mutate "DSKDAT is not the source for writes" paula8364/paula_floppy.sv '
 s = s.replace("                        shifter <= dskdat;", "                        shifter <= 16\x27d0;")
+'
+
+# THE WRITE PATH'S PRIMING. The first word has to be in the shifter when
+# the first cell goes by and the last has to reach the wire before the
+# block ends. Each of these writes a corrupt track: the first sixteen
+# cells stale, every word a word-time late, the last one never written.
+mutate "a write does not fetch its first word" paula8364/paula_floppy.sv '
+s = s.replace("""            if (wr_start) begin
+                wr_primed <= 1\x27b0;
+                if (dsklen_write_next)
+                    dma_req <= 1\x27b1;
+            end""",
+"""            if (wr_start) begin
+                wr_primed <= 1\x27b0;
+            end""")
+'
+
+mutate "the priming load loses its clock to the cell" paula8364/paula_floppy.sv '
+s = s.replace("            if (wr_prime_load) begin",
+              "            if (wr_prime_load && !bit_tick) begin")
+'
+
+mutate "a write counts words fetched, not words written" paula8364/paula_floppy.sv '
+s = s.replace("            else if (dma_active && (dsklen_write ? word_out_done : dma_ack))",
+              "            else if (dma_active && dma_ack)")
+'
+
+mutate "the boundary fetches past the end of the block" paula8364/paula_floppy.sv '
+s = s.replace("""                        if (len_cnt > 14\x27d2)
+                            dma_req <= 1\x27b1;""",
+"""                        dma_req <= 1\x27b1;""")
+'
+
+# THE STREAM STARTS WITH THE DATA. Agnus answers in the disk slot, so
+# the first word can arrive anywhere in a cell; a core that shifts
+# before it has the word, or that lets the cell it landed in finish,
+# loses a bit off the front of every track it writes.
+mutate "the cell is not restarted with the data" paula8364/paula_floppy.sv '
+s = s.replace("""        else if (wr_prime_load)
+            bit_div <= \x270;""",
+"""        else if (1\x27b0)
+            bit_div <= \x270;""")
+'
+
+# A SYNC WORD IN THE DATA IS STILL DATA. Every AmigaDOS sector starts
+# with two of them, so a core that swallows the second reads every
+# sector a word short of where trackdisk expects it.
+mutate "a word matching DSKSYNC is never stored" paula8364/paula_floppy.sv '
+s = s.replace("""                    if (bit_cnt == 5\x27d15) begin
+                        bit_cnt <= 5\x27d0;
+                        // Store the word, unless WORDSYNC is on and no
+                        // sync has been seen yet.
+                        if (dma_active && (!wordsync || synced))
+                            dma_req <= 1\x27b1;
+                    end""",
+"""                    if (bit_cnt == 5\x27d15
+                        && {shifter[14:0], rd_data} != dsksync) begin
+                        bit_cnt <= 5\x27d0;
+                        if (dma_active && (!wordsync || synced))
+                            dma_req <= 1\x27b1;
+                    end""")
 '
 
 mut_summary

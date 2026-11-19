@@ -120,6 +120,7 @@ module paula_floppy #(
     logic        dsklen_en;     // bit 15 as last written
     logic        dsklen_write;  // bit 14: 1 = write to the disk
     logic        dmaen;         // armed by the SECOND set write
+    logic        wr_primed;     // the first word of a write has arrived
 
     wire wordsync = adkcon[10];
     wire fastmode = adkcon[8];
@@ -176,8 +177,19 @@ module paula_floppy #(
         end
     end
 
+    // The DSKLEN write that STARTS a block, and the direction it is
+    // starting -- both taken from the bus cycle rather than from the
+    // registers, because the registers do not hold the new value until
+    // the edge this is used on.
+    wire wr_start          = wr_dsklen & din[15] & dsklen_en;
+    wire dsklen_write_next = din[14];
+
     wire dma_active = dmaen & dsklen_en;
     wire writing    = dma_active & dsklen_write;
+
+    // The clock the first word of a write arrives on: the shifter takes
+    // it, the bit counter restarts, and so does the cell.
+    wire wr_prime_load = ~wr_start & dma_ack & writing & ~wr_primed;
 
     assign wr_gate = writing;
 
@@ -190,8 +202,16 @@ module paula_floppy #(
     wire  [CW-1:0] bit_top = fastmode ? CW'(CCK_PER_BIT_FAST - 1)
                                       : CW'(CCK_PER_BIT_SLOW - 1);
 
+    // THE CELL STARTS WITH THE DATA. When the first word of a write
+    // arrives the divider is restarted, so the first bit gets a whole
+    // cell rather than whatever was left of the one it landed in --
+    // which a drive reads as a runt pulse, and is a bit lost off the
+    // front of every track written while Agnus happened to be answering
+    // late.
     always_ff @(posedge clk) begin
         if (rst)
+            bit_div <= '0;
+        else if (wr_prime_load)
             bit_div <= '0;
         else if (cck)
             bit_div <= (bit_div >= bit_top) ? '0 : bit_div + 1'b1;
@@ -212,6 +232,12 @@ module paula_floppy #(
 
     wire word_equal = (shifter == dsksync);
 
+    // A WRITE'S LENGTH COUNTS WORDS THAT REACHED THE WIRE, not words
+    // fetched from memory. Counting fetches ends the block while the
+    // last word is still in the shifter and the write gate shuts over
+    // the top of it -- see the note by `wr_primed`.
+    wire word_out_done = bit_tick & writing & (bit_cnt == 5'd15);
+
     // A read of DSKBYTR clears DSKBYT. Software polls this register to
     // read a track without DMA.
     wire rd_dskbytr_strobe = sel_dskbytr & ~we;
@@ -223,6 +249,7 @@ module paula_floppy #(
             shifter    <= 16'd0;
             bit_cnt    <= 5'd0;
             synced     <= 1'b0;
+            wr_primed  <= 1'b0;
             byte_ready <= 1'b0;
             last_byte  <= 8'd0;
             int_dsksyn <= 1'b0;
@@ -243,6 +270,26 @@ module paula_floppy #(
             if (dma_ack)
                 dma_req <= 1'b0;
 
+            // ---- a write is PRIMED before the head is energised ------------
+            //
+            // The first word has to be in the shifter when the first
+            // cell goes by, and the second has to be in DSKDAT by the
+            // time the shifter empties -- so the start of a write
+            // fetches one word, and the arrival of that word loads the
+            // shifter and fetches the next. Without it the shifter
+            // starts empty and the whole stream is one word late: the
+            // first sixteen cells are whatever the shifter held, every
+            // word reaches the disk a word-time after it should, and
+            // the last one never gets there at all, because the length
+            // has run out and the write gate has shut. A disk written
+            // that way is two words short and sixteen cells of nothing
+            // long, which is a corrupt track every time.
+            if (wr_start) begin
+                wr_primed <= 1'b0;
+                if (dsklen_write_next)
+                    dma_req <= 1'b1;
+            end
+
             if (bit_tick) begin
                 if (writing) begin
                     // ---- write: shift out, MSB first. The word comes
@@ -252,7 +299,12 @@ module paula_floppy #(
                     if (bit_cnt == 5'd15) begin
                         bit_cnt <= 5'd0;
                         shifter <= dskdat;
-                        dma_req <= 1'b1;  // fetch the next word
+                        // The next word, if there is one. Asking for a
+                        // word past the end of the block would fetch
+                        // somebody else's memory and leave DSKPT one
+                        // word too far along.
+                        if (len_cnt > 14'd2)
+                            dma_req <= 1'b1;
                     end else begin
                         shifter <= {shifter[14:0], 1'b0};
                     end
@@ -266,9 +318,31 @@ module paula_floppy #(
                         last_byte  <= {shifter[6:0], rd_data};
                     end
 
-                    // The sync comparator looks at the word AS IT WILL BE
-                    // after this bit, so the match is seen on the bit that
-                    // completes the sync word rather than one bit later.
+                    // STORING AND SYNCING ARE TWO THINGS, and they used
+                    // to be one: a word that matched DSKSYNC took the
+                    // comparator's branch and so was never stored, even
+                    // when the sync had been found long before. Every
+                    // AmigaDOS sector begins with the sync word TWICE,
+                    // so the second one was swallowed and everything
+                    // trackdisk read came out a word short of where it
+                    // expected -- which looks like a checksum error on
+                    // every sector of every disk.
+                    if (bit_cnt == 5'd15) begin
+                        bit_cnt <= 5'd0;
+                        // Store the word, unless WORDSYNC is on and no
+                        // sync has been seen yet.
+                        if (dma_active && (!wordsync || synced))
+                            dma_req <= 1'b1;
+                    end
+
+                    // The comparator looks at the word AS IT WILL BE
+                    // after this bit, so the match is seen on the bit
+                    // that completes the sync word rather than one bit
+                    // later. It goes AFTER the store so that its
+                    // restart of the word boundary wins the clock they
+                    // share: the sync word itself is never stored,
+                    // because the store is gated on `synced` and this
+                    // is the clock that sets it.
                     if ({shifter[14:0], rd_data} == dsksync) begin
                         int_dsksyn <= 1'b1;
                         if (!synced) begin
@@ -277,14 +351,24 @@ module paula_floppy #(
                             // word: the sync word itself is not stored.
                             bit_cnt <= 5'd0;
                         end
-                    end else if (bit_cnt == 5'd15) begin
-                        bit_cnt <= 5'd0;
-                        // Store the word, unless WORDSYNC is on and no
-                        // sync has been seen yet.
-                        if (dma_active && (!wordsync || synced))
-                            dma_req <= 1'b1;
                     end
                 end
+            end
+
+            // THE PRIMING LOAD GOES LAST, so that it beats the cell's
+            // own shift in the clock they share. A cell that ticks
+            // while the first word is arriving has nothing to shift --
+            // the shifter is empty, which is the whole reason for
+            // priming -- and letting it win costs the word, which puts
+            // the entire stream a word late and loses the last one off
+            // the end of the block.
+            if (wr_prime_load) begin
+                wr_primed <= 1'b1;
+                shifter   <= dma_din;
+                bit_cnt   <= 5'd0;
+                // ...and the one after it, which waits in DSKDAT.
+                if (len_cnt > 14'd1)
+                    dma_req <= 1'b1;
             end
         end
     end
@@ -307,7 +391,8 @@ module paula_floppy #(
 
             if (wr_dsklen)
                 len_cnt <= din[13:0];
-            else if (dma_ack && dma_active) begin
+            else if (dma_active && (dsklen_write ? word_out_done : dma_ack))
+            begin
                 if (len_cnt <= 14'd1) begin
                     len_cnt       <= 14'd0;
                     len_zero_done <= 1'b1;

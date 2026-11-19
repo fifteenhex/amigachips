@@ -25,6 +25,7 @@ at the host's link.
 | `amigachips_akiko.h` | `rtl/akiko/akiko.sv` | `hw/m68k/cd32_akiko.c` — ID, C2P, NVRAM I²C |
 | `amigachips_paulaint.h` | `rtl/paula8364/paula_int.sv` | `hw/m68k/amiga_custom.c` — every interrupt in the machine |
 | `amigachips_paulapots.h` | `rtl/paula8364/paula_pots.sv` | `hw/m68k/amiga_custom.c` — POTGO/POTGOR, the extra mouse buttons |
+| `amigachips_paulafloppy.h` | `rtl/paula8364/paula_floppy.sv` | `hw/m68k/amiga_custom.c` — the disk bit engine, DSKSYNC, ADKCON |
 | `amigachips_gayle.h` | `rtl/gayle/gayle.sv` | `hw/ide/gayle.c` — the A600/A1200 IDE decode, interrupt and ID |
 | `amigachips_mobo.h` | `rtl/fatgary/fatgary.sv` + `rtl/ramsey/ramsey.sv` | `hw/m68k/amiga_mobo.c` — the A3000/A4000 `$DE0000` page |
 | `amigachips_dmac.h` | `rtl/dmac/dmac_a3000.sv` | `hw/m68k/a3000_sdmac.c` — the A3000's SCSI DMA |
@@ -81,6 +82,13 @@ witness has no stake in this project's misunderstandings:
   address is invisible to any testbench that only visits a chip's own
   registers; it took asking *which chip answers this* with both of them
   in the same page.
+* **Paula swallowed the second sync word of every sector.** Storing and
+  syncing were one branch, so a word that matched DSKSYNC was never
+  stored -- and every AmigaDOS sector begins with the sync word twice.
+  Every sector came out a word short of where trackdisk expects it.
+  Three more in the same chip's write path: it was a word late and a
+  word short, and lost a bit off the front of the first word whenever
+  Agnus answered late in a cell.
 * **Nine of the Super DMAC's eleven A3000 register offsets were
   wrong**, transcribed from a driver's struct instead of counted out of
   it — and the testbench was transcribed from the same reading, so it

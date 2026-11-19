@@ -26,6 +26,8 @@
 #include <cstdio>
 #include <cstdint>
 #include <vector>
+#include <cstdio>
+#include <cstring>
 
 static Vpaula_floppy *top;
 static int fails;
@@ -54,6 +56,7 @@ static void ck16(const char *w, uint16_t got, uint16_t want) {
 static std::vector<uint16_t> words_to_memory;
 static std::vector<uint16_t> words_from_memory;
 static size_t from_memory_pos;
+static int dma_reads;
 static uint8_t seen_dskblk, seen_dsksyn;
 static std::vector<int> bits_written;
 
@@ -63,14 +66,38 @@ static void clear_seen() {
     bits_written.clear();
 }
 
+// How many clocks Agnus takes to answer. NOT ZERO IN A REAL MACHINE:
+// the disk's DMA slot is at a fixed point in the scan line, so the
+// answer lands wherever in the bit cell that falls -- including on the
+// cell's own tick. A core that let the tick win that clock loses the
+// word, and no test that answers instantly can see it.
+static int dma_delay;
+static int dma_wait;
+
 // Service a DMA request the way Agnus would: one word per request.
 static void service_dma() {
+    if (top->dma_req && !top->dma_ack && dma_wait > 0) {
+        dma_wait--;
+        top->dma_ack = 0;
+        return;
+    }
+    if (!top->dma_req) {
+        dma_wait = dma_delay;
+    }
     if (top->dma_req && !top->dma_ack) {
+        dma_wait = dma_delay;
         if (top->dma_wr)
             words_to_memory.push_back(top->dma_dout);
-        else
+        else {
+            // COUNTED SEPARATELY from the position in the list: a fetch
+            // past the end of the list still happened, and counting
+            // only the ones that found a word there hides exactly the
+            // fault worth finding -- a word read out of somebody else's
+            // memory after the block has ended.
+            dma_reads++;
             top->dma_din = from_memory_pos < words_from_memory.size()
                          ? words_from_memory[from_memory_pos++] : 0;
+        }
         top->dma_ack = 1;
     } else {
         top->dma_ack = 0;
@@ -108,6 +135,7 @@ static void reset_chip() {
     top->rst = 1; top->we = 0; top->addr = 0; top->din = 0;
     top->rd_data = 0; top->dma_din = 0; top->dma_ack = 0; top->cck = 0;
     from_memory_pos = 0;
+    dma_reads = 0;
     words_from_memory.clear();
     clear_seen();
     colour(2);
@@ -294,6 +322,35 @@ int main(int argc, char **argv) {
         ck16("and then the next", words_to_memory[1], 0xBEEF);
     } else { fails += 2; }
 
+    // A SYNC WORD INSIDE THE DATA IS STILL DATA, which is not a corner
+    // case: EVERY AmigaDOS sector begins with the sync word TWICE, and
+    // the second one is the first word Paula stores. Storing and
+    // syncing used to be one branch here, so a word that matched the
+    // comparator was never stored -- every sector came out a word short
+    // of where trackdisk expects it, which is a checksum error on every
+    // sector of every disk, and no test that sent ONE sync word could
+    // see it.
+    printf("\nthe second sync word of a sector is stored like any other\n");
+    reset_chip();
+    wr(A_DSKSYNC, 0x4489);
+    wr(A_ADKCON, SET | ADK_FAST | ADK_WORDSYNC);
+    wr(A_DSKLEN, 0x8000 | 4);
+    wr(A_DSKLEN, 0x8000 | 4);
+    clear_seen();
+    send_word(0xAAAA);
+    send_word(0x4489);                  // the sync mark...
+    send_word(0x4489);                  // ...both halves of it
+    send_word(0xDEAD);
+    send_word(0xBEEF);
+    ck("three words stored, not two", words_to_memory.size() >= 3);
+    if (words_to_memory.size() >= 3) {
+        ck16("the second sync word is the first one stored",
+             words_to_memory[0], 0x4489);
+        ck16("then the data", words_to_memory[1], 0xDEAD);
+        ck16("and the rest of it", words_to_memory[2], 0xBEEF);
+    } else { fails += 3; }
+    ck("and DSKSYNC fired for it as well", seen_dsksyn);
+
     // The comparator is a sliding window and finds the sync word at any
     // bit offset, which is the whole point -- the chip has no idea where
     // a word boundary is until it has found one. Send the sync word
@@ -342,25 +399,79 @@ int main(int argc, char **argv) {
     ck("and nothing more is stored", words_to_memory.empty());
 
     printf("\nwriting to the drive\n");
-    reset_chip();
-    words_from_memory = {0xF00D, 0x1234};
-    from_memory_pos = 0;
-    wr(A_DSKDAT, 0xA5A5);               // the first word, written directly
-    wr(A_DSKLEN, 0x8000 | 0x4000 | 2);
-    wr(A_DSKLEN, 0x8000 | 0x4000 | 2);
-    ck("the write gate is open", top->wr_gate);
-    clear_seen();
-    // The shifter starts empty, so the first cell boundary loads DSKDAT;
-    // capture two words' worth and look for the pattern we put there.
-    capture_write_bits(48);
-    bool found = false;
-    for (size_t off = 0; off + 16 <= bits_written.size(); off++) {
-        uint16_t w = 0;
-        for (int i = 0; i < 16; i++) w = (uint16_t)((w << 1) | bits_written[off + i]);
-        if (w == 0xA5A5) found = true;
+    //
+    // EVERY WORD GOES TO THE DISK, IN ORDER, AND NOTHING ELSE DOES.
+    // The first word must be in the shifter when the first cell goes
+    // by -- which is why starting a write fetches one word before
+    // anything is shifted -- and the last must reach the wire before
+    // the length runs out, which is why the length counts words
+    // WRITTEN and not words fetched. Capturing one word and finding it
+    // somewhere in the stream, which is what this used to do, cannot
+    // see either fault: a core that put sixteen cells of stale shifter
+    // first and then dropped the final word passed it.
+    //
+    // AND AT EVERY DMA LATENCY, because the one that matters is the one
+    // where Agnus answers on the clock the cell ticks: the priming load
+    // and the cell's own shift want the same register in the same
+    // clock, and if the shift wins the word is gone. Agnus answers in
+    // the disk slot, at a fixed point in the line, so which clock that
+    // is depends on where the transfer started -- i.e. it is every
+    // clock, over a disk's worth of transfers.
+    for (int delay = 0; delay < CCK_PER_BIT * 2; delay++) {
+        char what[80];
+
+        reset_chip();
+        dma_delay = delay;
+        // THREE words, not two: with two, the priming fetches both and
+        // the boundary never asks for another, so nothing here would
+        // notice a core that fetched one word past the end of the block
+        // -- which is somebody else's memory read and DSKPT left two
+        // bytes too far along.
+        words_from_memory = {0xF00D, 0x1234, 0x5678};
+        from_memory_pos = 0;
+        dma_reads = 0;
+        wr(A_DSKLEN, 0x8000 | 0x4000 | 3);
+        wr(A_DSKLEN, 0x8000 | 0x4000 | 3);
+        if (delay == 0) {
+            ck("the write gate is open", top->wr_gate);
+        }
+        clear_seen();
+        // ...with a couple of cells in hand: the stream starts when
+        // the data arrives, which is not where the cell would have
+        // been without it.
+        capture_write_bits(50 + delay);
+        // The stream starts when the DATA does: cells that go by before
+        // the first word arrives carry nothing, and the word must then
+        // be whole. (Both test words start with a 1, so the first 1 is
+        // the first bit of the data -- and a word that lost a bit off
+        // its front fails this, because what follows the first 1 is
+        // then the wrong 31 bits.)
+        size_t first = 0;
+        while (first < bits_written.size() && !bits_written[first]) {
+            first++;
+        }
+        uint16_t out0 = 0, out1 = 0;
+        for (int i = 0; i < 16; i++) {
+            out0 = (uint16_t)((out0 << 1) | bits_written[first + i]);
+            out1 = (uint16_t)((out1 << 1) | bits_written[first + 16 + i]);
+        }
+        snprintf(what, sizeof(what),
+                 "both words, in order, from the first cell (DMA %d clocks "
+                 "late)", delay);
+        if (out0 != 0xF00D || out1 != 0x1234) {
+            printf("  FAIL %s: got %04x %04x\n", what, out0, out1);
+            fails++;
+        } else {
+            printf("  ok   %s\n", what);
+        }
+        if (delay == 0) {
+            ck("the block finished", seen_dskblk);
+            ck("the write gate closed after the last word", !top->wr_gate);
+            ck16("and exactly three words were fetched, not four",
+                 (uint16_t)dma_reads, 3);
+        }
     }
-    ck("the word in DSKDAT was shifted out MSB first", found);
-    ck("and DMA was asked for more words", from_memory_pos > 0);
+    dma_delay = 0;
 
     // WRDATA must be silent while reading. A chip that put the read
     // shifter on the drive's write pin would be writing to the disk it
