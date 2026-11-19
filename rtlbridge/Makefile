@@ -41,7 +41,7 @@ VFLAGS := --cc -O2 --x-assign fast --x-initial fast -Wall -Wno-fatal \
 CXXFLAGS ?= -O2 -g -fPIC -std=c++17
 CFLAGS   ?= -O2 -g -Wall
 
-CHIPS := cia kbd akiko paulaint
+CHIPS := cia kbd akiko paulaint paulapots
 
 TOP_cia := cia8520
 SRC_cia := $(RTL)/rtl/common/ac_edge.sv \
@@ -59,6 +59,9 @@ SRC_akiko := $(RTL)/rtl/akiko/akiko.sv
 
 TOP_paulaint := paula_int
 SRC_paulaint := $(RTL)/rtl/paula8364/paula_int.sv
+
+TOP_paulapots := paula_pots
+SRC_paulapots := $(RTL)/rtl/paula8364/paula_pots.sv
 
 LIB     := $(BUILD)/libamigachips.a
 SHIMS   := $(foreach c,$(CHIPS),$(BUILD)/$(c)_shim.o)

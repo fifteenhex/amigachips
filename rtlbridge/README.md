@@ -1,0 +1,71 @@
+# rtlbridge — the chips, as a library an emulator can link
+
+Everything else in this repository is checked by testbenches this
+project wrote, which is the weakest evidence there is: a core and a
+testbench written by the same hand agree about the same
+misunderstanding. This directory builds the verilated chips as a plain
+static library with a C header each, so an **emulator** can drive them
+instead — a local `qemu-amiga` tree does, and the testbench becomes
+Kickstart.
+
+    make            # build/libamigachips.a
+    make check      # the bridge's own smoke tests
+    make clean
+
+One archive, not one per chip: each verilated model needs the verilator
+runtime, and two static libraries that each carry a copy of it collide
+at the host's link.
+
+## What is wired
+
+| header | RTL | in qemu-amiga |
+| --- | --- | --- |
+| `amigachips_cia.h` | `rtl/cia8520/cia8520.sv` | `hw/m68k/mos8520.c` — both CIAs of every machine |
+| `amigachips_kbd.h` | `rtl/kbd6570/kbd6570.sv` | `hw/m68k/amiga_kbd.c` — the keyboard MCU |
+| `amigachips_akiko.h` | `rtl/akiko/akiko.sv` | `hw/m68k/cd32_akiko.c` — ID, C2P, NVRAM I²C |
+| `amigachips_paulaint.h` | `rtl/paula8364/paula_int.sv` | `hw/m68k/amiga_custom.c` — every interrupt in the machine |
+| `amigachips_paulapots.h` | `rtl/paula8364/paula_pots.sv` | `hw/m68k/amiga_custom.c` — POTGO/POTGOR, the extra mouse buttons |
+
+## What a host gets wrong
+
+Each header says this for its own chip; these are the shapes the
+mistakes come in, and **every one of them looks like "the chip is dead"
+from the other side.**
+
+* **A clock is not a clock.** The CIA's PHI2 period is *three* model
+  clocks, because the pins go through free-running synchroniser flops;
+  the pure logic blocks (interrupts, pots) need one per host event plus
+  one for registered pins to settle. Clock too few and nothing moves;
+  clock too many and a one-shot fires twice.
+* **Inputs are SAMPLED, not read.** The CIA's ports, the pot pins. A
+  host that sets a pin and reads the register in the same breath reads
+  the previous sample.
+* **Open-collector pins say "I am pulling low"**, never "I am driving
+  high". The wired-AND is the host's: KDAT is the keyboard and the CIA,
+  SDA is Akiko and the EEPROM.
+* **Some sources are levels and some are pulses.** Hold a pulse and the
+  bit comes back the moment software clears it; pulse a level and an
+  interrupt that is still asserted is lost.
+* **Every bus cycle costs a tick**, so anything timed must be driven
+  from one path that also generates the time-derived pins — see the TOD
+  bug in the qemu tree's `AMIGA-RTL-CIA-NOTES.md`.
+
+## What it has found
+
+Faults no testbench in this repository could have found, because the
+witness has no stake in this project's misunderstandings:
+
+* Akiko's identification register was `$C0FFEE00`; CD32 Kickstart
+  compares the second word with `$CAFE`, so it is `$C0CACAFE`. 24
+  passing checks had asserted the wrong one.
+* Akiko's NVRAM lines are **two** registers, data and direction.
+* The keyboard MCU started its next byte while the machine still held
+  KDAT low — a real race, fixed by `ST_ACK_END`, and visible from
+  outside only as a key that repeats for ever.
+
+## Adding a chip
+
+Add its name to `CHIPS` in the Makefile, set `SRC_<chip>` and
+`TOP_<chip>`, write `<chip>_shim.cpp` and `amigachips_<chip>.h`, and
+please a `test_<chip>.c` that checks the **library** — the things a host
+gets wrong — rather than the chip, which `tb/` already does.

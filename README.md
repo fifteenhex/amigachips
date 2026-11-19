@@ -138,25 +138,38 @@ names positions. See
 simulation. That is the largest gap in the project and the only one no
 amount of RTL can close.
 
-**But one chip has now been driven by software that did not come from
-this project.** `rtlbridge/` builds the verilated 8520 as a static
+**But five of these chips are now driven by software that did not come
+from this project.** `rtlbridge/` builds them, verilated, as one static
 library with a plain C interface, and a local qemu-amiga tree calls it
-from its `mos8520` device: the CIAs in those emulated Amigas ARE
-`rtl/cia8520/cia8520.sv`, clocked at PHI2, pin by pin. Kickstart 3.1
-boots on an A500, A500+, A600, A1200, A2000, A3000 and A4000; Workbench
-3.1 boots from floppy, which puts the chip's timers, its TOD counter,
-both ports, the FLAG pin and the interrupt line under trackdisk; and
-Right-Amiga+E opens Workbench's Execute requester, which is the
-keyboard's serial shift register and its acknowledge handshake working
-end to end. It cost nothing measurable: Workbench comes up in 30.3
-seconds against the C model's 30.5.
+from its devices — so in those emulated Amigas:
+
+* both CIAs are `rtl/cia8520/cia8520.sv`, clocked at PHI2, pin by pin;
+* the keyboard is `rtl/kbd6570/kbd6570.sv`, talking to CIA-A over the
+  real KCLK/KDAT handshake rather than a shortcut;
+* every interrupt in the machine goes through
+  `rtl/paula8364/paula_int.sv`, including both CIAs' own — they are two
+  of its fourteen inputs, not a route to the CPU of their own;
+* POTGO, POTGOR and the extra mouse buttons are
+  `rtl/paula8364/paula_pots.sv`;
+* and on a CD32, the identification register, the chunky-to-planar port
+  and the NVRAM's two wires are `rtl/akiko/akiko.sv`.
+
+Kickstart 3.1 boots on an A500, A500+, A600, A1200, A2000, A3000 and
+A4000, and the CD32 reaches its animation. Workbench 3.1 boots from
+floppy, which puts the CIA's timers, its TOD counter, both ports, the
+FLAG pin and the interrupt line under trackdisk; Right-Amiga+E opens
+the Execute requester, which is the keyboard's serial shift register
+and its acknowledge handshake end to end; and holding the right mouse
+button pulls down the menu bar, which is Intuition polling POTGOR every
+frame. It cost nothing measurable: Workbench comes up in 30.4 seconds
+against the C model's 30.5.
 
 That is not hardware, and a testbench this project wrote is still what
-says the chip is *right*. What it adds is a witness with no stake in the
-misunderstanding: Kickstart was written against the real part, and it
+says a chip is *right*. What it adds is a witness with no stake in the
+misunderstanding: Kickstart was written against the real parts, and it
 does not care what this repo believes.
 
-**And it has already found two faults no testbench here could have.**
+**And it has already found three faults no testbench here could have.**
 Akiko's identification register read `$C0FFEE00` — a value that
 circulates and looks right, and which 24 passing checks asserted. CD32
 Kickstart 3.1 settles it at offset `$00665E`: `lea $B80002,a1 ; cmpi.w
@@ -166,7 +179,12 @@ branches away from the Akiko path if it differs, so the register is
 never use the chunky-to-planar port it is named for. The second: that
 port's NVRAM lines are **two** registers, data and direction, and this
 core had only the data one. Both were found in the first hour of having
-the chip answer a real ROM.
+the chip answer a real ROM. The third is a race: the keyboard MCU began
+its next byte while the machine was still holding KDAT low for the
+acknowledge, which no testbench here noticed because every testbench
+released the line the moment it had taken the byte. From outside it
+looks like a key that repeats for ever. `ST_ACK_END` waits for the
+release.
 
 The **Zorro II and III slot** is fully known as well — all 100 pins in
 all four bus modes, and the four drive groups, from the *Zorro III Bus
