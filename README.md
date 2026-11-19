@@ -138,7 +138,7 @@ names positions. See
 simulation. That is the largest gap in the project and the only one no
 amount of RTL can close.
 
-**But five of these chips are now driven by software that did not come
+**But NINE of these chips are now driven by software that did not come
 from this project.** `rtlbridge/` builds them, verilated, as one static
 library with a plain C interface, and a local qemu-amiga tree calls it
 from its devices — so in those emulated Amigas:
@@ -151,40 +151,75 @@ from its devices — so in those emulated Amigas:
   of its fourteen inputs, not a route to the CPU of their own;
 * POTGO, POTGOR and the extra mouse buttons are
   `rtl/paula8364/paula_pots.sv`;
-* and on a CD32, the identification register, the chunky-to-planar port
-  and the NVRAM's two wires are `rtl/akiko/akiko.sv`.
+* on a CD32, the identification register, the chunky-to-planar port
+  and the NVRAM's two wires are `rtl/akiko/akiko.sv`;
+* on an A600 or A1200, the IDE decode, the interrupt latch and the
+  serially read ID are `rtl/gayle/gayle.sv`;
+* on an A3000 or A4000, the `$DE0000` page is `rtl/fatgary/fatgary.sv`
+  and `rtl/ramsey/ramsey.sv`, both of them, together, because they
+  share it;
+* and the A3000's SCSI DMA is `rtl/dmac/dmac_a3000.sv` — the first of
+  these that is a bus MASTER, so the emulator gives it memory and a
+  WD33C93 and the chip drives them.
 
 Kickstart 3.1 boots on an A500, A500+, A600, A1200, A2000, A3000 and
-A4000, and the CD32 reaches its animation. Workbench 3.1 boots from
-floppy, which puts the CIA's timers, its TOD counter, both ports, the
-FLAG pin and the interrupt line under trackdisk; Right-Amiga+E opens
-the Execute requester, which is the keyboard's serial shift register
-and its acknowledge handshake end to end; and holding the right mouse
-button pulls down the menu bar, which is Intuition polling POTGOR every
-frame. It cost nothing measurable: Workbench comes up in 30.4 seconds
-against the C model's 30.5.
+A4000, and the CD32 reaches its animation. **Workbench 3.1 boots three
+ways**: from floppy, which puts the CIA's timers, its TOD counter, both
+ports, the FLAG pin and the interrupt line under trackdisk; from an IDE
+disk on an A1200 through Gayle; and from a SCSI disk on an A3000, every
+byte of the filesystem crossing the Super DMAC's own FIFO two at a
+time. Right-Amiga+E opens the Execute requester, which is the
+keyboard's serial shift register and its acknowledge handshake end to
+end, and holding the right mouse button pulls down the menu bar, which
+is Intuition polling POTGOR every frame. It costs nothing measurable:
+Workbench comes up in 30.4 seconds against the C model's 30.5.
 
 That is not hardware, and a testbench this project wrote is still what
 says a chip is *right*. What it adds is a witness with no stake in the
 misunderstanding: Kickstart was written against the real parts, and it
 does not care what this repo believes.
 
-**And it has already found three faults no testbench here could have.**
-Akiko's identification register read `$C0FFEE00` — a value that
-circulates and looks right, and which 24 passing checks asserted. CD32
-Kickstart 3.1 settles it at offset `$00665E`: `lea $B80002,a1 ; cmpi.w
-#$CAFE,(a1) ; bne` — it compares the second word with `$CAFE` and
-branches away from the Akiko path if it differs, so the register is
-`$C0CACAFE` and this core made a CD32 detect itself as an A1200 and
-never use the chunky-to-planar port it is named for. The second: that
-port's NVRAM lines are **two** registers, data and direction, and this
-core had only the data one. Both were found in the first hour of having
-the chip answer a real ROM. The third is a race: the keyboard MCU began
-its next byte while the machine was still holding KDAT low for the
-acknowledge, which no testbench here noticed because every testbench
-released the line the moment it had taken the byte. From outside it
-looks like a key that repeats for ever. `ST_ACK_END` waits for the
-release.
+**And it has already found seven faults no testbench here could have.**
+Three of them are the kind a single chip can hide:
+
+* Akiko's identification register read `$C0FFEE00` — a value that
+  circulates and looks right, and which 24 passing checks asserted.
+  CD32 Kickstart 3.1 settles it at offset `$00665E`: `lea $B80002,a1 ;
+  cmpi.w #$CAFE,(a1) ; bne`, so the register is `$C0CACAFE` and this
+  core made a CD32 detect itself as an A1200 and never use the
+  chunky-to-planar port it is named for.
+* That port's NVRAM lines are **two** registers, data and direction,
+  and this core had only the data one.
+* The keyboard MCU began its next byte while the machine was still
+  holding KDAT low for the acknowledge — a race no testbench here
+  noticed, because every one of them released the line the moment it
+  had taken the byte. From outside it looks like a key that repeats
+  for ever. `ST_ACK_END` waits for the release.
+
+Two are about chips that SHARE something, which is a question a
+per-chip testbench cannot ask at all:
+
+* **Ramsey answered Fat Gary's `$DE0002`.** Both its registers are at
+  odd addresses and its core took `addr[23:1]`, so it decoded the byte
+  below each of them — and `$DE0002` is the A3000's hard-rekick flag,
+  which is Gary's. A0 is pin 19 in Ramsey's own pin table and had
+  never been plumbed.
+* **Fat Gary could not say when it was answering**, so its pad layer
+  drove its one data pin for every read in the `$DE` page, Ramsey's
+  registers included. It has a `dout_oe` now, as Agnus, Denise and
+  Paula do.
+
+And two are the Super DMAC's, found while wiring it:
+
+* **Nine of its eleven A3000 register offsets were wrong**, transcribed
+  from the Linux driver's struct instead of counted out of it — and its
+  testbench was transcribed from the same reading, so the two agreed.
+  Twenty passing checks over a map no driver could use.
+* **It decoded the WD33C93's two registers exactly**, where the real
+  part has no A1 at all: it selects that chip for a whole window and
+  the board wires A1 to its register select. `scsi.device` writes SASR
+  at `$49`, so the machine hung at a black screen waiting for an
+  interrupt it could not acknowledge.
 
 The **Zorro II and III slot** is fully known as well — all 100 pins in
 all four bus modes, and the four drive groups, from the *Zorro III Bus
