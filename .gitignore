@@ -1,2 +1,3 @@
 obj_*/
 *.log
+rtlbridge/build/

@@ -138,6 +138,24 @@ names positions. See
 simulation. That is the largest gap in the project and the only one no
 amount of RTL can close.
 
+**But one chip has now been driven by software that did not come from
+this project.** `rtlbridge/` builds the verilated 8520 as a static
+library with a plain C interface, and a local qemu-amiga tree calls it
+from its `mos8520` device: the CIAs in those emulated Amigas ARE
+`rtl/cia8520/cia8520.sv`, clocked at PHI2, pin by pin. Kickstart 3.1
+boots on an A500, A500+, A600, A1200, A2000, A3000 and A4000; Workbench
+3.1 boots from floppy, which puts the chip's timers, its TOD counter,
+both ports, the FLAG pin and the interrupt line under trackdisk; and
+Right-Amiga+E opens Workbench's Execute requester, which is the
+keyboard's serial shift register and its acknowledge handshake working
+end to end. It cost nothing measurable: Workbench comes up in 30.3
+seconds against the C model's 30.5.
+
+That is not hardware, and a testbench this project wrote is still what
+says the chip is *right*. What it adds is a witness with no stake in the
+misunderstanding: Kickstart was written against the real part, and it
+does not care what this repo believes.
+
 The **Zorro II and III slot** is fully known as well — all 100 pins in
 all four bus modes, and the four drive groups, from the *Zorro III Bus
 Specification* — so a backplane can be built even where the controller
