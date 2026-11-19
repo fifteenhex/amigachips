@@ -29,6 +29,7 @@ at the host's link.
 | `amigachips_paulauart.h` | `rtl/paula8364/paula_uart.sv` | `hw/m68k/amiga_custom.c` — SERPER/SERDAT/SERDATR, bit by bit |
 | `amigachips_blitter.h` | `rtl/agnus8367/agnus_blitter.sv` | `hw/m68k/amiga_custom.c` — every area blit the machine does |
 | `amigachips_gayle.h` | `rtl/gayle/gayle.sv` | `hw/ide/gayle.c` — the A600/A1200 IDE decode, interrupt and ID |
+| `amigachips_gary.h` | `rtl/gary5719/gary5719.sv` | `hw/m68k/amiga.c` — the A500/A2000 overlay decision, and a map check |
 | `amigachips_mobo.h` | `rtl/fatgary/fatgary.sv` + `rtl/ramsey/ramsey.sv` | `hw/m68k/amiga_mobo.c` — the A3000/A4000 `$DE0000` page |
 | `amigachips_dmac.h` | `rtl/dmac/dmac_a3000.sv` | `hw/m68k/a3000_sdmac.c` — the A3000's SCSI DMA |
 
@@ -56,6 +57,12 @@ from the other side.**
   TXD pin and a bit rate; the shim is a UART too, framing those bits
   into bytes and taking its period from the same SERPER -- which is
   what a null-modem cable with both ends set the same amounts to.
+* **A DECODER cannot be routed through, so ask it instead.** QEMU
+  resolves an address through its own memory regions long before a
+  device sees it; what Gary can still do is answer "what is this
+  address?" -- which lets a host check its map against the chip -- and
+  decide the one thing that is a decision rather than a route: whether
+  the ROM is over address 0.
 * **A bus MASTER needs a board, not a bus.** The Super DMAC starts
   cycles rather than answering them, so its host supplies memory and a
   WD33C93 as callbacks — and holds the DMA address counter, which is

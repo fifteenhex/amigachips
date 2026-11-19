@@ -39,6 +39,7 @@ VFLAGS := --cc -O2 --x-assign fast --x-initial fast -Wall -Wno-fatal \
           -I$(RTL)/rtl/akiko -I$(RTL)/rtl/paula8364 \
           -I$(RTL)/rtl/gayle -I$(RTL)/rtl/fatgary -I$(RTL)/rtl/ramsey \
           -I$(RTL)/rtl/dmac -I$(RTL)/rtl/agnus8367 \
+          -I$(RTL)/rtl/gary5719 \
           $(RTL)/rtl/amigachips.vlt
 
 CXXFLAGS ?= -O2 -g -fPIC -std=c++17
@@ -46,7 +47,7 @@ CFLAGS   ?= -O2 -g -Wall
 
 # THE VERILATED MODELS, one per top-level module...
 MODELS_L := cia kbd akiko paulaint paulapots paulafloppy paulauart \
-            blitter gayle fatgary ramsey dmac
+            blitter gayle gary fatgary ramsey dmac
 
 # ...and the SHIMS, which are usually one per model and are not always:
 # Fat Gary and Ramsey share the $00DE0000 register page and a host
@@ -54,7 +55,7 @@ MODELS_L := cia kbd akiko paulaint paulapots paulafloppy paulauart \
 # they have one shim between them. MOD_<shim> names the models a shim
 # needs headers for; it defaults to the shim's own name.
 SHIMS_L := cia kbd akiko paulaint paulapots paulafloppy paulauart \
-           blitter gayle mobo dmac
+           blitter gayle gary mobo dmac
 MOD_mobo := fatgary ramsey
 
 TOP_cia := cia8520
@@ -93,6 +94,9 @@ GEN_paulafloppy := -GCCK_PER_BIT_FAST=$(CCK_PER_BIT_FAST) \
 
 TOP_paulauart := paula_uart
 SRC_paulauart := $(RTL)/rtl/paula8364/paula_uart.sv
+
+TOP_gary := gary5719
+SRC_gary := $(RTL)/rtl/gary5719/gary5719.sv
 
 TOP_blitter := agnus_blitter
 SRC_blitter := $(RTL)/rtl/agnus8367/agnus_blitter.sv
