@@ -28,6 +28,8 @@ at the host's link.
 | `amigachips_paulafloppy.h` | `rtl/paula8364/paula_floppy.sv` | `hw/m68k/amiga_custom.c` — the disk bit engine, DSKSYNC, ADKCON |
 | `amigachips_paulauart.h` | `rtl/paula8364/paula_uart.sv` | `hw/m68k/amiga_custom.c` — SERPER/SERDAT/SERDATR, bit by bit |
 | `amigachips_blitter.h` | `rtl/agnus8367/agnus_blitter.sv` | `hw/m68k/amiga_custom.c` — every area blit the machine does |
+| `amigachips_copper.h` | `rtl/agnus8367/agnus_copper.sv` | `hw/m68k/amiga_custom.c` — the display list, walked a frame at a time |
+| `amigachips_paulaaudio.h` | `rtl/paula8364/paula_audio.sv` | `hw/m68k/amiga_custom.c` — four channels, mixed on the chip's own pins |
 | `amigachips_gayle.h` | `rtl/gayle/gayle.sv` | `hw/ide/gayle.c` — the A600/A1200 IDE decode, interrupt and ID |
 | `amigachips_gary.h` | `rtl/gary5719/gary5719.sv` | `hw/m68k/amiga.c` — the A500/A2000 overlay decision, and a map check |
 | `amigachips_mobo.h` | `rtl/fatgary/fatgary.sv` + `rtl/ramsey/ramsey.sv` | `hw/m68k/amiga_mobo.c` — the A3000/A4000 `$DE0000` page |
@@ -120,6 +122,24 @@ witness has no stake in this project's misunderstandings:
   drove its data pin for every read in the `$DE` page — Ramsey's
   registers included. It has a `dout_oe` now, like Agnus, Denise and
   Paula.
+
+## What it costs
+
+Two of these run on a free-running clock rather than on bus cycles, so
+"that would be too slow" is a question with an answer rather than an
+opinion. Both tests print theirs:
+
+| | measured |
+| --- | --- |
+| the copper, a frame | **3.7 ms** — 18% of a core at 50 Hz |
+| the audio, a second of four channels at the fastest period | **580 ms** — 58% of a core, and nothing at all while silent |
+
+Both numbers are after the obvious halving, and the halving is the same
+trick in both: **look at what the enable actually is.** The copper's
+WAIT can only land on an even colour clock, so the beam is walked two
+at a time; the audio block uses `cck` only as a level, never an edge,
+so the enable is held high and every clock is a colour clock. Neither
+changes a state the chip goes through.
 
 ## Adding a chip
 

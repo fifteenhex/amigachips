@@ -138,7 +138,7 @@ names positions. See
 simulation. That is the largest gap in the project and the only one no
 amount of RTL can close.
 
-**But THIRTEEN of these chips are now driven by software that did not
+**But FIFTEEN of these chips are now driven by software that did not
 come from this project.** `rtlbridge/` builds them, verilated, as one
 static library with a plain C header each, and a local qemu-amiga tree
 calls it from its devices — so in those emulated Amigas:
@@ -157,6 +157,10 @@ calls it from its devices — so in those emulated Amigas:
   time at the rate SERPER asks for;
 * **every area blit** is `rtl/agnus8367/agnus_blitter.sv`, which is
   every window border and every icon on a Workbench screen;
+* **the display list** is `rtl/agnus8367/agnus_copper.sv`, walked a
+  frame of beam positions at a time, with the real WAIT comparison;
+* **the four audio channels** are `rtl/paula8364/paula_audio.sv`, and
+  the CD32's boot chime comes out of them;
 * on an A600 or A1200, the IDE decode, the interrupt latch and the
   serially read ID are `rtl/gayle/gayle.sv`;
 * on an A3000 or A4000, the `$DE0000` page is
@@ -170,7 +174,9 @@ calls it from its devices — so in those emulated Amigas:
   emulator's memory map is the one it decodes.
 
 Kickstart 3.1 boots on an A500, A500+, A600, A1200, A2000, A3000 and
-A4000, and the CD32 reaches its animation. **Workbench 3.1 boots three
+A4000, and the CD32 reaches its animation — which is a copper-driven
+display with a chime under it, so that screen alone is three of these
+chips at once. **Workbench 3.1 boots three
 ways**: from floppy, from an IDE disk on an A1200 through Gayle, and
 from a SCSI disk on an A3000 with every byte crossing the Super DMAC's
 FIFO. Right-Amiga+E opens the Execute requester, which is the
@@ -178,6 +184,17 @@ keyboard's shift register and its acknowledge handshake end to end;
 holding the right mouse button pulls down the menu bar, which is
 Intuition polling POTGOR every frame; and a character poked straight
 into SERPER and SERDAT comes out of the host's serial log.
+
+**And two of them answer "that would be too slow" with a number.** The
+copper and the audio run on a free clock rather than on bus cycles,
+and their bridge tests print what they cost: **3.7 ms a frame** for
+the copper (18% of a core at 50 Hz) and **580 ms a second** for four
+channels at the fastest period the hardware allows (58% of a core, and
+nothing at all while the machine is silent). Both are half what they
+first measured, and the halving came from reading what the enable
+actually is in each case — a copper WAIT can only land on an even
+colour clock, and the audio block uses `cck` as a level and never as
+an edge, so it can be held high.
 
 That is not hardware, and a testbench this project wrote is still what
 says a chip is *right*. What it adds is a witness with no stake in the

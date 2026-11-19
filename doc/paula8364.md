@@ -183,6 +183,31 @@ minimig's channel carries a `silence` workaround for repeat lengths of
 is not reproduced here: real hardware with AUDxLEN of 1 plays a
 one-word loop, and AUDxLEN of 0 means 65536 words.
 
+## Audio, in an emulator
+
+The four channels are wired into qemu-amiga through
+`rtlbridge/amigachips_paulaaudio.h`, and the host plays Agnus's part:
+there is no memory port on this block, so a channel raises its DMA
+request and the word arrives as a write to AUDxDAT, with `dma_special`
+asking for the pointer to be reloaded. The emulator advances the model
+from its audio callback — one output frame is
+3546895/44100 ≈ 80 colour clocks — and reads `left` and `right` off
+the pins.
+
+**What a second of sound costs was measured**: `test_paulaaudio.c`
+runs four channels at the fastest period the hardware allows for a
+second of colour clocks and times it at about **580 ms**, which is
+58% of a core while something is making a noise and nothing at all
+while it is not. Half of that saving is one line in the shim: every
+use of `cck` in this block is a LEVEL, never an edge, so the enable
+can be held high and every clock is a colour clock — the same
+sequence of states for a quarter of the work the testbench does.
+
+The CD32's boot chime comes out of it, which is the end-to-end test:
+`audio.device` hand-feeds one word with the channel's DMA off and
+relies on the AUDx interrupt — the state machine's, not a timer's —
+to switch DMA on race-free.
+
 ## The interrupt controller
 
 Every interrupt in an Amiga arrives here and leaves as three pins.

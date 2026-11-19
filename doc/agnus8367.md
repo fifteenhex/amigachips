@@ -328,6 +328,20 @@ the fill — a fill can turn an all-zero minterm result into a solid
 word, and a core that took BZERO before it would report "nothing there"
 about a word it had just filled.
 
+**And in qemu-amiga the copper runs the display.** The emulator walks a
+frame's worth of beam positions past the chip and journals every MOVE
+with the line it happened on, which is what a renderer needs to replay
+a list that changes the palette half way down the screen. It replaces a
+C copper that executed the whole list at the vertical blank with every
+WAIT considered satisfied, so horizontal effects did not render at all.
+
+**What it costs was measured, not guessed**: a frame is 312 lines of
+113 steps — two colour clocks a step, which is the chip's own
+resolution, because a WAIT can only land on an even colour clock — and
+`rtlbridge/test_copper.c` times that at about **3.7 ms a frame**, under
+a fifth of a core at 50 Hz. The measurement is in the test so that the
+next person to wonder does not have to guess either.
+
 ## Fill mode
 
 **FILL turns outlines into solid shapes**, and it is one XOR chain:
