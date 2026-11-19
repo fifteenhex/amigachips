@@ -179,8 +179,19 @@ int main(int argc, char **argv) {
     ck("and just before it, nothing is fetched", !top->display_window);
     at(0x80, 0xD0);                      // DDFSTOP
     ck("the fetch window is still open at DDFSTOP", top->display_window);
-    at(0x80, 0xD1);
-    ck("and shut past it", !top->display_window);
+    /*
+     * AND TO THE END OF THAT GROUP. DDFSTOP names the group the fetch
+     * ends IN: a word period is eight colour clocks and every plane
+     * takes a slot in each, so a window that shut on DDFSTOP itself
+     * would give the first plane its last word and leave the others
+     * short. The published arithmetic for a 320-pixel screen --
+     * ($D0 - $38) / 8 + 1 = 20 words a plane -- is the count that
+     * needs the group to finish.
+     */
+    at(0x80, 0xD7);
+    ck("and to the end of that group", top->display_window);
+    at(0x80, 0xD8);
+    ck("and shut after it", !top->display_window);
     // ...and the width of it is what makes a standard display: $38 to
     // $D0 is 152 colour clocks, and a lores word is 8 of them, so
     // twenty words a plane -- 320 lores pixels, the display window's
@@ -218,10 +229,64 @@ int main(int argc, char **argv) {
     ck("at $18 the fetch window is open", top->display_window);
     at(0x80, 0xD7);
     ck("and still open one clock before $D8", top->display_window);
+    /*
+     * AND AT $D8 ITSELF, because $D8 is a DDFSTOP a real machine
+     * uses: it is the standard value for a 640-pixel hires screen,
+     * and that screen fetches ($D8 - $38) / 4 + 1 = 41 words a plane.
+     * A limit that shut ON $D8 would lose that last group -- forty
+     * words, and a picture that slides a word sideways on every line
+     * down the screen, which is exactly what Workbench did when this
+     * chip was first asked to fetch for an emulator.
+     *
+     * The limit ends where the GROUP does, as DDFSTOP's own does.
+     */
     at(0x80, 0xD8);
-    ck("at $D8 it is shut", !top->display_window);
-    at(0x80, 0xF0);
-    ck("and stays shut, whatever DDFSTOP says", !top->display_window);
+    ck("at $D8 it is open, because $D8 is a DDFSTOP a machine uses",
+       top->display_window);
+    at(0x80, 0xDF);
+    ck("and to the end of that group", top->display_window);
+    at(0x80, 0xE0);
+    ck("and shut after it", !top->display_window);
+
+    /*
+     * AND HIRES FETCHES ONE GROUP MORE THAN THE ARITHMETIC SUGGESTS.
+     * The published counts are not symmetrical: lores is
+     * (DDFSTOP - DDFSTRT) / 8 + 1 words a plane, hires is
+     * (DDFSTOP - DDFSTRT) / 4 + TWO. The standard 640-pixel screen,
+     * $38 to $D8, is 42 words a plane -- and a core that stopped at
+     * the group count gives 41, which is a word short on every line
+     * and a picture that slides sideways down the screen, which is
+     * exactly what Workbench did when this chip was first asked to
+     * fetch for an emulator.
+     *
+     * DDFSTOP is $C4 here and neither $D8 nor a multiple of eight,
+     * for two reasons: the HARD limit is not what the test reads
+     * (with $D8 the two ends coincide), and the two modes' ends are
+     * distinct -- lores stops at $C7, where the eight-clock group
+     * ends, and hires runs to $CB, a four-clock group further.
+     */
+    wr(A_DDFSTRT, 0x0038);
+    wr(A_DDFSTOP, 0x00C4);
+    top->hires = 1; top->eval();
+    at(0x80, 0xC4);
+    ck("hires: the window is open at DDFSTOP", top->display_window);
+    at(0x80, 0xC7);
+    ck("and to the end of that group", top->display_window);
+    at(0x80, 0xCB);
+    ck("and through the group after it, which hires gets",
+       top->display_window);
+    at(0x80, 0xCC);
+    ck("and no further", !top->display_window);
+    top->hires = 0; top->eval();
+    at(0x80, 0xC7);
+    ck("in lores the window ends with DDFSTOP's own group",
+       top->display_window);
+    at(0x80, 0xC8);
+    ck("and the extra group is hires' alone", !top->display_window);
+
+    /* ...and back to the whole line, for the limits that follow. */
+    wr(A_DDFSTRT, 0x0000);
+    wr(A_DDFSTOP, 0x00FF);
 
     top->hard_disable = 1; top->eval();
     at(0x80, 0x10);

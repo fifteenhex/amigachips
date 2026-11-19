@@ -47,7 +47,9 @@ CFLAGS   ?= -O2 -g -Wall
 
 # THE VERILATED MODELS, one per top-level module...
 MODELS_L := cia kbd akiko paulaint paulapots paulafloppy paulauart \
-            blitter copper colortable denise amber gayle gary budgie \
+            blitter copper bpldma dmaslots colortable denise amber gayle \
+            gary \
+            budgie \
             fatgary ramsey \
             dmac paulaaudio
 
@@ -57,10 +59,12 @@ MODELS_L := cia kbd akiko paulaint paulapots paulafloppy paulauart \
 # they have one shim between them. MOD_<shim> names the models a shim
 # needs headers for; it defaults to the shim's own name.
 SHIMS_L := cia kbd akiko paulaint paulapots paulafloppy paulauart \
-           blitter copper colortable denise amber gayle gary budgie mobo \
+           blitter copper bpldma colortable denise amber gayle gary budgie \
+           mobo \
            dmac \
            paulaaudio
 MOD_mobo := fatgary ramsey
+MOD_bpldma := bpldma dmaslots
 
 TOP_cia := cia8520
 SRC_cia := $(RTL)/rtl/common/ac_edge.sv \
@@ -129,6 +133,15 @@ GEN_colortable := -GAGA=1
 TOP_paulaaudio := paula_audio
 SRC_paulaaudio := $(RTL)/rtl/paula8364/paula_audio.sv \
                   $(RTL)/rtl/paula8364/paula_audio_channel.sv
+
+# THE FETCH RATE IS THE SLOT ALLOCATOR'S, not the fetch engine's, so
+# the shim carries both models and wires them together the way the
+# chip level does: agnus_bpldma asks and agnus_dma grants.
+TOP_bpldma := agnus_bpldma
+SRC_bpldma := $(RTL)/rtl/agnus8367/agnus_bpldma.sv
+
+TOP_dmaslots := agnus_dma
+SRC_dmaslots := $(RTL)/rtl/agnus8367/agnus_dma.sv
 
 TOP_copper := agnus_copper
 SRC_copper := $(RTL)/rtl/agnus8367/agnus_copper.sv

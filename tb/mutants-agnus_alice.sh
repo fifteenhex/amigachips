@@ -44,18 +44,18 @@ s = s.replace("    parameter int CHIP_RAM_512K = 4,", "    parameter int CHIP_RA
 # ---- the fourth BPU bit --------------------------------------------------
 
 mutate "the fourth BPU bit is ignored" agnus8367/agnus8367.sv '
-s = s.replace("            bpu_q <= {(AGA != 0) ? reg_din[4] : 1\x27b0, reg_din[14:12]};",
-              "            bpu_q <= {1\x27b0, reg_din[14:12]};")
+s = s.replace("            bpu_q   <= {(AGA != 0) ? reg_din[4] : 1\x27b0, reg_din[14:12]};",
+              "            bpu_q   <= {1\x27b0, reg_din[14:12]};")
 '
 
 mutate "the fourth BPU bit is taken from the wrong place" agnus8367/agnus8367.sv '
-s = s.replace("            bpu_q <= {(AGA != 0) ? reg_din[4] : 1\x27b0, reg_din[14:12]};",
-              "            bpu_q <= {(AGA != 0) ? reg_din[11] : 1\x27b0, reg_din[14:12]};")
+s = s.replace("            bpu_q   <= {(AGA != 0) ? reg_din[4] : 1\x27b0, reg_din[14:12]};",
+              "            bpu_q   <= {(AGA != 0) ? reg_din[11] : 1\x27b0, reg_din[14:12]};")
 '
 
 mutate "the BPU field is read one bit low" agnus8367/agnus8367.sv '
-s = s.replace("            bpu_q <= {(AGA != 0) ? reg_din[4] : 1\x27b0, reg_din[14:12]};",
-              "            bpu_q <= {(AGA != 0) ? reg_din[4] : 1\x27b0, reg_din[13:11]};")
+s = s.replace("            bpu_q   <= {(AGA != 0) ? reg_din[4] : 1\x27b0, reg_din[14:12]};",
+              "            bpu_q   <= {(AGA != 0) ? reg_din[4] : 1\x27b0, reg_din[13:11]};")
 '
 
 # ---- eight planes --------------------------------------------------------
@@ -117,21 +117,34 @@ mutate "the memory is never released" agnus8367/agnus_bpldma.sv '
 s = s.replace("    assign dma_more = ~last_word;", "    assign dma_more = 1\x27b1;")
 '
 
-mutate "a fetch interrupted by the window closing never finishes" agnus8367/agnus_bpldma.sv '
-s = s.replace("""            dma_req <= display_window;
-
-            if (dma_ack) begin""",
-"""            dma_req <= display_window;
-
-            if (dma_ack && display_window) begin""")
-'
-
+# NOT MUTATED, AND IT USED TO BE: "a fetch interrupted by the window
+# closing never finishes", which qualified the engine's `if (dma_ack)`
+# with `display_window`. It stopped being observable when the fetch
+# window was corrected to close at the end of DDFSTOP's GROUP rather
+# than on DDFSTOP itself (see agnus_bpldma.sv), because a slot is
+# granted by its RANK within the group and the ranks that reach the
+# group's last colour clock are the seventh and eighth -- so with the
+# two to six planes this model can feed, the last slot of the window
+# comes several colour clocks before the window shuts and every fetch
+# granted inside it finishes inside it.
+#
+# The configuration that would reach it is EIGHT lores planes with
+# 64-bit fetches, where the eighth rank is granted on the window's
+# last colour clock. This model cannot run that without reporting
+# `mem_overrun`: its memory interface is 16 bits where Alice's is 32,
+# so a wide fetch spills into the following slot and the allocator
+# grants that slot to the next plane. The bus width is a property of
+# the PINS, which this project has deferred -- the same deferral the
+# FMODE tests are written around. It is recorded here rather than left
+# as an uncovered mutation, which would say the testbench was weak
+# when what is missing is the bus.
+#
 # NOT MUTATED: there is no "keep asking until the fetch finishes" term
 # in the request, because the chip level already holds the memory
 # selected for the whole of a wide fetch -- `c_bpl & bpl_dma_more` --
 # and the two mutations above cover that. A term in the request as well
 # would be the same decision twice and no mutation could contradict it.
-# The property is tested instead, with DDFSTOP off a fetch boundary.
+# The property is tested instead, in tb_agnus_alice.cpp.
 
 mutate "the chip level ignores dma_more" agnus8367/agnus8367.sv '
 s = s.replace("            c_bpl <= c_bpl & bpl_dma_more;", "            c_bpl <= 1\x27b0;")

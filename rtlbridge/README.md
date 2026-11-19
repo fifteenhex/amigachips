@@ -30,7 +30,9 @@ at the host's link.
 | `amigachips_blitter.h` | `rtl/agnus8367/agnus_blitter.sv` | `hw/m68k/amiga_custom.c` — every area blit the machine does |
 | `amigachips_copper.h` | `rtl/agnus8367/agnus_copper.sv` | `hw/m68k/amiga_custom.c` — the display list, walked a frame at a time |
 | `amigachips_paulaaudio.h` | `rtl/paula8364/paula_audio.sv` | `hw/m68k/amiga_custom.c` — four channels, mixed on the chip's own pins |
+| `amigachips_bpldma.h` | `rtl/agnus8367/agnus_bpldma.sv` + `rtl/agnus8367/agnus_dma.sv` | `hw/m68k/amiga_custom.c` — every bitplane word on the screen, fetched in the chip's own slots |
 | `amigachips_colortable.h` | `rtl/denise8362/denise_colortable.sv` | `hw/m68k/amiga_custom.c` — every pixel's colour, EHB and HAM included |
+| `amigachips_amber.h` | `rtl/amber/amber.sv` | `hw/m68k/amiga_custom.c` — the A3000's line doubler, on the way to the monitor |
 | `amigachips_gayle.h` | `rtl/gayle/gayle.sv` | `hw/ide/gayle.c` — the A600/A1200 IDE decode, interrupt and ID |
 | `amigachips_gary.h` | `rtl/gary5719/gary5719.sv` | `hw/m68k/amiga.c` — the A500/A2000 overlay decision, and a map check |
 | `amigachips_budgie.h` | `rtl/budgie/budgie.sv` | `hw/m68k/amiga.c` — the same, on an A1200 |
@@ -135,7 +137,7 @@ witness has no stake in this project's misunderstandings:
 
 ## What it costs
 
-Two of these run on a free-running clock rather than on bus cycles, so
+Several of these run on a free-running clock rather than on bus cycles, so
 "that would be too slow" is a question with an answer rather than an
 opinion. Both tests print theirs:
 
@@ -145,6 +147,7 @@ opinion. Both tests print theirs:
 | the audio, a second of four channels at the fastest period | **580 ms** — 58% of a core, and nothing at all while silent |
 | the colour table, a frame: the whole table once a line | **0.3 ms** — 1.5% of a core |
 | the colour table, a frame of HAM, pixel by pixel | **7.7 ms** — 38% of a core, and only on a HAM screen |
+| the bitplane fetch, a frame of three planes | **11.3 ms** — 57% of a core at 50 Hz |
 | the WHOLE of Denise, a frame of 640x256 pixels | **27.6 ms** — 138% of a core at 50 Hz |
 | the whole of Denise, 320x256 with five planes | **17.1 ms** — 86% of a core |
 

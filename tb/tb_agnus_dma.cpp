@@ -23,6 +23,7 @@
 #include "Vagnus_dma.h"
 #include "verilated.h"
 #include <cstdio>
+#include <cstring>
 #include <cstdint>
 
 static Vagnus_dma *top;
@@ -68,6 +69,11 @@ static void reset_chip() {
     top->hpos = 0; top->display_window = 0;
     top->dsk_req = 0; top->aud_req = 0; top->spr_req = 0;
     top->bpl_req = 0; top->cop_req = 0; top->blt_req = 0; top->cpu_req = 0;
+    // HOW MANY PLANES THE DISPLAY HAS, which is what decides how many
+    // slots of each group the bitplanes take: four in lores fit in the
+    // four even slots of each eight and cost the CPU nothing, six
+    // spill onto two odd ones and halve it.
+    top->bpu = 4; top->hires = 0;
     top->blt_busy = 0; top->blt_zero = 0;
     clk1(false); clk1(false);
     top->rst = 0; clk1(false);
@@ -146,11 +152,61 @@ int main(int argc, char **argv) {
     // display_window is held open across the whole line, so the
     // bitplanes get every even slot left after the fixed groups. What
     // bounds it to 80 in a real machine is DDFSTRT/DDFSTOP.
-    ck("the bitplanes take every remaining even slot", n_bpl > 50);
+    /*
+     * FOUR PLANES IN LORES TAKE THE FOUR EVEN SLOTS of each group of
+     * eight, and that is the whole of their appetite: one word per
+     * plane per word period. A display that took every even slot in
+     * the fetch window would fetch four times the data it needs,
+     * which is invisible until something counts the words.
+     */
+    ck("four lores planes take four slots of every eight", n_bpl > 50);
     // 227 colour clocks means 113 odd ones, and every one of them is
     // the CPU's. This is the behaviour that makes a 4-bitplane lores
     // display cost the CPU nothing.
     ckint("and the 68000 gets every odd slot", n_cpu, 113);
+
+    /*
+     * ONE PLANE TAKES ONE SLOT IN EIGHT, which is the count that
+     * makes a line twenty words wide rather than seventy-six, and SIX
+     * take six -- two of them odd, which is what halves the CPU's
+     * share. Both counts are the manual's, in text; where in the
+     * group they sit is Figure 6-9's and is an open question.
+     */
+    for (int planes = 1; planes <= 6; planes++) {
+        char what[80];
+        int got = 0, cpu = 0;
+
+        reset_chip();
+        wr(A_DMACON, SET | DMAEN | BPLEN);
+        top->bpu = planes;
+        top->display_window = 1;
+        top->bpl_req = 1; top->cpu_req = 1;
+        /*
+         * FOUR GROUPS OF EIGHT, past the fixed slots: refresh, the
+         * disk, the audio and the sprites own the start of a line and
+         * outrank a display, so a window that started at colour clock
+         * zero would count their slots as missing bitplane ones. A
+         * real DDFSTRT of $38 is colour clock 56, which is past them.
+         */
+        for (int h = 64; h < 96; h++) {
+            at(h);
+            if (top->bpl_ack) got++;
+            if (top->cpu_ack) cpu++;
+        }
+        snprintf(what, sizeof(what),
+                 "%d plane%s: %d slots in thirty-two colour clocks",
+                 planes, planes == 1 ? "" : "s", planes * 4);
+        ckint(what, got, planes * 4);
+        if (planes == 4) {
+            ckint("and with four, the CPU still has every odd slot",
+                  cpu, 16);
+        }
+        if (planes == 6) {
+            ckint("with six, half as many", cpu, 8);
+        }
+        top->bpl_req = 0; top->cpu_req = 0;
+    }
+    top->bpu = 4;
 
     // With the copper asking as well, it takes them instead -- it
     // outranks the 68000.

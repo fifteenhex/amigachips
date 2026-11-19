@@ -66,6 +66,11 @@ module agnus_bpldma #(
     input  var logic         line_end,     // last colour clock of a line
     input  var logic [3:0]   bpu,          // BPLCON0 bits 14..12
 
+    // BPLCON0's HIRES, which decides how long a word period is: four
+    // colour clocks instead of eight. The engine needs it to know
+    // where the last fetch group ends.
+    input  var logic         hires,
+
     // One fetch per grant on OCS and ECS; on AGA a fetch can be two or
     // four words, and `dma_more` says the slot is not finished with the
     // memory yet.
@@ -332,7 +337,28 @@ module agnus_bpldma #(
     wire [8:0] ddf_start = {1'b0, ddfstrt};
     wire [8:0] ddf_stop  = {1'b0, ddfstop};
 
-    wire ddf_in = (hpos >= ddf_start) & (hpos <= ddf_stop);
+    // THE LAST GROUP FINISHES. DDFSTOP names the group the fetch ends
+    // IN, not the last colour clock of it: a word period is eight
+    // colour clocks in lores and four in hires, and every plane takes
+    // a slot in each of them. Closing the window on DDFSTOP itself
+    // gives the first plane its word and leaves the others without
+    // one, so a three-plane screen comes out two words short on every
+    // line -- and the published arithmetic for a 320-pixel display,
+    // ($D0 - $38) / 8 + 1 = 20 words a plane, is exactly the count
+    // that needs the group to finish.
+    //
+    // AND HIRES FETCHES ONE GROUP MORE THAN THE ARITHMETIC SUGGESTS.
+    // The published word counts are not symmetrical: a lores display
+    // is (DDFSTOP - DDFSTRT) / 8 + 1 words a plane and a hires one is
+    // (DDFSTOP - DDFSTRT) / 4 + TWO. The standard 640-pixel screen
+    // -- $38 to $D8 -- is 42 words by that rule and 41 by the group
+    // count, and 41 is a word short on every line: the picture slides
+    // sideways as it goes down the screen, which is what Workbench
+    // looked like when this chip first fetched for an emulator.
+    wire [8:0] ddf_last = hires ? ({ddf_stop[8:2], 2'b11} + 9'd4)
+                                : {ddf_stop[8:3], 3'b111};
+
+    wire ddf_in = (hpos >= ddf_start) & (hpos <= ddf_last);
 
     // ---- THE HARDWARE LIMITS, and HARDDIS ------------------------------------
     //
@@ -357,7 +383,17 @@ module agnus_bpldma #(
     localparam logic [8:0] HARD_DDF_START = 9'h18;
     localparam logic [8:0] HARD_DDF_STOP  = 9'hD8;
 
-    wire hard_in = (hpos >= HARD_DDF_START) & (hpos < HARD_DDF_STOP);
+    // THE HARD LIMIT ENDS WHERE A GROUP DOES, for the same reason
+    // DDFSTOP does: it names the last group a fetch may start in, not
+    // the last colour clock of it. Cutting it mid-group gives the
+    // first plane its word and leaves the others short, which on a
+    // 640-pixel screen with DDFSTOP at the limit is a word a line --
+    // and a word a line is a picture that slides sideways as it goes
+    // down the screen.
+    wire [8:0] hard_last = hires ? ({HARD_DDF_STOP[8:2], 2'b11} + 9'd4)
+                                 : {HARD_DDF_STOP[8:3], 3'b111};
+
+    wire hard_in = (hpos >= HARD_DDF_START) & (hpos <= hard_last);
 
     assign display_window = v_in & ddf_in & (hard_in | hard_disable)
                           & (bpu != 4'd0);
@@ -380,11 +416,9 @@ module agnus_bpldma #(
         if (rst) begin
             next_plane <= 3'd0;
             wcnt       <= 3'd0;
-            dma_req    <= 1'b0;
         end else if (line_end) begin
             next_plane <= (bpu == 4'd0) ? 3'd0 : 3'(bpu - 4'd1);
             wcnt       <= 3'd0;
-            dma_req    <= 1'b0;
         end else begin
             // The REQUEST follows the window; the ACKNOWLEDGEMENT is
             // handled whatever the window is doing, because it belongs
@@ -407,8 +441,6 @@ module agnus_bpldma #(
             // (tb_agnus_alice.cpp, "a fetch that has started
             // finishes", with DDFSTOP deliberately off a boundary);
             // the guarantee just lives one level up.
-            dma_req <= display_window;
-
             if (dma_ack) begin
                 // A plane is finished only when all its words have
                 // arrived. Moving on after the first would fetch one
@@ -423,6 +455,20 @@ module agnus_bpldma #(
             end
         end
     end
+
+    // THE REQUEST IS THE WINDOW, in the same colour clock and not the
+    // next one. It used to be registered, and the lag cost a word a
+    // line: the slot pattern is aligned to the line, DDFSTRT opens the
+    // window ON a group boundary, and a request that arrives a clock
+    // later misses that group's slot -- nineteen words where a
+    // standard screen fetches twenty, on every line, for ever. On the
+    // real part the engine and the slot allocator are the same
+    // silicon and there is no such hand-off; the split is this
+    // project's, and the lag was an artefact of it.
+    //
+    // `line_end` still clears it, because a fetch cannot start on the
+    // clock the line is ending.
+    assign dma_req = display_window & ~line_end;
 
     assign fetch_plane = next_plane;
 

@@ -44,8 +44,8 @@ s = s.replace("                bpl_addr <= 8\x27(9\x27h110 >> 1) + 8\x27({5\x27b
 '
 
 mutate "Agnus does not watch BPLCON0 go past" agnus8367/agnus8367.sv '
-s = s.replace("        else if (reg_we && reg_addr == 8\x27(9\x27h100 >> 1))",
-              "        else if (1\x27b0)")
+s = s.replace("        end else if (reg_we && reg_addr == 8\x27(9\x27h100 >> 1)) begin",
+              "        end else if (1\x27b0) begin")
 '
 
 mutate "VERTB is not raised at the start of a frame" agnus8367/agnus8367.sv '

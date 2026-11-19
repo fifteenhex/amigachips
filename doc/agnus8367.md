@@ -22,8 +22,8 @@ slows down when the display gets wide.
 | Block | What it is | Status |
 |---|---|---|
 | **Beam counters** | the two counters, sync and composite sync, VPOSR/VHPOSR, interlace, ERSY, the light pen | **done** — 73 checks, 37 mutations, 314 cells / 42 flops |
-| **DMA allocator** | DMACON and the time-slot arbitration | **done** — the manual's counts and priority order; 41 checks, 17 mutations, 188 cells / 13 flops |
-| **Bitplane DMA** | pointers, modulos, the display and fetch windows and their hardware limits | **done** — 48 checks, 20 mutations, 1961 cells / 249 flops |
+| **DMA allocator** | DMACON and the time-slot arbitration | **done** — the manual's counts and priority order; 49 checks, 17 mutations, 203 cells / 13 flops |
+| **Bitplane DMA** | pointers, modulos, the display and fetch windows and their hardware limits | **done** — 56 checks, 23 mutations, 1943 cells / 246 flops |
 | **Pointer DMA** | sprite, audio and disk pointers | **done** — 27 checks, 10 mutations, 1189 cells / 340 flops |
 | **Sprite DMA** | the sprite lists: the vertical comparison, the fetch width and the writes to Denise | **done** — 49 checks, 29 mutations, 1403 cells / 223 flops |
 | **Copper** | MOVE, WAIT, SKIP; CDANG and BFD | **done** — 36 checks, 14 mutations, 509 cells / 143 flops |
@@ -86,6 +86,18 @@ the copper's beam comparison.
 Every dedicated slot is on an **even** colour clock, which leaves the
 odd ones for the 68000. That is the behaviour that makes a 4-bitplane
 lores display cost the CPU nothing and a 6-bitplane one halve it.
+
+**But the bitplanes are not simply "every even clock".** A word period
+is eight colour clocks in lores and four in hires, and within that
+period each plane has ONE slot at a fixed rank: the even clocks are
+taken first, in order, and the odd ones only once more than half the
+planes are on. So one to four lores planes cost the CPU nothing
+(ranks 0 to 3, all even) and five or six take the odd clocks the CPU
+was using, which is where the published "six planes halve the 68000"
+comes from. `agnus_dma.sv` ranks the clock inside its group and grants
+the slot when the rank is below BPU; before that it granted EVERY even
+clock to the bitplanes, which fetched four times the words a
+one-plane screen needs and tore Workbench into diagonal stripes.
 
 **"Display DMA outranks sprite DMA in certain conditions"** is not
 vague: the bitplane slots are wherever the **data fetch window** says,
@@ -169,6 +181,59 @@ removed — it was the same decision twice and no mutation could
 contradict it. `tb_agnus_alice.cpp` tests the property with DDFSTOP
 deliberately off a fetch boundary, which is the only way to see it:
 `$D0` happens to fall between fetches.
+
+(Since the window end was corrected to the end of DDFSTOP's **group**
+— below — that case is no longer reachable in simulation: the last
+slot of the window comes several colour clocks before the window
+shuts unless eight lores planes are on, and eight planes of 64-bit
+fetches overrun this model's 16-bit memory interface. The guarantee
+stays in the RTL because the real part has a 32-bit bus and does
+reach it; `tb/mutants-agnus_alice.sh` records why its mutation was
+retired.)
+
+### Where the fetch window ENDS, which is not where DDFSTOP says
+
+DDFSTOP names a colour clock, but the fetch does not stop on it: it
+stops at the end of the **word period** that colour clock is in — the
+eight-clock group in lores, the four-clock group in hires. The
+standard hires screen is `DDFSTRT=$38, DDFSTOP=$D8`, and $D8 is the
+FIRST clock of its group, so a window that shut on $D8 would lose the
+whole last fetch.
+
+And hires gets **one group more than the arithmetic suggests**. The
+published word counts are not symmetrical:
+
+| | words per plane per line |
+|---|---|
+| lores | `(DDFSTOP - DDFSTRT) / 8 + 1` |
+| hires | `(DDFSTOP - DDFSTRT) / 4 + 2` |
+
+`$38` to `$D8` is 21 lores words or **42** hires words, not 41. The
+`+ 2` is why `ddf_last` adds a group in hires and `+ 1` is why lores
+does not, and the same extension applies to the HARDWARE limit at
+`$D8`, which is the same position and the same group.
+
+A core that stopped a group early fetched 41 words for a 42-word
+screen, and because the pointer is left where the fetch finished,
+every line started one word further back than the last: Workbench
+came out as a picture sheared one word to the right on every
+scanline. That is what the emulator showed, and it is the clearest
+example in this project of a defect that no self-checking testbench
+had the geometry to notice — the testbench was asking whether the
+window ended where the core said it did.
+
+### The request is the window, in the same colour clock
+
+`dma_req` used to be registered — the window was sampled and the
+request came out on the next clock. That cost a word a line: DDFSTRT
+opens the window ON a group boundary, the slot ranks are aligned to
+the same boundary, and a request that arrives one clock late misses
+that group's slot. Nineteen words where a standard screen fetches
+twenty, on every line, for ever. On the real part the engine and the
+allocator are the same silicon and there is no hand-off to delay; the
+split is this project's, and the lag was an artefact of it. The
+request is now combinational on the window (`display_window &
+~line_end`), and a mutation puts the register back.
 
 **The +256 rule on DIWSTOP:** the stop register holds only eight bits
 per axis, so the hardware supplies the ninth — always 1 horizontally,

@@ -194,6 +194,15 @@ lint_off -rule UNUSEDSIGNAL -file "*/denise_bitplanes.sv" -match "*'fmode'[15:2]
 // project is, so software that sets one still gets it back.
 lint_off -rule UNUSEDSIGNAL -file "*/agnus_bpldma.sv" -match "*'fmode'[13:4]*"
 
+// DDFSTOP is held to a colour clock but the fetch is not: the window
+// ends where the GROUP ends, which is the eight-clock group in lores
+// and the four-clock one in hires, so the low two bits of the stop
+// position cannot change where a line stops fetching. A real Agnus
+// ignores them the same way -- DDFSTOP $D8 and $D9 fetch the same
+// number of words -- and the start comparison uses the whole value,
+// which is why only the stop is waived here.
+lint_off -rule UNUSEDSIGNAL -file "*/agnus_bpldma.sv" -match "*'ddf_stop'[1:0]*"
+
 // The sprite engine wants DMAEN and SPREN out of DMACON and nothing
 // else: the allocator owns the register and acts on the rest of it
 // itself, so this is a tap rather than a second copy.

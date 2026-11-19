@@ -68,6 +68,12 @@ module agnus_dma #(
     input  var logic [8:0]   hpos,
     input  var logic         display_window,  // bitplane fetch is allowed
 
+    // The display's shape, which decides how many slots of each group
+    // the bitplanes take. Agnus has both from BPLCON0; this block
+    // cannot see it.
+    input  var logic [3:0]   bpu,
+    input  var logic         hires,
+
     // Requests, one per client.
     input  var logic         dsk_req,
     input  var logic [3:0]   aud_req,
@@ -166,7 +172,31 @@ module agnus_dma #(
     // An earlier version bounded the bitplane region below by a
     // parameter, which made that overlap impossible and the documented
     // priority unreachable by any test.
-    wire is_bpl     = even_slot & display_window;
+    // ---- HOW MANY BITPLANE SLOTS A DISPLAY TAKES -------------------------
+    //
+    // Not "every even slot in the fetch window", which is what this
+    // was: a display fetches ONE WORD PER PLANE per word period --
+    // eight colour clocks in lores, four in hires -- so a one-plane
+    // lores line takes twenty words across the standard window and
+    // not seventy-six. Granting every spare slot fetches four times
+    // the data a real machine does, which is only invisible as long
+    // as nothing counts the words. An emulator's renderer counts
+    // them.
+    //
+    // The COUNTS are the manual's, in text: four bitplanes in lores
+    // cost the CPU nothing (they fit in the four even slots of each
+    // eight) and six halve it (two spill onto odd slots). So the rank
+    // below takes the even slots of a group first and the odd ones
+    // after, and a display gets `bpu` of them.
+    //
+    // The POSITIONS within the group remain Figure 6-9's, which is an
+    // image this project has not got -- the same open question as
+    // every other slot group here, and recorded in doc/agnus8367.md.
+    wire [2:0] grp_pos = hires ? {1'b0, hpos[1:0]} : hpos[2:0];
+    wire [2:0] grp_rank = grp_pos[0]
+                        ? (hires ? 3'd2 : 3'd4) + {1'b0, grp_pos[2:1]}
+                        : {1'b0, grp_pos[2:1]};
+    wire is_bpl     = display_window & ({1'b0, grp_rank} < bpu);
 
     // Which audio channel and which sprite this slot belongs to.
     wire [1:0] aud_n = aud_off[2:1];

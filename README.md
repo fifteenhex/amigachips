@@ -138,7 +138,7 @@ names positions. See
 simulation. That is the largest gap in the project and the only one no
 amount of RTL can close.
 
-**But SIXTEEN of these chips are now driven by software that did not
+**But EIGHTEEN of these blocks are now driven by software that did not
 come from this project.** `rtlbridge/` builds them, verilated, as one
 static library with a plain C header each, and a local qemu-amiga tree
 calls it from its devices — so in those emulated Amigas:
@@ -161,9 +161,16 @@ calls it from its devices — so in those emulated Amigas:
   frame of beam positions at a time, with the real WAIT comparison;
 * **the four audio channels** are `rtl/paula8364/paula_audio.sv`, and
   the CD32's boot chime comes out of them;
+* **every bitplane word on the screen** is fetched by
+  `rtl/agnus8367/agnus_bpldma.sv`, in the slots
+  `rtl/agnus8367/agnus_dma.sv` grants it — the pointers, the modulos,
+  the two windows and the plane order, for every line of every frame;
 * **every colour on the screen** is
   `rtl/denise8362/denise_colortable.sv` — the 256 registers, the LOCT
   half-writes, the bank, extra half-brite and hold-and-modify;
+* on an A3000 the picture reaches the monitor through
+  `rtl/amber/amber.sv`, the line doubler, as it does on the real
+  machine;
 * on an A600 or A1200, the IDE decode, the interrupt latch and the
   serially read ID are `rtl/gayle/gayle.sv`;
 * on an A3000 or A4000, the `$DE0000` page is
@@ -174,7 +181,9 @@ calls it from its devices — so in those emulated Amigas:
   and the NVRAM's two wires are `rtl/akiko/akiko.sv`;
 * and on an A500 or A2000 the ROM overlay is decided by
   `rtl/gary5719/gary5719.sv`, which is also asked whether the
-  emulator's memory map is the one it decodes.
+  emulator's memory map is the one it decodes — the A1200 asks
+  `rtl/budgie/budgie.sv` the same question, because that is its job
+  there.
 
 Kickstart 3.1 boots on an A500, A500+, A600, A1200, A2000, A3000 and
 A4000, and the CD32 reaches its animation — which is a copper-driven
@@ -188,16 +197,19 @@ holding the right mouse button pulls down the menu bar, which is
 Intuition polling POTGOR every frame; and a character poked straight
 into SERPER and SERDAT comes out of the host's serial log.
 
-**And three of them answer "that would be too slow" with a number.** The
-copper and the audio run on a free clock rather than on bus cycles,
+**And four of them answer "that would be too slow" with a number.** The
+copper, the audio and the bitplane fetch run on a free clock rather
+than on bus cycles,
 and their bridge tests print what they cost: **3.7 ms a frame** for
 the copper (18% of a core at 50 Hz) and **580 ms a second** for four
 channels at the fastest period the hardware allows (58% of a core, and
 nothing at all while the machine is silent), and **0.3 ms a frame** for
 the colour table read out once a line — against 7.7 ms for a frame of
 HAM taken pixel by pixel, which is what hold-and-modify costs and only
-on a HAM screen. Both are half what they
-first measured, and the halving came from reading what the enable
+on a HAM screen, and **11.3 ms a frame** for three planes of
+bitplane DMA, which is 57% of a core and the price of fetching a
+screen one colour clock at a time. The copper and the audio are half
+what they first measured, and the halving came from reading what the enable
 actually is in each case — a copper WAIT can only land on an even
 colour clock, and the audio block uses `cck` as a level and never as
 an edge, so it can be held high.
@@ -207,7 +219,7 @@ says a chip is *right*. What it adds is a witness with no stake in the
 misunderstanding: Kickstart was written against the real parts, and it
 does not care what this repo believes.
 
-**And it has already found THIRTEEN faults no testbench here could
+**And it has already found SIXTEEN faults no testbench here could
 have.** Three of them are the kind a single chip can hide:
 
 * Akiko's identification register was `$C0FFEE00`; CD32 Kickstart
@@ -269,6 +281,32 @@ machine:
   cell: three faults, fixed by priming the block, counting words put
   on the wire rather than words fetched, and starting the cell with
   the data.
+
+And three are the display fetch, where the testbench and the core
+agreed with each other and Workbench did not:
+
+* **the slot allocator granted the bitplanes every even colour
+  clock.** A plane gets ONE slot in a word period at a fixed rank —
+  even clocks first, odd ones only past half the planes — so a
+  one-plane screen was fetching four words where it needed one. That
+  is also the mechanism behind "six planes halve the 68000", which
+  the core could not have reproduced.
+* **the fetch window shut a group early, and hires needs a group
+  more than the arithmetic suggests.** DDFSTOP names a colour clock
+  but the fetch stops at the end of that clock's word period, and the
+  hires count is `(DDFSTOP - DDFSTRT) / 4 + 2`, not `+ 1`: the
+  standard 640-pixel screen is 42 words a plane and the core fetched
+  41. A word short on every line, with the pointer left where the
+  fetch stopped, shears the picture one word further right on each
+  scanline down the screen.
+* **the request was a clock behind its window.** It was registered,
+  the window opens on a group boundary and the slots are aligned to
+  the same boundary, so the first group of every line was missed —
+  nineteen words where a screen fetches twenty, for ever.
+
+The last two are the clearest example in this project of a fault no
+self-checking testbench could reach: both testbenches were asking
+whether the window ended where the core said it ended.
 
 The **Zorro II and III slot** is fully known as well — all 100 pins in
 all four bus modes, and the four drive groups, from the *Zorro III Bus

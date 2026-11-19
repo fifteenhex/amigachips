@@ -562,6 +562,17 @@ int main(int argc, char **argv) {
     // $D0 happens to fall between fetches with these slots, which is
     // why this check uses $CD and the FMODE tests above did not catch
     // the engine abandoning a fetch at all.
+    //
+    // WHAT THIS NO LONGER PROVOKES, and the note is here so that a
+    // later reader does not assume it does: since the window was
+    // corrected to close at the end of DDFSTOP's GROUP, no fetch is
+    // still in flight when it closes. A slot is granted by its rank
+    // within the group, and with two planes the last one comes five
+    // colour clocks before the window shuts. Reaching the other case
+    // takes eight lores planes, which this model's 16-bit memory
+    // cannot feed without an overrun -- see the note in
+    // tb/mutants-agnus_alice.sh. What the check still holds is the
+    // slot hold itself: every run is four words long.
     printf("\na fetch that has started finishes\n");
     CLKS_PER_CCK = 32;
     reset_chip();
@@ -859,7 +870,14 @@ int main(int argc, char **argv) {
     reset_chip();
     wr(A_DIWSTRT, 0x2C81); wr(A_DIWSTOP, 0xF4C1);
     wr(A_DDFSTRT, 0x0038); wr(A_DDFSTOP, 0x00D0);
-    wr(A_BPLCON0, 0x1000);
+    /*
+     * SIX PLANES, because the provocation has to ask for slots as
+     * fast as this loop can grant them: the allocator gives a display
+     * one slot per plane per word period, so a ONE-plane screen asks
+     * for a slot every eight colour clocks and the memory keeps up
+     * even at this absurd rate.
+     */
+    wr(A_BPLCON0, 0x6000);
     wr(A_BPL1PTH, 0x0000); wr(A_BPL1PTH + 1, 0x1000);
     wr(A_DMACON, SET | DMAEN | BPLEN);
     overruns = 0;

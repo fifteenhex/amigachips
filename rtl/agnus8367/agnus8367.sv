@@ -196,12 +196,19 @@ module agnus8367 #(
     // eight bitplanes were added. A core that read bits 15..12 as the
     // field would see 8 planes as 0 and fetch nothing at all.
     logic [3:0] bpu_q;
+    // ...and HIRES with it, which the slot allocator needs for the
+    // same reason: a hires word period is four colour clocks where a
+    // lores one is eight.
+    logic       hires_q;
 
     always_ff @(posedge clk) begin
-        if (rst)
-            bpu_q <= 4'd0;
-        else if (reg_we && reg_addr == 8'(9'h100 >> 1))
-            bpu_q <= {(AGA != 0) ? reg_din[4] : 1'b0, reg_din[14:12]};
+        if (rst) begin
+            bpu_q   <= 4'd0;
+            hires_q <= 1'b0;
+        end else if (reg_we && reg_addr == 8'(9'h100 >> 1)) begin
+            bpu_q   <= {(AGA != 0) ? reg_din[4] : 1'b0, reg_din[14:12]};
+            hires_q <= reg_din[15];
+        end
     end
 
     wire [3:0] bpu = bpu_q;
@@ -248,6 +255,7 @@ module agnus8367 #(
         .clk(clk), .rst(rst),
         .we(reg_we), .addr(reg_addr), .din(reg_din),
         .hpos(hpos), .vpos(vpos), .line_end(line_start), .bpu(bpu),
+        .hires(hires_q),
         .dma_req(bpl_dma_req), .dma_more(bpl_dma_more),
         .dma_addr(bpl_dma_addr),
         .dma_ack(bpl_dma_ack),
@@ -361,6 +369,9 @@ module agnus8367 #(
         .we(reg_we), .addr(reg_addr), .din(reg_din), .dout(dout_dma),
         .dout_oe(oe_dma),
         .hpos(hpos), .display_window(display_window),
+        /* the display's shape, which decides how many slots of each
+           group the bitplanes take */
+        .bpu(bpu), .hires(hires_q),
         .dsk_req(dsk_req), .aud_req(aud_req), .spr_req(spr_dma_req),
         .bpl_req(bpl_dma_req), .cop_req(cop_dma_req), .blt_req(blt_dma_req),
         .cpu_req(cpu_req),
