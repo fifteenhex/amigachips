@@ -354,4 +354,45 @@ mutate "BPAGEM is always set" agnus8367/agnus_bpldma.sv '
 s = s.replace("    assign bpagem = (PLANES >= 8) & fmode[15];", "    assign bpagem = 1'"'"'b1;")
 '
 
+# ---- the fetch window in units of the fetch -------------------------------
+#
+# The counts these defend are two real screens': an AGA Workbench is
+# 44 words a plane and a CD32's animation 48, which is what their
+# modulos expect. See tb_agnus_alice.cpp.
+
+mutate "the fetch window is counted in words, not fetches" agnus8367/agnus_bpldma.sv '
+s = s.replace("    wire [3:0] unit_sh = 4\x27(word_sh) + (hires ? 4\x27d2 : 4\x27d3);",
+              "    wire [3:0] unit_sh = (hires ? 4\x27d2 : 4\x27d3);")
+'
+
+mutate "a wide fetch gets the extra hires group as well" agnus8367/agnus_bpldma.sv '
+s = s.replace("    wire [8:0] ddf_extra = (hires && words == 3\x27d1) ? unit_len : 9\x27d0;",
+              "    wire [8:0] ddf_extra = hires ? unit_len : 9\x27d0;")
+'
+
+mutate "DDFSTOP ends the fetch rather than the last one that started" agnus8367/agnus_bpldma.sv '
+s = s.replace("    wire ddf_in = (hpos >= ddf_start) & (unit_base <= ddf_stop + ddf_extra);",
+              "    wire ddf_in = (hpos >= ddf_start) & (hpos <= ddf_stop + ddf_extra);")
+'
+
+mutate "the hard limit cuts a fetch unit in half" agnus8367/agnus_bpldma.sv '
+s = s.replace("""    wire hard_in = (hpos >= HARD_DDF_START)
+                 & (unit_base <= HARD_DDF_STOP + ddf_extra);""",
+"""    wire hard_in = (hpos >= HARD_DDF_START)
+                 & (hpos <= HARD_DDF_STOP + ddf_extra);""")
+'
+
+mutate "the units are counted from the line and not the window" agnus8367/agnus_bpldma.sv '
+s = s.replace("    wire [8:0] unit_off  = hpos - win_start;",
+              "    wire [8:0] unit_off  = hpos;")
+'
+
+mutate "the allocator is not told how wide a fetch is" agnus8367/agnus_bpldma.sv '
+s = s.replace("    assign bpl_words = words;", "    assign bpl_words = 3\x27d1;")
+'
+
+mutate "the allocator is not told where the window starts" agnus8367/agnus_bpldma.sv '
+s = s.replace("    assign bpl_start = win_start[4:0];", "    assign bpl_start = 5\x27d0;")
+'
+
 mut_summary

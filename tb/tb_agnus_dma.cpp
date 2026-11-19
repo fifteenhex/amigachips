@@ -22,6 +22,7 @@
 // documented parts.
 #include "Vagnus_dma.h"
 #include "verilated.h"
+#include <vector>
 #include <cstdio>
 #include <cstring>
 #include <cstdint>
@@ -74,6 +75,12 @@ static void reset_chip() {
     // four even slots of each eight and cost the CPU nothing, six
     // spill onto two odd ones and halve it.
     top->bpu = 4; top->hires = 0;
+    // ...AND HOW WIDE EACH FETCH IS, which stretches the group by the
+    // same factor: a 64-bit fetch covers four word periods of screen
+    // in one slot, so a plane needs a slot a quarter as often. One
+    // word is what every OCS and ECS part does and what an AGA part
+    // does until FMODE says otherwise.
+    top->bpl_words = 1; top->bpl_start = 0;
     top->blt_busy = 0; top->blt_zero = 0;
     clk1(false); clk1(false);
     top->rst = 0; clk1(false);
@@ -204,6 +211,83 @@ int main(int argc, char **argv) {
         if (planes == 6) {
             ckint("with six, half as many", cpu, 8);
         }
+        top->bpl_req = 0; top->cpu_req = 0;
+    }
+    top->bpu = 4;
+
+    /*
+     * ---- AND A WIDE FETCH IS A WIDE GROUP -------------------------------
+     *
+     * FMODE makes a bitplane fetch two or four words, and the point of
+     * it is not more data but FEWER SLOTS: a 64-bit fetch covers four
+     * word periods of screen at once, so a plane needs a slot a
+     * quarter as often. The group stretches with it -- 16 colour
+     * clocks in hires rather than four -- and the planes PACK against
+     * the start of the group instead of taking every other clock,
+     * because a wide fetch is two or four memory cycles and they are
+     * consecutive.
+     *
+     * The counts here are two real screens': an AGA Workbench is two
+     * planes of 64-bit hires and a CD32's animation is eight, and
+     * tb_agnus_alice.cpp checks the words each of them comes to.
+     */
+    printf("\nthe group is as wide as the fetch is\n");
+    {
+        reset_chip();
+        wr(A_DMACON, SET | DMAEN | BPLEN);
+        top->bpu = 2;
+        top->hires = 1;
+        top->bpl_words = 4;              // FMODE 3: 64 bits
+        top->bpl_start = 8;              // DDFSTRT $28, which is where
+        top->display_window = 1;         // the CD32's window starts
+        top->bpl_req = 1;
+
+        int got = 0;
+        std::vector<int> where;
+        for (int h = 64; h < 96; h++) {  // two groups of sixteen
+            at(h);
+            if (top->bpl_ack) { got++; where.push_back(h); }
+            clk1(true);
+        }
+        ckint("two planes take four slots in thirty-two colour clocks",
+              got, 4);
+        bool packed = where.size() == 4 && where[0] == 72 && where[1] == 73
+                   && where[2] == 88 && where[3] == 89;
+        if (!packed) {
+            printf("       slots at");
+            for (size_t i = 0; i < where.size(); i++)
+                printf(" %d", where[i]);
+            printf("\n");
+        }
+        ck("...consecutively, and on the units DDFSTRT starts", packed);
+
+        /*
+         * EIGHT PLANES FILL THE GROUP, which is the CD32 screen: eight
+         * consecutive colour clocks of every sixteen, and the eight
+         * after them free. Spread every other clock as a 16-bit fetch
+         * is, the last group of that screen's line would want colour
+         * clocks the line has not got.
+         */
+        reset_chip();
+        wr(A_DMACON, SET | DMAEN | BPLEN);
+        top->bpu = 8; top->hires = 1; top->bpl_words = 4; top->bpl_start = 8;
+        top->display_window = 1; top->bpl_req = 1; top->cpu_req = 1;
+        got = 0;
+        int cpu8 = 0;
+        bool contiguous = true;
+        for (int h = 72; h < 88; h++) {
+            at(h);
+            if (top->bpl_ack) {
+                got++;
+                if (h >= 80) contiguous = false;   // past the eighth
+            }
+            if (top->cpu_ack) cpu8++;
+            clk1(true);
+        }
+        ckint("eight planes take eight slots of the sixteen", got, 8);
+        ck("and they are the first eight", contiguous);
+        ckint("the other eight are the 68000's", cpu8, 8);
+        top->bpl_words = 1; top->bpl_start = 0; top->hires = 0;
         top->bpl_req = 0; top->cpu_req = 0;
     }
     top->bpu = 4;

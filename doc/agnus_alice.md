@@ -70,6 +70,44 @@ BPLxDAT is written thousands of times. That is what happened here, and
 the testbench found it by looking at how long each plane's run of writes
 was.
 
+**And the SLOTS stretch with the fetch.** This is the half that was
+missing, and an emulator found it: the point of a wide fetch is not
+more data but *fewer slots*, so a plane needs a slot a quarter as
+often and the fetch unit is 16 colour clocks in hires where a 16-bit
+fetch wants four. The slot allocator cannot see FMODE, so
+`agnus_bpldma.sv` hands it the width and the window's start
+(`bpl_words`, `bpl_start`) exactly as it hands it BPU and HIRES. With
+the group left at four, an AGA Workbench fetched 128 words a line
+where it wanted 44, which is a screen of noise.
+
+Three rules come with it, and all three are what two real screens
+expect:
+
+* **The window is counted in units of the fetch**, from DDFSTRT and
+  not from the start of the line — Kickstart asks for DDFSTRT `$38`
+  with 64-bit fetches, which is not a multiple of sixteen, and a
+  pattern aligned to the line would start it eight colour clocks late
+  and lose a fetch off the end.
+* **DDFSTOP and the hard limit say where a fetch may START**, and one
+  that has started runs to the end of its unit. A CD32's animation is
+  `$28` to `$D8` with 64-bit fetches and its last unit begins exactly
+  ON the hard limit: read as "no fetching past `$D8`" it loses four
+  words from three of its eight planes.
+* **A wide fetch's planes take CONSECUTIVE colour clocks**, not every
+  other one. The even-first order is what keeps a 68000 alive through
+  a four-plane lores display and only makes sense for a one-cycle
+  fetch; eight planes of 64-bit hires fill their unit, and spread
+  every other clock the CD32's last unit would want colour clocks a
+  227-clock line has not got.
+
+The counts those produce — **44 words a plane** for the AGA
+Workbench's two planes at `$38`–`$D8`, **48** for the CD32's eight at
+`$28`–`$D8` — are what each screen's *modulo* expects, which is the
+oracle: a guest sets its modulo to make up the difference between
+what it expects to be fetched and the stride of its bitmap, so a core
+that fetches a different number leaves the pointer in the wrong place
+and shifts every line after it.
+
 **What is still 16 bits is the BUS.** A real Alice has a 32-bit chip RAM
 bus and does a 64-bit fetch in two accesses; this core's memory
 interface is 16 bits, so it takes four. The addresses, the pointer
@@ -77,8 +115,12 @@ arithmetic, the words and what Lisa does with them are all the same —
 what differs is the cycle count, and the bus width is a property of the
 *pins*, which is the layer this project has deferred. A slot therefore
 has to be longer here than on the real chip, and `mem_overrun` says so
-when it is not: the testbench gives the FMODE checks a longer colour
-clock and then requires no overrun at all.
+when it is not. Since the planes of a wide fetch pack into consecutive
+colour clocks, four 16-bit cycles will not fit in one of them however
+long the clock is made, so the FMODE checks now REPORT the overruns
+rather than requiring none: what they check is the shape and the count
+of the fetches, which is the allocator's business, and the width is the
+pins'.
 
 **BSCAN2** (FMODE bit 14) is implemented with it, and it is the other
 half of a scan-doubled display: normally the odd-numbered planes take

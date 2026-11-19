@@ -129,25 +129,28 @@ s = s.replace("    localparam logic [8:0] HARD_DDF_STOP  = 9\x27hD8;",
 '
 
 mutate "the hard stop cuts its group short" agnus8367/agnus_bpldma.sv '
-s = s.replace("    wire hard_in = (hpos >= HARD_DDF_START) & (hpos <= hard_last);",
-              "    wire hard_in = (hpos >= HARD_DDF_START) & (hpos < HARD_DDF_STOP);")
+s = s.replace("""    wire hard_in = (hpos >= HARD_DDF_START)
+                 & (unit_base <= HARD_DDF_STOP + ddf_extra);""",
+"""    wire hard_in = (hpos >= HARD_DDF_START) & (hpos < HARD_DDF_STOP);""")
 '
 
 mutate "the hard start is exclusive, one clock too late" agnus8367/agnus_bpldma.sv '
-s = s.replace("    wire hard_in = (hpos >= HARD_DDF_START) & (hpos <= hard_last);",
-              "    wire hard_in = (hpos > HARD_DDF_START) & (hpos <= hard_last);")
+s = s.replace("""    wire hard_in = (hpos >= HARD_DDF_START)
+                 & (unit_base <= HARD_DDF_STOP + ddf_extra);""",
+"""    wire hard_in = (hpos > HARD_DDF_START)
+                 & (unit_base <= HARD_DDF_STOP + ddf_extra);""")
 '
 
 # THE THREE THINGS THE FETCH WINDOW'S END DOES, each of which costs a
 # word a line and a picture that slides sideways down the screen.
 mutate "the fetch window shuts on DDFSTOP" agnus8367/agnus_bpldma.sv '
-s = s.replace("    wire ddf_in = (hpos >= ddf_start) & (hpos <= ddf_last);",
+s = s.replace("    wire ddf_in = (hpos >= ddf_start) & (unit_base <= ddf_stop + ddf_extra);",
               "    wire ddf_in = (hpos >= ddf_start) & (hpos <= ddf_stop);")
 '
 
 mutate "hires gets no extra group" agnus8367/agnus_bpldma.sv '
-s = s.replace("    wire [8:0] ddf_last = hires ? ({ddf_stop[8:2], 2\x27b11} + 9\x27d4)",
-              "    wire [8:0] ddf_last = hires ? {ddf_stop[8:2], 2\x27b11}")
+s = s.replace("    wire [8:0] ddf_extra = (hires && words == 3\x27d1) ? unit_len : 9\x27d0;",
+              "    wire [8:0] ddf_extra = 9\x27d0;")
 '
 
 mutate "the request is a clock behind its window" agnus8367/agnus_bpldma.sv '

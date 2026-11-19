@@ -114,4 +114,34 @@ s = s.replace("""            if (din[15])
                 dmacon <= dmacon & ~din[10:0];""",
 """            dmacon <= din[10:0];""")
 '
+# ---- the fetch width, which stretches the group ---------------------------
+
+mutate "the group ignores the fetch width" agnus8367/agnus_dma.sv '
+s = s.replace("    wire [5:0] grp_span = {2\x27b00, bpl_words, 1\x27b0} << (hires ? 1 : 2);",
+              "    wire [5:0] grp_span = 6\x27d2 << (hires ? 1 : 2);")
+'
+
+mutate "a wide fetch is spread like a narrow one" agnus8367/agnus_dma.sv '
+s = s.replace("""    wire [5:0] grp_rank = (bpl_words == 3\x27d1)
+                        ? (grp_pos[0] ? grp_half + (grp_pos >> 1)
+                                      : (grp_pos >> 1))
+                        : grp_pos;""",
+"""    wire [5:0] grp_rank = grp_pos[0] ? grp_half + (grp_pos >> 1)
+                                     : (grp_pos >> 1);""")
+'
+
+mutate "a narrow fetch is packed like a wide one" agnus8367/agnus_dma.sv '
+s = s.replace("""    wire [5:0] grp_rank = (bpl_words == 3\x27d1)
+                        ? (grp_pos[0] ? grp_half + (grp_pos >> 1)
+                                      : (grp_pos >> 1))
+                        : grp_pos;""",
+"""    wire [5:0] grp_rank = grp_pos;""")
+'
+
+mutate "the units are counted from the line and not the window" agnus8367/agnus_dma.sv '
+s = s.replace("""    wire [5:0] grp_pos  = ({1\x27b0, hpos[4:0]} - {1\x27b0, bpl_start})
+                        & (grp_span - 6\x27d1);""",
+"""    wire [5:0] grp_pos  = {1\x27b0, hpos[4:0]} & (grp_span - 6\x27d1);""")
+'
+
 mut_summary

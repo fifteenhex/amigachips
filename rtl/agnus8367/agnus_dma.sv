@@ -74,6 +74,20 @@ module agnus_dma #(
     input  var logic [3:0]   bpu,
     input  var logic         hires,
 
+    // ...and how WIDE each of those fetches is, which is FMODE on an
+    // AGA part: one, two or four words. A wide fetch covers two or
+    // four word periods' worth of screen in one slot, so the slots
+    // are that much further apart -- a plane needs one slot every 16
+    // colour clocks for a 64-bit hires fetch where a 16-bit one wants
+    // one every four. The fetch engine decodes FMODE and hands the
+    // number over (agnus_bpldma.sv); a part without FMODE ties it to
+    // one and gets what it always got.
+    input  var logic [2:0]   bpl_words,
+
+    // ...and where those fetch units START, which is the fetch
+    // window's own start: see agnus_bpldma.sv, which works it out.
+    input  var logic [4:0]   bpl_start,
+
     // Requests, one per client.
     input  var logic         dsk_req,
     input  var logic [3:0]   aud_req,
@@ -192,11 +206,43 @@ module agnus_dma #(
     // The POSITIONS within the group remain Figure 6-9's, which is an
     // image this project has not got -- the same open question as
     // every other slot group here, and recorded in doc/agnus8367.md.
-    wire [2:0] grp_pos = hires ? {1'b0, hpos[1:0]} : hpos[2:0];
-    wire [2:0] grp_rank = grp_pos[0]
-                        ? (hires ? 3'd2 : 3'd4) + {1'b0, grp_pos[2:1]}
-                        : {1'b0, grp_pos[2:1]};
-    wire is_bpl     = display_window & ({1'b0, grp_rank} < bpu);
+    //
+    // AND THE GROUP IS AS WIDE AS THE FETCH IS. With FMODE a fetch is
+    // two or four words, which is two or four word periods of screen
+    // in one slot, so the group stretches by the same factor: 4, 8 or
+    // 16 colour clocks in hires and 8, 16 or 32 in lores. An AGA
+    // Workbench is a 64-bit hires screen, and with the group left at
+    // four this granted a slot four times too often -- a hundred and
+    // twenty-eight words a line where the screen wanted forty-four.
+    wire [5:0] grp_span = {2'b00, bpl_words, 1'b0} << (hires ? 1 : 2);
+    wire [5:0] grp_pos  = ({1'b0, hpos[4:0]} - {1'b0, bpl_start})
+                        & (grp_span - 6'd1);
+    wire [5:0] grp_half = grp_span >> 1;
+    //
+    // AND A WIDE FETCH TAKES CONSECUTIVE CLOCKS, not every other one.
+    // The even-first order above is what keeps a 68000 alive through
+    // a four-plane lores display, and it only makes sense for a fetch
+    // that is ONE memory cycle: a wide fetch is two or four, so its
+    // clocks are consecutive by construction and the planes pack
+    // against the start of the unit.
+    //
+    // THE EVIDENCE IS TWO GUESTS' MODULOS. A CD32's animation is
+    // eight planes of 64-bit hires with DDF $28 to $D8 and a modulo
+    // that expects 48 words a plane; an AGA Workbench is two planes
+    // of the same with DDF $38 to $D8 and expects 44. Spread every
+    // other clock, the last unit of the CD32's line would want colour
+    // clocks $E4 and $E6, which a 227-clock line has not got, and
+    // three of its eight planes come out four words short -- which is
+    // a picture with coloured streaks through it. Packed, both counts
+    // come out and both screens are right. The positions WITHIN a
+    // unit are the open question of this block (see doc/agnus8367.md,
+    // Figure 6-9); this is the arrangement that two real screens
+    // agree with.
+    wire [5:0] grp_rank = (bpl_words == 3'd1)
+                        ? (grp_pos[0] ? grp_half + (grp_pos >> 1)
+                                      : (grp_pos >> 1))
+                        : grp_pos;
+    wire is_bpl     = display_window & (grp_rank < {2'b00, bpu});
 
     // Which audio channel and which sprite this slot belongs to.
     wire [1:0] aud_n = aud_off[2:1];

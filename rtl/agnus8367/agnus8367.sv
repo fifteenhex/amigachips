@@ -248,6 +248,8 @@ module agnus8367 #(
     logic [2:0]  fetch_plane;
     logic        bpagem;
     logic [2:0]  spr_words;
+    logic [2:0]  bpl_words;
+    logic [4:0]  bpl_start;
     logic        spr_dma_more;
     logic        display_window;
 
@@ -261,6 +263,7 @@ module agnus8367 #(
         .dma_ack(bpl_dma_ack),
         .fetch_plane(fetch_plane),
         .bpagem(bpagem), .spr_words(spr_words),
+        .bpl_words(bpl_words), .bpl_start(bpl_start),
         .hard_disable(harddis),
         .display_window(display_window),
         .diw_active(diw_active), .diw_line(diw_line)
@@ -371,7 +374,8 @@ module agnus8367 #(
         .hpos(hpos), .display_window(display_window),
         /* the display's shape, which decides how many slots of each
            group the bitplanes take */
-        .bpu(bpu), .hires(hires_q),
+        .bpu(bpu), .hires(hires_q), .bpl_words(bpl_words),
+        .bpl_start(bpl_start),
         .dsk_req(dsk_req), .aud_req(aud_req), .spr_req(spr_dma_req),
         .bpl_req(bpl_dma_req), .cop_req(cop_dma_req), .blt_req(blt_dma_req),
         .cpu_req(cpu_req),

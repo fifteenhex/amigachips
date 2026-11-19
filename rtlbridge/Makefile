@@ -47,7 +47,8 @@ CFLAGS   ?= -O2 -g -Wall
 
 # THE VERILATED MODELS, one per top-level module...
 MODELS_L := cia kbd akiko paulaint paulapots paulafloppy paulauart \
-            blitter copper bpldma dmaslots colortable denise amber gayle \
+            blitter copper bpldma dmaslots sprdma ptrdma \
+            colortable denise amber gayle \
             gary \
             budgie \
             fatgary ramsey \
@@ -59,12 +60,12 @@ MODELS_L := cia kbd akiko paulaint paulapots paulafloppy paulauart \
 # they have one shim between them. MOD_<shim> names the models a shim
 # needs headers for; it defaults to the shim's own name.
 SHIMS_L := cia kbd akiko paulaint paulapots paulafloppy paulauart \
-           blitter copper bpldma colortable denise amber gayle gary budgie \
+           blitter copper agnusdma colortable denise amber gayle gary budgie \
            mobo \
            dmac \
            paulaaudio
 MOD_mobo := fatgary ramsey
-MOD_bpldma := bpldma dmaslots
+MOD_agnusdma := bpldma dmaslots sprdma ptrdma
 
 TOP_cia := cia8520
 SRC_cia := $(RTL)/rtl/common/ac_edge.sv \
@@ -130,6 +131,14 @@ TOP_colortable := denise_colortable
 SRC_colortable := $(RTL)/rtl/denise8362/denise_colortable.sv
 GEN_colortable := -GAGA=1
 
+# ...and the fetch engine is the AGA one for the same reason: PLANES=8
+# is what turns FMODE on, and FMODE is how an AGA program fetches two
+# or four words at a time. An OCS guest never writes it and gets the
+# OCS fetch anyway, where a six-plane build would give an AGA guest a
+# word count that is four times short -- which looks like a picture
+# sheared across the screen.
+GEN_bpldma := -GPLANES=8
+
 TOP_paulaaudio := paula_audio
 SRC_paulaaudio := $(RTL)/rtl/paula8364/paula_audio.sv \
                   $(RTL)/rtl/paula8364/paula_audio_channel.sv
@@ -142,6 +151,14 @@ SRC_bpldma := $(RTL)/rtl/agnus8367/agnus_bpldma.sv
 
 TOP_dmaslots := agnus_dma
 SRC_dmaslots := $(RTL)/rtl/agnus8367/agnus_dma.sv
+
+# ...and the sprite engine with the pointer block under it, which is
+# where every sprite, audio and disk pointer in the machine lives.
+TOP_sprdma := agnus_sprdma
+SRC_sprdma := $(RTL)/rtl/agnus8367/agnus_sprdma.sv
+
+TOP_ptrdma := agnus_ptrdma
+SRC_ptrdma := $(RTL)/rtl/agnus8367/agnus_ptrdma.sv
 
 TOP_copper := agnus_copper
 SRC_copper := $(RTL)/rtl/agnus8367/agnus_copper.sv

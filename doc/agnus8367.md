@@ -22,8 +22,8 @@ slows down when the display gets wide.
 | Block | What it is | Status |
 |---|---|---|
 | **Beam counters** | the two counters, sync and composite sync, VPOSR/VHPOSR, interlace, ERSY, the light pen | **done** — 73 checks, 37 mutations, 314 cells / 42 flops |
-| **DMA allocator** | DMACON and the time-slot arbitration | **done** — the manual's counts and priority order; 49 checks, 17 mutations, 203 cells / 13 flops |
-| **Bitplane DMA** | pointers, modulos, the display and fetch windows and their hardware limits | **done** — 56 checks, 23 mutations, 1943 cells / 246 flops |
+| **DMA allocator** | DMACON and the time-slot arbitration | **done** — the manual's counts and priority order; 54 checks, 21 mutations, 249 cells / 13 flops |
+| **Bitplane DMA** | pointers, modulos, the display and fetch windows and their hardware limits | **done** — 56 checks, 23 mutations, 2063 cells / 248 flops |
 | **Pointer DMA** | sprite, audio and disk pointers | **done** — 27 checks, 10 mutations, 1189 cells / 340 flops |
 | **Sprite DMA** | the sprite lists: the vertical comparison, the fetch width and the writes to Denise | **done** — 49 checks, 29 mutations, 1403 cells / 223 flops |
 | **Copper** | MOVE, WAIT, SKIP; CDANG and BFD | **done** — 36 checks, 14 mutations, 509 cells / 143 flops |
@@ -221,6 +221,42 @@ scanline. That is what the emulator showed, and it is the clearest
 example in this project of a defect that no self-checking testbench
 had the geometry to notice — the testbench was asking whether the
 window ended where the core said it did.
+
+### A wide fetch is a wide group
+
+FMODE makes a bitplane fetch two or four words on an AGA part, and the
+point of it is **fewer slots, not more data**: a 64-bit fetch covers
+four word periods of screen at once, so a plane needs a slot a quarter
+as often. The fetch unit is therefore
+
+| | colour clocks per fetch |
+|---|---|
+| lores | `8 × words` |
+| hires | `4 × words` |
+
+and the slot allocator has to know it. It cannot see FMODE, so
+`agnus_bpldma.sv` hands it the width and the window's start, exactly
+as the chip level hands it BPU and HIRES. Three rules come with it,
+and an emulator running two real screens is what settled all three:
+
+* **the units are counted from DDFSTRT**, not from the start of the
+  line. Kickstart asks for DDFSTRT `$38` with 64-bit fetches, which
+  is not a multiple of sixteen;
+* **DDFSTOP and the hard limit bound where a fetch may START**, and
+  one that has started runs to the end of its unit;
+* **the planes of a wide fetch take consecutive colour clocks.** The
+  even-first order above is what keeps a 68000 alive through a
+  four-plane lores display, and it only makes sense for a fetch that
+  is one memory cycle.
+
+The oracle is each screen's **modulo**: a guest sets it to make up the
+difference between the words it expects to be fetched and the stride
+of its bitmap, so a core that fetches a different number leaves the
+pointer in the wrong place and shifts every line after it. An AGA
+Workbench (two planes, `$38`–`$D8`) expects **44 words a plane** and a
+CD32's animation (eight planes, `$28`–`$D8`) expects **48**; both come
+out, and both screens are right in the emulator. With the group left
+at one word, the Workbench fetched 128.
 
 ### The request is the window, in the same colour clock
 

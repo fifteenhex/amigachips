@@ -102,6 +102,20 @@ module agnus_bpldma #(
     // as the bitplane engine does.
     output var logic [2:0]   spr_words,
 
+    // ...and the BITPLANE fetch width, for the slot allocator: a wide
+    // fetch takes one slot and covers two or four word periods, so
+    // the slots are that much further apart. The allocator cannot see
+    // FMODE either.
+    output var logic [2:0]   bpl_words,
+
+    // ...and WHERE THE FETCH UNITS START, which is the window's own
+    // start and not the start of the line. A 64-bit fetch is sixteen
+    // colour clocks wide and Kickstart's DDFSTRT is $38, which is not
+    // a multiple of sixteen: a slot pattern aligned to the line would
+    // put the first fetch eight colour clocks late and lose one off
+    // the end of the window.
+    output var logic [4:0]   bpl_start,
+
     // BEAMCON0's HARDDIS, already resolved against the programmable
     // enables: the HARDWARE limits of the fetch window are off. Tied
     // off on an OCS part, which has no BEAMCON0.
@@ -151,6 +165,8 @@ module agnus_bpldma #(
 
     // Only an AGA part has it, for the same reason it is the only one
     // with a wide fetch: there is nothing to page through otherwise.
+    assign bpl_words = words;
+
     assign bpagem = (PLANES >= 8) & fmode[15];
 
     always_comb begin
@@ -355,10 +371,54 @@ module agnus_bpldma #(
     // count, and 41 is a word short on every line: the picture slides
     // sideways as it goes down the screen, which is what Workbench
     // looked like when this chip first fetched for an emulator.
-    wire [8:0] ddf_last = hires ? ({ddf_stop[8:2], 2'b11} + 9'd4)
-                                : {ddf_stop[8:3], 3'b111};
+    //
+    // AND A WIDE FETCH IS A WIDE GROUP. With FMODE a fetch is two or
+    // four words, which covers two or four word periods of screen in
+    // one slot, so the fetch unit is 8, 16 or 32 colour clocks in
+    // lores and 4, 8 or 16 in hires -- and the extra group above
+    // belongs to the WORD period, so a wide fetch has it inside its
+    // last unit already. The counts are then:
+    //
+    //     lores, any width:  (DDFSTOP - DDFSTRT) / unit + 1 fetches
+    //     hires, 16-bit:     ...                        + 2
+    //     hires, wider:      ...                        + 1
+    //
+    // The 64-bit hires case is an AGA Workbench: $38 to $D8 with
+    // FMODE 3 is eleven fetches of four words, 44 words a plane,
+    // which is what that screen's modulo expects.
+    //
+    // THE UNITS ARE COUNTED FROM DDFSTRT, not from the start of the
+    // line. It makes no difference to a 16-bit fetch, whose unit
+    // divides every DDFSTRT a machine uses, and all the difference to
+    // a 64-bit one: Kickstart asks for $38, which is not a multiple
+    // of sixteen, and a fetch pattern aligned to the line would start
+    // it eight colour clocks late and lose a fetch off the end.
+    wire [1:0] word_sh = words[2] ? 2'd2 : words[1] ? 2'd1 : 2'd0;
+    wire [3:0] unit_sh = 4'(word_sh) + (hires ? 4'd2 : 4'd3);
+    wire [8:0] unit_len = 9'd1 << unit_sh;
 
-    wire ddf_in = (hpos >= ddf_start) & (hpos <= ddf_last);
+    // THE STOPS SAY WHERE A FETCH MAY START, and a fetch that has
+    // started runs to the end of its unit. That is one rule for both
+    // of them and it is what makes the counts come out: a CD32's
+    // animation asks for $28 to $D8 with 64-bit fetches, and the
+    // twelfth unit starts exactly ON the hard limit -- 48 words a
+    // plane, which is what that screen's modulo expects. Reading the
+    // limit as "no fetching past $D8" instead cuts that unit in half
+    // and leaves three of the eight planes four words short, which
+    // is a screen with coloured streaks through it.
+    wire [8:0] ddf_extra = (hires && words == 3'd1) ? unit_len : 9'd0;
+    wire [8:0] unit_off  = hpos - win_start;
+    wire [8:0] unit_base = win_start + ((unit_off >> unit_sh) << unit_sh);
+
+    wire ddf_in = (hpos >= ddf_start) & (unit_base <= ddf_stop + ddf_extra);
+
+    // The window's effective start: the hard limit is as much a start
+    // as DDFSTRT is, and the units are counted from whichever of them
+    // the fetch actually begins at.
+    wire [8:0] win_start = (hard_disable || (ddf_start > HARD_DDF_START))
+                         ? ddf_start : HARD_DDF_START;
+
+    assign bpl_start = win_start[4:0];
 
     // ---- THE HARDWARE LIMITS, and HARDDIS ------------------------------------
     //
@@ -390,10 +450,8 @@ module agnus_bpldma #(
     // 640-pixel screen with DDFSTOP at the limit is a word a line --
     // and a word a line is a picture that slides sideways as it goes
     // down the screen.
-    wire [8:0] hard_last = hires ? ({HARD_DDF_STOP[8:2], 2'b11} + 9'd4)
-                                 : {HARD_DDF_STOP[8:3], 3'b111};
-
-    wire hard_in = (hpos >= HARD_DDF_START) & (hpos <= hard_last);
+    wire hard_in = (hpos >= HARD_DDF_START)
+                 & (unit_base <= HARD_DDF_STOP + ddf_extra);
 
     assign display_window = v_in & ddf_in & (hard_in | hard_disable)
                           & (bpu != 4'd0);

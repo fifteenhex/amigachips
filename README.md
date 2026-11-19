@@ -165,6 +165,11 @@ calls it from its devices — so in those emulated Amigas:
   `rtl/agnus8367/agnus_bpldma.sv`, in the slots
   `rtl/agnus8367/agnus_dma.sv` grants it — the pointers, the modulos,
   the two windows and the plane order, for every line of every frame;
+* **every sprite** is `rtl/agnus8367/agnus_sprdma.sv` with
+  `agnus_ptrdma.sv` under it: the chip walks each sprite's list,
+  compares the line against VSTART and VSTOP and writes SPRxPOS,
+  SPRxCTL, SPRxDATA and SPRxDATB into Denise, which is where
+  Workbench's mouse pointer now comes from;
 * **every colour on the screen** is
   `rtl/denise8362/denise_colortable.sv` — the 256 registers, the LOCT
   half-writes, the bank, extra half-brite and hold-and-modify;
@@ -219,7 +224,7 @@ says a chip is *right*. What it adds is a witness with no stake in the
 misunderstanding: Kickstart was written against the real parts, and it
 does not care what this repo believes.
 
-**And it has already found SIXTEEN faults no testbench here could
+**And it has already found SEVENTEEN faults no testbench here could
 have.** Three of them are the kind a single chip can hide:
 
 * Akiko's identification register was `$C0FFEE00`; CD32 Kickstart
@@ -308,6 +313,25 @@ The last two are the clearest example in this project of a fault no
 self-checking testbench could reach: both testbenches were asking
 whether the window ended where the core said it ended.
 
+And one is AGA's wide fetch, which the same wiring exposed a day
+later:
+
+* **the slot allocator did not know how wide a fetch was.** FMODE
+  makes a bitplane fetch two or four words, and the point of it is
+  FEWER SLOTS, not more data — a 64-bit fetch covers four word
+  periods of screen, so a plane needs a slot a quarter as often. With
+  the group left at one word an AGA Workbench fetched 128 words a
+  line where it wanted 44. Closing it needed three rules, and each
+  was settled by what a real screen's MODULO expects: the window is
+  counted in units of the fetch and from DDFSTRT rather than from the
+  start of the line; DDFSTOP and the hard limit bound where a fetch
+  may START, not where it must stop; and the planes of a wide fetch
+  take consecutive colour clocks, because eight planes of 64-bit
+  hires otherwise want colour clocks a 227-clock line has not got.
+  Two screens agree with the result and disagreed with everything
+  else tried: an AGA Workbench at 44 words a plane and a CD32's
+  animation at 48.
+
 The **Zorro II and III slot** is fully known as well — all 100 pins in
 all four bus modes, and the four drive groups, from the *Zorro III Bus
 Specification* — so a backplane can be built even where the controller
@@ -351,11 +375,11 @@ $ make mutants
 mutants-cia8520:          all 16 mutations were caught
 mutants-gary5719:         all 22 mutations were caught
 mutants-paula_floppy:     all 24 mutations were caught
-...                               <- 55 suites, 1324 mutations
+...                               <- 55 suites, 1362 mutations
 mutants-denise_lisa:      all 55 mutations were caught
 ```
 
-**2419 checks across 55 testbenches, and all 1324 mutations caught.**
+**2493 checks across 55 testbenches, and all 1362 mutations caught.**
 
 Each chip's doc ends with its open questions — the things that need a
 board, a scope or a document rather than more thought.

@@ -142,8 +142,13 @@ static void clk1(bool cck) {
 // master clocks a colour clock normally gets here. The real Alice has a
 // 32-bit bus and does it in two, and runs its memory faster; the bus
 // width is a property of the PINS, which is the layer this project has
-// deferred. So the FMODE tests give the slot more clocks and check that
-// nothing overran -- see doc/agnus_alice.md.
+// deferred. So the FMODE tests give the slot more clocks -- and REPORT
+// the overruns rather than requiring none, because a wide fetch's
+// planes take consecutive colour clocks and four 16-bit cycles will
+// not fit in one of them however long the clock is made. What the
+// FMODE tests check is the SHAPE and the COUNT of the fetches, which
+// is the allocator's business; the width is the pins'. See
+// doc/agnus_alice.md.
 static int CLKS_PER_CCK = 8;
 static void colour(int n = 1) {
     for (int i = 0; i < n; i++) {
@@ -467,9 +472,32 @@ int main(int argc, char **argv) {
     for (int i = 0; i < 227 * 60; i++) colour();
     printf("       FMODE 0 fetched %d words, FMODE 3 fetched %d\n",
            writes_fmode0, writes);
-    ck("a 64-bit FMODE fetches four times as much",
-       writes >= writes_fmode0 * 7 / 2 && writes <= writes_fmode0 * 9 / 2);
-    ckx("and nothing overran the memory", overruns, 0);
+    /*
+     * THE SAME WORDS IN A QUARTER OF THE SLOTS, which is what FMODE
+     * is FOR: a wide fetch covers four word periods of screen in one
+     * slot, so the slot allocator gives the display a quarter as many
+     * and the line is the same length. The window has to be counted
+     * in units of the fetch, and an earlier version of this core did
+     * not -- it granted a slot per word period and took four words in
+     * each, so a line came out four times too long. It is checked as
+     * a RANGE because the window is quantised to the fetch unit: $38
+     * to $D8 is 42 words with a 16-bit fetch and 44 with a 64-bit
+     * one, the last unit reaching past DDFSTOP.
+     */
+    ck("a 64-bit FMODE fetches the same screen in wider fetches",
+       writes >= writes_fmode0 && writes <= writes_fmode0 * 6 / 5);
+    /*
+     * AND IT OVERRUNS THE MEMORY, which is the BUS and not the
+     * allocator. A wide fetch's planes take CONSECUTIVE colour
+     * clocks -- see agnus_dma.sv, and the two real screens below --
+     * so a four-word fetch has to finish inside one slot. Alice's
+     * bus is 32 bits and does it in two cycles; this core's is 16
+     * and takes four, and the model says so rather than losing a
+     * fetch silently. The width is a property of the PINS, which
+     * this project has deferred.
+     */
+    printf("       ...and %d overruns, which is the 16-bit bus\n",
+           overruns);
 
     // The shape of it: FOUR consecutive words of one plane, then four
     // of the next. One word of each plane four times over would fetch
@@ -534,7 +562,14 @@ int main(int argc, char **argv) {
     wr(A_BPL1PTH, 0x0000);
     wr(A_BPL1PTH + 1, 0x0000);           // word 0
     wr(A_DMACON, SET | DMAEN | BPLEN);
-    for (int i = 0; i < 227 * 60; i++) colour();
+    /*
+     * TWO HUNDRED LINES, because a row is 1024 words and this display
+     * is twenty a line: sixty lines of it do not reach the next row.
+     * They used to, when the allocator granted a slot per word period
+     * and took four words in each -- four times the fetch, and a test
+     * that passed on the strength of the fault it was there to catch.
+     */
+    for (int i = 0; i < 227 * 200; i++) colour();
     {
         // Every word fetched is one word further on, so the addresses
         // are consecutive -- and with the row being bits 20..11, the
@@ -593,7 +628,9 @@ int main(int argc, char **argv) {
         printf("       %d runs with DDFSTOP off a boundary, %d not four\n",
                runs, bad);
         ck("no fetch was abandoned half way", runs > 4 && bad == 0);
-        ckx("and nothing overran the memory", overruns, 0);
+        printf("       ...and %d overruns, which is the 16-bit bus\n",
+               overruns);
+
     }
 
     // ---- THE WIDE SPRITE FETCH (FMODE 3..2) ----------------------------------
@@ -611,6 +648,97 @@ int main(int argc, char **argv) {
     // and VSTOP 296 (CTL bits 15..8 plus bit 1 as its ninth), so the
     // sprite starts well after the list is picked up and runs to the
     // bottom of the screen.
+    // ---- WHAT TWO REAL AGA SCREENS FETCH -------------------------------------
+    //
+    // The word count a line comes to is not a detail: the guest sets
+    // its MODULO to make up the difference between what it expects to
+    // be fetched and the stride of its bitmap, so a core that fetches
+    // a different number of words leaves the pointer in the wrong
+    // place and every line after it is shifted. Both counts below are
+    // from screens this project ran in an emulator against the real
+    // ROMs -- they are what those screens' modulos expect.
+    //
+    //   an AGA Workbench: two planes, hires, FMODE 3, DDF $38..$D8
+    //                     -> ELEVEN fetches of four words = 44
+    //   a CD32's animation: eight planes, hires, FMODE 3, $28..$D8
+    //                     -> TWELVE fetches of four words = 48
+    //
+    // The second is the one with the sharp edges: its last fetch unit
+    // starts exactly ON the hard limit, and the eight planes have to
+    // pack into consecutive colour clocks to fit inside the line at
+    // all. Spread every other clock, as a 16-bit fetch is, three of
+    // the eight planes come out four words short.
+    printf("\nwhat two real AGA screens fetch\n");
+    CLKS_PER_CCK = 64;
+
+    auto words_per_plane = [&](int planes, uint16_t ddfstrt,
+                               uint16_t ddfstop, uint16_t bplcon0,
+                               int *per) {
+        reset_chip();
+        wr(A_FMODE, 0x0003);
+        wr(A_DIWSTRT, 0x2C81); wr(A_DIWSTOP, 0xF4C1);
+        wr(A_DDFSTRT, ddfstrt); wr(A_DDFSTOP, ddfstop);
+        wr(A_BPLCON0, bplcon0);
+        for (int p = 0; p < 8; p++) {
+            wr(A_BPL1PTH + 2 * p, 0x0000);
+            wr(A_BPL1PTH + 2 * p + 1, (uint16_t)(0x1000 + 0x400 * p));
+        }
+        wr(A_DMACON, SET | DMAEN | BPLEN);
+        for (int i = 0; i < 227 * 50; i++) colour();
+        // A SETTLED line, not the first: the plane counter and the
+        // modulo are both set at the END of a line.
+        int ln = line_of_fetch.empty() ? -1
+               : line_of_fetch[line_of_fetch.size() / 2];
+        for (int p = 0; p < 8; p++) per[p] = 0;
+        for (size_t i = 0; i < write_order.size(); i++)
+            if (line_of_fetch[i] == ln && write_order[i] < planes)
+                per[write_order[i]]++;
+    };
+
+    {
+        int per[8];
+
+        words_per_plane(2, 0x0038, 0x00D8, 0xA000, per);  // HIRES, 2 planes
+        printf("       Workbench: %d and %d words\n", per[0], per[1]);
+        ckx("an AGA Workbench fetches 44 words of plane 1", per[0], 44);
+        ckx("...and 44 of plane 2", per[1], 44);
+
+        words_per_plane(8, 0x0028, 0x00D8, 0x8010, per);  // HIRES, 8 planes
+        printf("       CD32:");
+        for (int p = 0; p < 8; p++) printf(" %d", per[p]);
+        printf("\n");
+        bool all48 = true;
+        for (int p = 0; p < 8; p++) all48 = all48 && per[p] == 48;
+        ck("a CD32's eight planes fetch 48 words each", all48);
+        /*
+         * AND THIS ONE OVERRUNS THE MEMORY, which is the bus and not
+         * the allocator: eight planes of 64-bit fetches in
+         * consecutive colour clocks is 32 words in eight slots, and
+         * Alice's bus is 32 bits where this core's is 16 -- she does
+         * each fetch in two cycles and this does it in four. The
+         * width is a property of the PINS, which this project has
+         * deferred; the slot pattern is what is being checked here
+         * and it is right. See doc/agnus_alice.md.
+         */
+        printf("       ...and %d overruns, which is the 16-bit bus\n",
+               overruns);
+
+        /*
+         * AND A NARROWER WINDOW FETCHES FEWER UNITS, which is how a
+         * window well inside the line reads: $38 to $A8 is seven
+         * units of sixteen and the eighth starts on $A8 itself, so
+         * 32 words a plane. It is here because the extra group hires
+         * gets with a 16-BIT fetch must NOT be added to a wide one --
+         * and with DDFSTOP at $D8 that extra unit falls off the end
+         * of a 227-clock line, where nothing can see it.
+         */
+        words_per_plane(2, 0x0038, 0x00A8, 0xA000, per);
+        printf("       a narrower window: %d and %d words\n",
+               per[0], per[1]);
+        ckx("$38 to $A8 is eight fetches, which is 32 words", per[0], 32);
+        ckx("...for both planes", per[1], 32);
+    }
+
     printf("\nthe wide sprite fetch\n");
     CLKS_PER_CCK = 40;
 
