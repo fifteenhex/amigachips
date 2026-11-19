@@ -108,6 +108,7 @@ module kbd6570 #(
         ST_CLK_HIGH,      // data presented, KCLK released
         ST_CLK_LOW,       // KCLK pulled low: the computer samples here
         ST_WAIT_ACK,      // all eight bits sent, waiting for KDAT low
+        ST_ACK_END,       // ...and then for the computer to let go
         ST_RESET_WARN     // holding KCLK low for the reset warning
     } state_t;
 
@@ -212,9 +213,10 @@ module kbd6570 #(
                 kclk_pull <= 1'b0;
                 kdat_pull <= 1'b0;
                 if (!kdat_in) begin
-                    // Handshake. On to the next key.
+                    // Handshake seen. Wait for it to END before going
+                    // anywhere: see ST_ACK_END.
                     code_lost <= 1'b0;
-                    state     <= ST_IDLE;
+                    state     <= ST_ACK_END;
                     us_cnt    <= '0;
                 end else if (us_cnt >= us(HANDSHAKE_US)) begin
                     // Nobody answered. Say so, and send it again.
@@ -222,6 +224,39 @@ module kbd6570 #(
                     shifter   <= encode(8'hF9);
                     bits_left <= 4'd8;
                     state     <= ST_CLK_HIGH;
+                    us_cnt    <= '0;
+                end
+            end
+
+            ST_ACK_END: begin
+                // THE NEXT BYTE CANNOT START WHILE THE COMPUTER IS
+                // STILL PULLING KDAT DOWN, and that is physics rather
+                // than protocol: both ends are open collector, so a
+                // keyboard that began clocking data out during the
+                // handshake pulse would have every one bit of it held
+                // low by the machine. The byte would arrive corrupt and
+                // -- worse -- the machine's acknowledge for it would
+                // already be over before the keyboard asked for one, so
+                // the keyboard would wait the full timeout and resend.
+                //
+                // That is exactly what happened when this chip was put
+                // in an emulator with a real Kickstart at the other
+                // end: the first two keycodes of a burst arrived and
+                // the third came back as $F9, once per burst, which
+                // showed up as a key that repeats until another is
+                // pressed.
+                //
+                // The timeout is the same one: a machine that holds
+                // KDAT down for ever is a machine that has stopped, and
+                // the keyboard says so rather than waiting silently.
+                kclk_pull <= 1'b0;
+                kdat_pull <= 1'b0;
+                if (kdat_in) begin
+                    state  <= ST_IDLE;
+                    us_cnt <= '0;
+                end else if (us_cnt >= us(HANDSHAKE_US)) begin
+                    code_lost <= 1'b1;
+                    state     <= ST_IDLE;
                     us_cnt    <= '0;
                 end
             end

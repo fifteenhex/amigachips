@@ -35,13 +35,13 @@ VINC           := $(VERILATOR_ROOT)/include
 
 VFLAGS := --cc -O2 --x-assign fast --x-initial fast -Wall -Wno-fatal \
           -I$(RTL)/rtl/common -I$(RTL)/rtl/cia8520 -I$(RTL)/rtl/kbd6570 \
-          -I$(RTL)/rtl/akiko \
+          -I$(RTL)/rtl/akiko -I$(RTL)/rtl/paula8364 \
           $(RTL)/rtl/amigachips.vlt
 
 CXXFLAGS ?= -O2 -g -fPIC -std=c++17
 CFLAGS   ?= -O2 -g -Wall
 
-CHIPS := cia kbd akiko
+CHIPS := cia kbd akiko paulaint
 
 TOP_cia := cia8520
 SRC_cia := $(RTL)/rtl/common/ac_edge.sv \
@@ -56,6 +56,9 @@ SRC_kbd := $(RTL)/rtl/kbd6570/kbd6570.sv
 
 TOP_akiko := akiko
 SRC_akiko := $(RTL)/rtl/akiko/akiko.sv
+
+TOP_paulaint := paula_int
+SRC_paulaint := $(RTL)/rtl/paula8364/paula_int.sv
 
 LIB     := $(BUILD)/libamigachips.a
 SHIMS   := $(foreach c,$(CHIPS),$(BUILD)/$(c)_shim.o)

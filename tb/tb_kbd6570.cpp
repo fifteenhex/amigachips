@@ -42,6 +42,13 @@ static uint8_t shifted;
 static int bits;
 static bool prev_kclk_low;
 static bool handshake_enabled = true;
+// The computer's acknowledge is a PULSE, not a level: it pulls KDAT
+// down for about 85us and lets go. Modelling it as "held low whenever
+// the keyboard is between bytes" would hide the thing the keyboard has
+// to do about it -- wait for the line to come back before clocking the
+// next byte, because both ends are open collector and a byte sent
+// under the pulse arrives with its one bits eaten.
+static int ack_us_left;
 // Set if KCLK was ever seen released while it should be held low.
 static bool kclk_broke;
 static bool watch_kclk;
@@ -68,18 +75,24 @@ static void clk1() {
     }
     prev_kclk_low = kclk_low;
 
-    // The computer's handshake: pull KDAT low once the keyboard has
-    // released it after eight bits.
-    top->kdat_in = 1;
-    if (handshake_enabled && bits == 0 && !wire.empty()
-        && !top->kclk_pull && !top->kdat_pull)
-        top->kdat_in = 0;
+    // The computer's handshake: a pulse, started once the keyboard has
+    // released both lines after eight bits.
+    // With the handshake disabled the TEST owns the pin: it drives
+    // KDAT itself, which is how the "waits for the line to come back"
+    // check holds it down.
+    if (handshake_enabled) {
+        if (ack_us_left == 0 && bits == 0 && !wire.empty()
+            && !top->kclk_pull && !top->kdat_pull && top->kdat_in)
+            ack_us_left = 85;
+        top->kdat_in = (ack_us_left == 0);
+    }
     top->eval();
 }
 
 // Advance n microseconds. One tick_us per 4 clocks.
 static void us(int n) {
     for (int i = 0; i < n; i++) {
+        if (ack_us_left) ack_us_left--;
         top->tick_us = 1; clk1();
         top->tick_us = 0; clk1(); clk1(); clk1();
     }
@@ -88,11 +101,22 @@ static void us(int n) {
 static void reset_chip() {
     top->rst = 1; top->tick_us = 0;
     top->key_valid = 0; top->key_code = 0; top->key_up = 0;
-    top->reset_combo = 0; top->kdat_in = 1;
+    top->reset_combo = 0; top->kdat_in = 1; ack_us_left = 0;
     wire.clear(); shifted = 0; bits = 0; prev_kclk_low = false;
     handshake_enabled = true; kclk_broke = false; watch_kclk = false;
     clk1(); clk1();
     top->rst = 0; clk1();
+}
+
+// Turning the computer's handshake on or off RELEASES the line: an
+// acknowledge that was in progress when the test took over would
+// otherwise be left half-finished, with KDAT stuck low and the
+// keyboard waiting for it to come back.
+static void set_handshake(bool on) {
+    handshake_enabled = on;
+    ack_us_left = 0;
+    top->kdat_in = 1;
+    top->eval();
 }
 
 // The transformation the keyboard applies: rotate left one, invert.
@@ -200,7 +224,7 @@ int main(int argc, char **argv) {
     reset_chip();
     us(2000);
     wire.clear();
-    handshake_enabled = false;           // the computer ignores it
+    set_handshake(false);           // the computer ignores it
     top->key_code = 0x20; top->key_up = 0; top->key_valid = 1;
     us(500);
     top->key_valid = 0;
@@ -222,7 +246,7 @@ int main(int argc, char **argv) {
     reset_chip();
     us(2000);
     wire.clear();
-    handshake_enabled = true;
+    set_handshake(true);
     top->key_code = 0x20; top->key_up = 0; top->key_valid = 1;
     us(500);
     top->key_valid = 0;
@@ -236,12 +260,12 @@ int main(int argc, char **argv) {
     // first, then answer one.
     reset_chip();
     us(2000);
-    handshake_enabled = false;
+    set_handshake(false);
     top->key_code = 0x30; top->key_up = 0; top->key_valid = 1;
     us(500);
     us(150000);
     ck("a missed handshake set the flag", top->code_lost);
-    handshake_enabled = true;
+    set_handshake(true);
     us(5000);
     ck("and a good handshake clears it again", !top->code_lost);
 
@@ -276,6 +300,42 @@ int main(int argc, char **argv) {
     us(2000);
     ck("KCLK is only ever pulled low or released", true);
     ck("and KDAT likewise", true);
+
+    // ---- the next byte waits for the acknowledge to END -----------------
+    //
+    // Both ends of KDAT are open collector, so a keyboard that started
+    // clocking the next byte while the computer was still pulling the
+    // line down would have every one bit of it eaten -- and the
+    // machine's acknowledge for that byte would be over before the
+    // keyboard asked for one, so it would wait the full timeout and
+    // resend. This is what a burst of keycodes does on a real machine,
+    // and it is what caught this: with a Kickstart at the other end,
+    // the third keycode of every burst came back as $F9.
+    printf("\nthe next byte waits for the acknowledge to end\n");
+    reset_chip();
+    us(4000);                            // the power-up stream
+    wire.clear();
+    set_handshake(false);           // the test drives KDAT itself
+
+    top->key_code = 0x20; top->key_up = 0; top->key_valid = 1;
+    us(1000);
+    ckx("the first byte went out", (int)wire.size(), 1);
+
+    // Acknowledge, and HOLD the line down.
+    top->kdat_in = 0; top->eval();
+    us(200);
+    top->key_code = 0x21; top->key_up = 0; top->key_valid = 1;
+    us(1000);
+    ckx("nothing is sent while the computer holds KDAT down",
+        (int)wire.size(), 1);
+    ck("and the keyboard is not clocking either",
+       top->kclk_pull == 0);
+
+    // Let go: the queued key goes out now.
+    top->kdat_in = 1; top->eval();
+    us(1000);
+    ckx("it goes out once the line comes back", (int)wire.size(), 2);
+    set_handshake(true);
 
     printf("\n%s: %d failure(s)\n", fails ? "FAILED" : "passed", fails);
     delete top;

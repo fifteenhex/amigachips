@@ -74,8 +74,8 @@ s = s.replace("                    code_lost <= 1\x27b1;", "                    
 
 mutate "the code-lost flag is never cleared" kbd6570/kbd6570.sv '
 s = s.replace("""                    code_lost <= 1\x27b0;
-                    state     <= ST_IDLE;""",
-"""                    state     <= ST_IDLE;""")
+                    state     <= ST_ACK_END;""",
+"""                    state     <= ST_ACK_END;""")
 '
 
 mutate "the handshake is read the wrong way round" kbd6570/kbd6570.sv '
@@ -107,6 +107,40 @@ s = s.replace("                if (us_cnt >= us(RESET_HOLD_US)) begin\n         
 
 mutate "a key is not acknowledged, so it is sent forever" kbd6570/kbd6570.sv '
 s = s.replace("                    key_ack   <= 1\x27b1;", "                    key_ack   <= 1\x27b0;")
+'
+
+# ---- the next byte waits for the acknowledge to END ----------------------
+#
+# Both ends of KDAT are open collector, so a keyboard that began
+# clocking the next byte while the computer was still pulling the line
+# down would have every one bit of it eaten -- and the acknowledge for
+# that byte would be over before the keyboard asked for one, so it would
+# wait the full timeout and resend. With a real Kickstart at the other
+# end that showed up as the third keycode of every burst coming back as
+# $F9, and a key that repeats until another is pressed.
+
+mutate "the next byte starts before the acknowledge ends" kbd6570/kbd6570.sv '
+s = s.replace("""                    code_lost <= 1\x27b0;
+                    state     <= ST_ACK_END;""",
+"""                    code_lost <= 1\x27b0;
+                    state     <= ST_IDLE;""")
+'
+
+mutate "the wait for the line is on the wrong level" kbd6570/kbd6570.sv '
+s = s.replace("""                kclk_pull <= 1\x27b0;
+                kdat_pull <= 1\x27b0;
+                if (kdat_in) begin
+                    state  <= ST_IDLE;
+                    us_cnt <= \x270;
+                end else if (us_cnt >= us(HANDSHAKE_US)) begin
+                    code_lost <= 1\x27b1;""",
+"""                kclk_pull <= 1\x27b0;
+                kdat_pull <= 1\x27b0;
+                if (!kdat_in) begin
+                    state  <= ST_IDLE;
+                    us_cnt <= \x270;
+                end else if (us_cnt >= us(HANDSHAKE_US)) begin
+                    code_lost <= 1\x27b1;""")
 '
 
 mut_summary
