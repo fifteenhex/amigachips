@@ -101,4 +101,39 @@ mutate "a cycle does not need the data phase" dmac/dmac_a3000.sv '
 s = s.replace("    wire acc = cs & ~as_n & ~ds_n;", "    wire acc = cs & ~as_n;")
 '
 
+# THE SCSI WINDOW. The A3000's package has A2-A6 and no A1, so the chip
+# selects the WD33C93 for the upper half of its window and the board
+# wires A1 to that chip's register select. Kickstart writes SASR at $49.
+# Each of these is a machine that waits for ever for an interrupt it
+# cannot acknowledge.
+mutate "the SCSI registers are decoded exactly" dmac/dmac.sv '
+s = s.replace("    wire scsi_window = (A3000 != 0) & (addr[7:6] == 2\x27b01) & addr[0];",
+              "    wire scsi_window = (A3000 != 0) & (addr == 8\x27h41 | addr == 8\x27h43);")
+'
+
+mutate "the window ignores the byte strobe" dmac/dmac.sv '
+s = s.replace("    wire scsi_window = (A3000 != 0) & (addr[7:6] == 2\x27b01) & addr[0];",
+              "    wire scsi_window = (A3000 != 0) & (addr[7:6] == 2\x27b01);")
+'
+
+mutate "SASR and SCMD swap inside the window" dmac/dmac.sv '
+s = s.replace("""    wire sel_sasr = sel & ~lds_n &
+                    ((A3000 != 0) ? (scsi_window & ~addr[1])
+                                  : (addr == A_SASR));
+    wire sel_scmd = sel & ~lds_n &
+                    ((A3000 != 0) ? (scsi_window &  addr[1])
+                                  : (addr == A_SCMD));""",
+"""    wire sel_sasr = sel & ~lds_n &
+                    ((A3000 != 0) ? (scsi_window &  addr[1])
+                                  : (addr == A_SASR));
+    wire sel_scmd = sel & ~lds_n &
+                    ((A3000 != 0) ? (scsi_window & ~addr[1])
+                                  : (addr == A_SCMD));""")
+'
+
+mutate "the window swallows the whole upper half" dmac/dmac.sv '
+s = s.replace("    wire scsi_window = (A3000 != 0) & (addr[7:6] == 2\x27b01) & addr[0];",
+              "    wire scsi_window = (A3000 != 0) & addr[7] & addr[0];")
+'
+
 mut_summary

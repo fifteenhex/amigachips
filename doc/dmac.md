@@ -151,6 +151,27 @@ readable, which takes much longer to diagnose than one that is not.
 
 **ACR advances by two bytes per word**, since it is a byte address.
 
+## The A3000's SCSI registers are a WINDOW, not two addresses
+
+The pin table says this part has **A2-A6 and no A1** — 84 of 84 pins,
+and the only address pins on the package are those five, which are
+inputs. So it cannot tell `$41` from `$43`. What it has is `/CSS`,
+`/IOR` and `/IOW`: it selects the WD33C93 for the upper half of its
+window, and the **board** wires A1 to that chip's own register select.
+
+Kickstart 3.1's `scsi.device` uses it. It writes SASR at **`$49`** and
+reads it back there in its interrupt handler, having written SCMD at
+`$43` — the same two registers through two different addresses, in the
+same routine. A core that decoded `$41` and `$43` exactly answered
+nothing the ROM asked: the SCSI chip never saw a command, the ROM
+waited for an interrupt that could not be acknowledged, and the machine
+sat at a black screen with no disk.
+
+Found by putting the chip into an emulator in place of a C model that
+had the mirrors, and watching what the ROM touched. The testbench now
+sweeps seven addresses across the window, and four mutations put the
+exact decode (and three other ways of getting the window wrong) back.
+
 ## Two defects worth recording
 
 Both found by mutation, both of the kind that gives scrambled data
@@ -250,3 +271,13 @@ to those chips and the interface here is deliberately the simple one.
    record it. This core records them and keeps going.
 4. **Whether ST_DMA, SP_DMA, CINT and FLUSH look at the value written.**
    The driver always writes 1; this core does not look.
+5. **Whether terminal count STOPS the transfer or only interrupts.**
+   TCEN is documented as "interrupt when WTC reaches zero", and that
+   is what this core does: it raises `E_INT` and goes on acknowledging
+   /DRQ. Nothing in a real machine notices, because what ends a
+   transfer there is the WD33C93's own transfer count — but the C
+   model of this chip in the qemu-amiga tree, which boots Workbench
+   off a SCSI disk, stopped the transfer at terminal count, so one of
+   the two is doing something the hardware does not. Noticed when the
+   chip replaced that model and the bridge's own test asked for eight
+   bytes and got thirty-two.

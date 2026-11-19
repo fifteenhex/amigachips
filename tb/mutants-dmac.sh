@@ -36,8 +36,12 @@ s = s.replace("""                if (addr == A_ACR_HI) acr[31:16] <= din;
 '
 
 mutate "the SCSI chip is reached without /LDS" dmac/dmac.sv '
-s = s.replace("    wire sel_sasr = sel & ~lds_n & (addr == A_SASR);",
-              "    wire sel_sasr = sel & (addr == A_SASR);")
+s = s.replace("""    wire sel_sasr = sel & ~lds_n &
+                    ((A3000 != 0) ? (scsi_window & ~addr[1])
+                                  : (addr == A_SASR));""",
+"""    wire sel_sasr = sel &
+                    ((A3000 != 0) ? (scsi_window & ~addr[1])
+                                  : (addr == A_SASR));""")
 '
 
 mutate "SASR and SCMD are the same register" dmac/dmac.sv '

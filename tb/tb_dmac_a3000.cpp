@@ -210,6 +210,49 @@ int main(int argc, char **argv) {
     ck("and /STERM is not asserted: that is a 32-bit port's",
        top->sterm_n == 1);
 
+    // ---- the SCSI chip's registers, and the mirrors -------------------------
+    //
+    // THE A3000'S PART HAS NO A1. Its package carries A2-A6 and the
+    // chip selects and strobes for the WD33C93, so the BOARD wires A1
+    // to that chip's own register select and every odd address in the
+    // upper half of the window reaches one of the two registers.
+    // Kickstart's scsi.device relies on it -- it writes SASR at $49
+    // and reads it back there in its interrupt handler -- so a decode
+    // of $41 exactly leaves a machine waiting for an interrupt it can
+    // never acknowledge. This is the half of the chip that a register
+    // test cannot see on its own: nothing here is wrong until some
+    // software uses an address the table does not name.
+    printf("\nthe SCSI registers are a WINDOW, not two addresses\n");
+    reset_chip();
+    top->cs = 1; top->rw = 1; top->ds_n = 0; top->as_n = 0;
+    struct { int a; const char *w; bool cs, reg; } cases[] = {
+        { 0x41, "$41 selects SASR",                    true,  false },
+        { 0x43, "$43 selects SCMD",                    true,  true  },
+        { 0x49, "$49 selects SASR too, which the ROM uses", true, false },
+        { 0x4B, "$4B selects SCMD",                    true,  true  },
+        { 0x7D, "$7D is still SASR at the top of the window", true, false },
+        { 0x48, "an even address selects nothing",     false, false },
+        { 0x3F, "and nothing below the window does",   false, false },
+    };
+    for (unsigned i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        top->addr = cases[i].a; top->eval();
+        if (top->scsi_cs != cases[i].cs ||
+            (cases[i].cs && top->scsi_reg != cases[i].reg)) {
+            printf("  FAIL %s (cs=%d reg=%d)\n", cases[i].w,
+                   top->scsi_cs, top->scsi_reg);
+            fails++;
+        } else {
+            printf("  ok   %s\n", cases[i].w);
+        }
+    }
+    // Put the bus back the way the next section found it: a live read
+    // cycle of one of this chip's own registers. (It checks that each
+    // pin going away stops the chip answering, so it has to start from
+    // a cycle the chip IS answering -- and a section that left the bus
+    // idle would make every one of those checks pass by itself.)
+    top->cs = 1; top->rw = 1; top->addr = R_ISTR;
+    top->as_n = 0; top->ds_n = 0; top->eval();
+
     printf("\nnothing is driven or acknowledged outside a cycle\n");
     top->rw = 0; top->eval();
     ck("not on a write", top->d_oe == 0);

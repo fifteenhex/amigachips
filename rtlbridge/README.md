@@ -27,6 +27,7 @@ at the host's link.
 | `amigachips_paulapots.h` | `rtl/paula8364/paula_pots.sv` | `hw/m68k/amiga_custom.c` — POTGO/POTGOR, the extra mouse buttons |
 | `amigachips_gayle.h` | `rtl/gayle/gayle.sv` | `hw/ide/gayle.c` — the A600/A1200 IDE decode, interrupt and ID |
 | `amigachips_mobo.h` | `rtl/fatgary/fatgary.sv` + `rtl/ramsey/ramsey.sv` | `hw/m68k/amiga_mobo.c` — the A3000/A4000 `$DE0000` page |
+| `amigachips_dmac.h` | `rtl/dmac/dmac_a3000.sv` | `hw/m68k/a3000_sdmac.c` — the A3000's SCSI DMA |
 
 ## What a host gets wrong
 
@@ -48,6 +49,11 @@ from the other side.**
 * **Some sources are levels and some are pulses.** Hold a pulse and the
   bit comes back the moment software clears it; pulse a level and an
   interrupt that is still asserted is lost.
+* **A bus MASTER needs a board, not a bus.** The Super DMAC starts
+  cycles rather than answering them, so its host supplies memory and a
+  WD33C93 as callbacks — and holds the DMA address counter, which is
+  not in that chip at all: its package has no address outputs, only
+  INC_ADD and /DMAEN for a counter elsewhere on the board.
 * **A chip that is not a controller must not be asked to be one.** Gayle
   decides which chip select and which ATA register an address is; the
   task file is in the drive, and stays the host's. The interface returns
@@ -75,6 +81,14 @@ witness has no stake in this project's misunderstandings:
   address is invisible to any testbench that only visits a chip's own
   registers; it took asking *which chip answers this* with both of them
   in the same page.
+* **Nine of the Super DMAC's eleven A3000 register offsets were
+  wrong**, transcribed from a driver's struct instead of counted out of
+  it — and the testbench was transcribed from the same reading, so it
+  agreed. 20 passing checks over a map no driver could use.
+* **The A3000 DMAC decoded the WD33C93's two registers exactly**, where
+  the real part has no A1 at all and selects the chip for a whole
+  window. Kickstart writes SASR at `$49`; the machine hung with a black
+  screen waiting for an interrupt it could not acknowledge.
 * **Fat Gary could not say when it was answering**, and its pad layer
   drove its data pin for every read in the `$DE` page — Ramsey's
   registers included. It has a `dout_oe` now, like Agnus, Denise and

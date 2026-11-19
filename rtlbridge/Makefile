@@ -38,20 +38,21 @@ VFLAGS := --cc -O2 --x-assign fast --x-initial fast -Wall -Wno-fatal \
           -I$(RTL)/rtl/common -I$(RTL)/rtl/cia8520 -I$(RTL)/rtl/kbd6570 \
           -I$(RTL)/rtl/akiko -I$(RTL)/rtl/paula8364 \
           -I$(RTL)/rtl/gayle -I$(RTL)/rtl/fatgary -I$(RTL)/rtl/ramsey \
+          -I$(RTL)/rtl/dmac \
           $(RTL)/rtl/amigachips.vlt
 
 CXXFLAGS ?= -O2 -g -fPIC -std=c++17
 CFLAGS   ?= -O2 -g -Wall
 
 # THE VERILATED MODELS, one per top-level module...
-MODELS_L := cia kbd akiko paulaint paulapots gayle fatgary ramsey
+MODELS_L := cia kbd akiko paulaint paulapots gayle fatgary ramsey dmac
 
 # ...and the SHIMS, which are usually one per model and are not always:
 # Fat Gary and Ramsey share the $00DE0000 register page and a host
 # cannot ask either of them a question without asking the other, so
 # they have one shim between them. MOD_<shim> names the models a shim
 # needs headers for; it defaults to the shim's own name.
-SHIMS_L := cia kbd akiko paulaint paulapots gayle mobo
+SHIMS_L := cia kbd akiko paulaint paulapots gayle mobo dmac
 MOD_mobo := fatgary ramsey
 
 TOP_cia := cia8520
@@ -83,6 +84,10 @@ SRC_fatgary := $(RTL)/rtl/fatgary/fatgary.sv
 
 TOP_ramsey := ramsey
 SRC_ramsey := $(RTL)/rtl/ramsey/ramsey.sv
+
+TOP_dmac := dmac_a3000
+SRC_dmac := $(RTL)/rtl/dmac/dmac.sv \
+            $(RTL)/rtl/dmac/dmac_a3000.sv
 
 LIB     := $(BUILD)/libamigachips.a
 SHIMS   := $(foreach c,$(SHIMS_L),$(BUILD)/$(c)_shim.o)

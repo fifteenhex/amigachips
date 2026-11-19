@@ -165,6 +165,9 @@ module dmac #(
     localparam logic [7:0] A_ACR_HI = (A3000 != 0) ? 8'h0C : 8'h84;
     localparam logic [7:0] A_ACR_LO = (A3000 != 0) ? 8'h0E : 8'h86;
     localparam logic [7:0] A_DAWR   = (A3000 != 0) ? 8'h02 : 8'h8E;
+    // The A3000 column here is the CANONICAL address of each -- the one
+    // the driver's struct names. That part decodes the window and not
+    // the address; see the note by sel_sasr.
     localparam logic [7:0] A_SASR   = (A3000 != 0) ? 8'h41 : 8'h91;
     localparam logic [7:0] A_SCMD   = (A3000 != 0) ? 8'h43 : 8'h93;
     localparam logic [7:0] A_ST_DMA = (A3000 != 0) ? 8'h12 : 8'hE0;
@@ -191,8 +194,30 @@ module dmac #(
     // strobes both halves is addressing something else, and a core
     // that ignores the strobes would hand the SCSI chip the high byte
     // of an unrelated word.
-    wire sel_sasr = sel & ~lds_n & (addr == A_SASR);
-    wire sel_scmd = sel & ~lds_n & (addr == A_SCMD);
+    //
+    // AND THE A3000'S PART DECODES THEM PARTIALLY, which is the pin
+    // table's doing rather than a convenience: its package has A2-A6
+    // and NO A1 (rtl/dmac/dmac_pins.sv, 84 of 84 pins). It cannot tell
+    // $41 from $43. What it has is /CSS, /IOR and /IOW -- it selects
+    // the SCSI chip for the upper half of its window and the BOARD
+    // wires A1 to that chip's own register select. So every odd
+    // address from $41 to $7F reaches one of the two registers,
+    // and Kickstart's scsi.device uses that: it writes SASR at $49
+    // and its interrupt handler reads it there. A decode of $41
+    // exactly answers nothing the ROM asks, and the machine hangs
+    // waiting for an interrupt that cannot be acknowledged.
+    //
+    // `addr[1]` below is the board's wire and `addr[0]` the byte
+    // strobe; neither is a pin of this package, and both are the
+    // model's way of saying what the board does with them.
+    wire scsi_window = (A3000 != 0) & (addr[7:6] == 2'b01) & addr[0];
+
+    wire sel_sasr = sel & ~lds_n &
+                    ((A3000 != 0) ? (scsi_window & ~addr[1])
+                                  : (addr == A_SASR));
+    wire sel_scmd = sel & ~lds_n &
+                    ((A3000 != 0) ? (scsi_window &  addr[1])
+                                  : (addr == A_SCMD));
 
     assign scsi_cs   = sel_sasr | sel_scmd;
     assign scsi_we   = (sel_sasr | sel_scmd) & we;
