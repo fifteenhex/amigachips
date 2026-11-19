@@ -132,6 +132,46 @@ void amigachips_gayle_cycle(AmigaChipsGayle *g, uint32_t addr, int rw,
     step(t);                    /* ...and a latch that must re-arm does */
 }
 
+void amigachips_gayle_set_ovl(AmigaChipsGayle *g, int ovl)
+{
+    g->top->ovl = ovl ? 1 : 0;
+    g->top->eval();
+}
+
+uint32_t amigachips_gayle_decode(AmigaChipsGayle *g, uint32_t addr, int rw)
+{
+    Vgayle *t = g->top;
+    uint32_t sel = 0;
+
+    t->addr = (addr >> 1) & 0x7fffff;
+    t->a0 = addr & 1;
+    t->rw = rw ? 1 : 0;
+    t->as_n = 0;
+    t->uds_n = 0;
+    t->lds_n = 0;
+    t->ds_n = 0;
+    t->eval();
+
+    if (!t->rame_n) {
+        sel |= AC_GAYLE_RAM;
+    }
+    if (!t->rome_n) {
+        sel |= AC_GAYLE_ROM;
+    }
+    if (!t->rgae_n) {
+        sel |= AC_GAYLE_RGA;
+    }
+    if (!t->vpa_n) {
+        sel |= AC_GAYLE_CIA;
+    }
+    if (!t->ide_cs1_n || !t->ide_cs2_n) {
+        sel |= AC_GAYLE_IDE;
+    }
+
+    idle(t);
+    return sel;
+}
+
 void amigachips_gayle_set_intrq(AmigaChipsGayle *g, int level)
 {
     Vgayle *t = g->top;

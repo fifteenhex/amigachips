@@ -73,6 +73,21 @@ void amigachips_gayle_cycle(AmigaChipsGayle *g, uint32_t addr, int rw,
 /* The drive's interrupt line, as a level. */
 void amigachips_gayle_set_intrq(AmigaChipsGayle *g, int level);
 
+/*
+ * GAYLE IS AN A600's AND AN A1200's BUS DECODER as well as its IDE
+ * interface -- it is Gary's job on those machines -- so it can be
+ * asked what an address is, and which is where the ROM overlay
+ * decision lives on an A600.
+ */
+#define AC_GAYLE_RAM    (1u << 0)
+#define AC_GAYLE_ROM    (1u << 1)
+#define AC_GAYLE_RGA    (1u << 2)   /* the custom chips */
+#define AC_GAYLE_CIA    (1u << 3)
+#define AC_GAYLE_IDE    (1u << 4)
+
+void amigachips_gayle_set_ovl(AmigaChipsGayle *g, int ovl);
+uint32_t amigachips_gayle_decode(AmigaChipsGayle *g, uint32_t addr, int rw);
+
 /* Is the chip pulling /INT2? */
 int amigachips_gayle_int2(const AmigaChipsGayle *g);
 

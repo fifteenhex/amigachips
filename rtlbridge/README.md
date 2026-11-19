@@ -33,6 +33,8 @@ at the host's link.
 | `amigachips_colortable.h` | `rtl/denise8362/denise_colortable.sv` | `hw/m68k/amiga_custom.c` — every pixel's colour, EHB and HAM included |
 | `amigachips_gayle.h` | `rtl/gayle/gayle.sv` | `hw/ide/gayle.c` — the A600/A1200 IDE decode, interrupt and ID |
 | `amigachips_gary.h` | `rtl/gary5719/gary5719.sv` | `hw/m68k/amiga.c` — the A500/A2000 overlay decision, and a map check |
+| `amigachips_budgie.h` | `rtl/budgie/budgie.sv` | `hw/m68k/amiga.c` — the same, on an A1200 |
+| `amigachips_denise.h` | `rtl/denise8362/denise8362.sv` | measured, not yet the default pixel path — see below |
 | `amigachips_mobo.h` | `rtl/fatgary/fatgary.sv` + `rtl/ramsey/ramsey.sv` | `hw/m68k/amiga_mobo.c` — the A3000/A4000 `$DE0000` page |
 | `amigachips_dmac.h` | `rtl/dmac/dmac_a3000.sv` | `hw/m68k/a3000_sdmac.c` — the A3000's SCSI DMA |
 
@@ -143,6 +145,8 @@ opinion. Both tests print theirs:
 | the audio, a second of four channels at the fastest period | **580 ms** — 58% of a core, and nothing at all while silent |
 | the colour table, a frame: the whole table once a line | **0.3 ms** — 1.5% of a core |
 | the colour table, a frame of HAM, pixel by pixel | **7.7 ms** — 38% of a core, and only on a HAM screen |
+| the WHOLE of Denise, a frame of 640x256 pixels | **27.6 ms** — 138% of a core at 50 Hz |
+| the whole of Denise, 320x256 with five planes | **17.1 ms** — 86% of a core |
 
 The colour table's two rows are the same chip asked two different
 questions, which is the other half of the habit: **a normal or
@@ -156,6 +160,15 @@ WAIT can only land on an even colour clock, so the beam is walked two
 at a time; the audio block uses `cck` only as a level, never an edge,
 so the enable is held high and every clock is a colour clock. Neither
 changes a state the chip goes through.
+
+**And the last row is why the pixel pipeline is not the default.** A
+whole-Denise bridge exists and works -- `test_denise.c` feeds it
+bitplane words the way Agnus does and takes pixels out, and the first
+sixteen come out right -- but a frame of them costs more than a frame
+is worth at 50 Hz, where every other chip here costs a fraction of
+one. That is a measurement and not a refusal: the number is what says
+where the line is, and it is the same line that made the colour table
+a table-per-line rather than a lookup per pixel.
 
 ## Adding a chip
 

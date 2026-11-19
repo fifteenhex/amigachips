@@ -39,7 +39,7 @@ VFLAGS := --cc -O2 --x-assign fast --x-initial fast -Wall -Wno-fatal \
           -I$(RTL)/rtl/akiko -I$(RTL)/rtl/paula8364 \
           -I$(RTL)/rtl/gayle -I$(RTL)/rtl/fatgary -I$(RTL)/rtl/ramsey \
           -I$(RTL)/rtl/dmac -I$(RTL)/rtl/agnus8367 \
-          -I$(RTL)/rtl/gary5719 \
+          -I$(RTL)/rtl/gary5719 -I$(RTL)/rtl/budgie \
           $(RTL)/rtl/amigachips.vlt
 
 CXXFLAGS ?= -O2 -g -fPIC -std=c++17
@@ -47,7 +47,8 @@ CFLAGS   ?= -O2 -g -Wall
 
 # THE VERILATED MODELS, one per top-level module...
 MODELS_L := cia kbd akiko paulaint paulapots paulafloppy paulauart \
-            blitter copper colortable gayle gary fatgary ramsey \
+            blitter copper colortable denise gayle gary budgie \
+            fatgary ramsey \
             dmac paulaaudio
 
 # ...and the SHIMS, which are usually one per model and are not always:
@@ -56,7 +57,8 @@ MODELS_L := cia kbd akiko paulaint paulapots paulafloppy paulauart \
 # they have one shim between them. MOD_<shim> names the models a shim
 # needs headers for; it defaults to the shim's own name.
 SHIMS_L := cia kbd akiko paulaint paulapots paulafloppy paulauart \
-           blitter copper colortable gayle gary mobo dmac paulaaudio
+           blitter copper colortable denise gayle gary budgie mobo dmac \
+           paulaaudio
 MOD_mobo := fatgary ramsey
 
 TOP_cia := cia8520
@@ -96,12 +98,26 @@ GEN_paulafloppy := -GCCK_PER_BIT_FAST=$(CCK_PER_BIT_FAST) \
 TOP_paulauart := paula_uart
 SRC_paulauart := $(RTL)/rtl/paula8364/paula_uart.sv
 
+TOP_budgie := budgie
+SRC_budgie := $(RTL)/rtl/budgie/budgie.sv
+
 TOP_gary := gary5719
 SRC_gary := $(RTL)/rtl/gary5719/gary5719.sv
 
 # BUILT AS AGA, which is a superset: an OCS guest never writes
 # BPLCON3, so bank and LOCT stay zero and the behaviour is the
 # OCS one -- and a host that wants to read a colour back can.
+TOP_denise := denise8362
+SRC_denise := $(RTL)/rtl/denise8362/denise8362.sv \
+              $(RTL)/rtl/denise8362/denise_bitplanes.sv \
+              $(RTL)/rtl/denise8362/denise_sprites.sv \
+              $(RTL)/rtl/denise8362/denise_priority.sv \
+              $(RTL)/rtl/denise8362/denise_collision.sv \
+              $(RTL)/rtl/denise8362/denise_colortable.sv \
+              $(RTL)/rtl/denise8362/denise_mouse.sv \
+              $(RTL)/rtl/denise8362/denise_burst.sv \
+              $(RTL)/rtl/denise8362/denise_opts.sv
+
 TOP_colortable := denise_colortable
 SRC_colortable := $(RTL)/rtl/denise8362/denise_colortable.sv
 GEN_colortable := -GAGA=1
