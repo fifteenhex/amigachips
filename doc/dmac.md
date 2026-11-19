@@ -52,20 +52,44 @@ different maps**, and both are implemented — `A3000` selects.
 
 | A2091/A590 | A3000 | Name | |
 |---|---|---|---|
-| `$40` | `$10` | ISTR | read: interrupt status |
-| `$42` | `$06` | CNTR | read/write: control |
-| `$80` | `$02` | WTC | 32-bit word transfer count |
-| `$84` | `$0A` | ACR | 32-bit address count |
-| `$8E` | `$00` | DAWR | write: /DACK width |
+| `$40` | `$1E` | ISTR | read: interrupt status |
+| `$42` | `$0A` | CNTR | read/write: control |
+| `$80` | `$04` | WTC | 32-bit word transfer count |
+| `$84` | `$0C` | ACR | 32-bit address count |
+| `$8E` | `$02` | DAWR | write: /DACK width |
 | `$91` | `$41` | SASR | the WD33C93's address register |
 | `$93` | `$43` | SCMD | the WD33C93's data register |
-| `$E0` | `$0E` | ST_DMA | write: start |
-| `$E2` | `$32` | SP_DMA | write: stop |
-| `$E4` | `$12` | CINT | write: clear interrupt |
+| `$E0` | `$12` | ST_DMA | write: start |
+| `$E2` | `$3E` | SP_DMA | write: stop |
+| `$E4` | `$1A` | CINT | write: clear interrupt |
 | `$E8` | `$16` | FLUSH | write: empty the FIFO to memory |
 
 The two maps do not overlap anywhere, so a core built to the wrong one
 is simply silent where the driver looks — which is the easy failure.
+
+**Nine of the eleven A3000 offsets in that column used to be wrong**,
+and that is worth more space than the fix. They were *transcribed* from
+`struct a3000_scsiregs` instead of *counted out* of it, so every
+register after the first landed too low — by two, or four, or fourteen
+— and the testbench was transcribed from the same reading, so it agreed.
+A core and a testbench that share a misunderstanding check nothing, and
+this is the cleanest example of it in the project: 20 passing checks,
+a map no driver could use.
+
+Counting it out, which is what the comment in `dmac.sv` now shows:
+
+```
+pad1[2] $00  DAWR u16 $02  WTC u32 $04  pad2[2] $08  CNTR u16 $0A
+ACR u32 $0C  pad3[2]  $10  ST_DMA  $12  pad4[2] $14  FLUSH    $16
+pad5[2] $18  CINT     $1A  pad6[2] $1C  ISTR    $1E  pad7[30] $20
+SP_DMA  $3E  pad8     $40  SASR u8 $41  pad9    $42  SCMD u8  $43
+```
+
+The A2091 column was right all along, and counting its struct out the
+same way says so. Two witnesses agree on the corrected A3000 column:
+the struct, and `hw/m68k/a3000_sdmac.c` in the qemu-amiga tree, which
+boots Workbench 3.1 off a SCSI disk through Kickstart's own
+`scsi.device`.
 
 **CNTR's bits move with the map too**, and that is the part nothing on
 hand explains:

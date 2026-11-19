@@ -15,17 +15,34 @@
 //
 //   A2091/A590            A3000
 //   --------------------  --------------------
-//   $40  ISTR   read      $10  ISTR   read
-//   $42  CNTR   r/w       $06  CNTR   r/w
-//   $80  WTC    r/w (32)  $02  WTC    r/w (32)   word transfer count
-//   $84  ACR    r/w (32)  $0A  ACR    r/w (32)   address count
-//   $8E  DAWR   write     $00  DAWR   write      DACK width
+//   $40  ISTR   read      $1E  ISTR   read
+//   $42  CNTR   r/w       $0A  CNTR   r/w
+//   $80  WTC    r/w (32)  $04  WTC    r/w (32)   word transfer count
+//   $84  ACR    r/w (32)  $0C  ACR    r/w (32)   address count
+//   $8E  DAWR   write     $02  DAWR   write      DACK width
 //   $91  SASR   r/w (8)   $41  SASR   r/w (8)    the WD33C93, both
 //   $93  SCMD   r/w (8)   $43  SCMD   r/w (8)    registers
-//   $E0  ST_DMA write     $0E  ST_DMA write      start
-//   $E2  SP_DMA write     $32  SP_DMA write      stop
-//   $E4  CINT   write     $12  CINT   write      clear interrupt
+//   $E0  ST_DMA write     $12  ST_DMA write      start
+//   $E2  SP_DMA write     $3E  SP_DMA write      stop
+//   $E4  CINT   write     $1A  CINT   write      clear interrupt
 //   $E8  FLUSH  write     $16  FLUSH  write      empty the FIFO
+//
+// THE A3000 COLUMN IS COUNTED OUT OF THE STRUCT, not transcribed from
+// it, because transcribing it is what went wrong the first time: nine
+// of the twelve offsets were too low, by two or four or fourteen, and
+// the core and the testbench agreed about every one of them. The
+// struct is drivers/scsi/a3000.h and it is padding all the way down:
+//
+//   pad1[2]   $00  DAWR u16  $02  WTC u32   $04  pad2[2]  $08
+//   CNTR u16  $0A  ACR u32   $0C  pad3[2]   $10  ST_DMA   $12
+//   pad4[2]   $14  FLUSH     $16  pad5[2]   $18  CINT     $1A
+//   pad6[2]   $1C  ISTR      $1E  pad7[30]  $20  SP_DMA   $3E
+//   pad8      $40  SASR u8   $41  pad9      $42  SCMD u8  $43
+//
+// The A2091 column was right, and counting its struct out the same way
+// says so: pad1[64] then ISTR $40 and CNTR $42; pad2[60] then WTC $80
+// and ACR $84; pad3[6] then DAWR $8E; SASR $91, SCMD $93; pad6[76]
+// then ST_DMA $E0, SP_DMA $E2, CINT $E4, pad7[2], FLUSH $E8.
 //
 // CNTR. The A2091 driver has TCEN at bit 7, PREST 6, PDMD 5, INTEN 4
 // and DDIR 3; the A3000 driver has the same five fields at bits 5..1
@@ -141,18 +158,18 @@ module dmac #(
     // ---- the register map ---------------------------------------------------
     //
     // Chosen by the parameter, so there is one decode and not two.
-    localparam logic [7:0] A_ISTR   = (A3000 != 0) ? 8'h10 : 8'h40;
-    localparam logic [7:0] A_CNTR   = (A3000 != 0) ? 8'h06 : 8'h42;
-    localparam logic [7:0] A_WTC_HI = (A3000 != 0) ? 8'h02 : 8'h80;
-    localparam logic [7:0] A_WTC_LO = (A3000 != 0) ? 8'h04 : 8'h82;
-    localparam logic [7:0] A_ACR_HI = (A3000 != 0) ? 8'h0A : 8'h84;
-    localparam logic [7:0] A_ACR_LO = (A3000 != 0) ? 8'h0C : 8'h86;
-    localparam logic [7:0] A_DAWR   = (A3000 != 0) ? 8'h00 : 8'h8E;
+    localparam logic [7:0] A_ISTR   = (A3000 != 0) ? 8'h1E : 8'h40;
+    localparam logic [7:0] A_CNTR   = (A3000 != 0) ? 8'h0A : 8'h42;
+    localparam logic [7:0] A_WTC_HI = (A3000 != 0) ? 8'h04 : 8'h80;
+    localparam logic [7:0] A_WTC_LO = (A3000 != 0) ? 8'h06 : 8'h82;
+    localparam logic [7:0] A_ACR_HI = (A3000 != 0) ? 8'h0C : 8'h84;
+    localparam logic [7:0] A_ACR_LO = (A3000 != 0) ? 8'h0E : 8'h86;
+    localparam logic [7:0] A_DAWR   = (A3000 != 0) ? 8'h02 : 8'h8E;
     localparam logic [7:0] A_SASR   = (A3000 != 0) ? 8'h41 : 8'h91;
     localparam logic [7:0] A_SCMD   = (A3000 != 0) ? 8'h43 : 8'h93;
-    localparam logic [7:0] A_ST_DMA = (A3000 != 0) ? 8'h0E : 8'hE0;
-    localparam logic [7:0] A_SP_DMA = (A3000 != 0) ? 8'h32 : 8'hE2;
-    localparam logic [7:0] A_CINT   = (A3000 != 0) ? 8'h12 : 8'hE4;
+    localparam logic [7:0] A_ST_DMA = (A3000 != 0) ? 8'h12 : 8'hE0;
+    localparam logic [7:0] A_SP_DMA = (A3000 != 0) ? 8'h3E : 8'hE2;
+    localparam logic [7:0] A_CINT   = (A3000 != 0) ? 8'h1A : 8'hE4;
     localparam logic [7:0] A_FLUSH  = (A3000 != 0) ? 8'h16 : 8'hE8;
 
     // CNTR's bits move with the map, which is the part nothing on hand

@@ -27,33 +27,33 @@ s = s.replace("    localparam int CNTR_SHIFT = (A3000 != 0) ? 1 : 3;",
 '
 
 mutate "ST_DMA and SP_DMA keep their A2091 addresses" dmac/dmac.sv '
-s = s.replace("""    localparam logic [7:0] A_ST_DMA = (A3000 != 0) ? 8\x27h0E : 8\x27hE0;
-    localparam logic [7:0] A_SP_DMA = (A3000 != 0) ? 8\x27h32 : 8\x27hE2;""",
+s = s.replace("""    localparam logic [7:0] A_ST_DMA = (A3000 != 0) ? 8\x27h12 : 8\x27hE0;
+    localparam logic [7:0] A_SP_DMA = (A3000 != 0) ? 8\x27h3E : 8\x27hE2;""",
 """    localparam logic [7:0] A_ST_DMA = 8\x27hE0;
     localparam logic [7:0] A_SP_DMA = 8\x27hE2;""")
 '
 
 mutate "ISTR keeps its A2091 address" dmac/dmac.sv '
-s = s.replace("    localparam logic [7:0] A_ISTR   = (A3000 != 0) ? 8\x27h10 : 8\x27h40;",
+s = s.replace("    localparam logic [7:0] A_ISTR   = (A3000 != 0) ? 8\x27h1E : 8\x27h40;",
               "    localparam logic [7:0] A_ISTR   = 8\x27h40;")
 '
 
 mutate "FLUSH and CINT swap" dmac/dmac.sv '
-s = s.replace("""    localparam logic [7:0] A_CINT   = (A3000 != 0) ? 8\x27h12 : 8\x27hE4;
+s = s.replace("""    localparam logic [7:0] A_CINT   = (A3000 != 0) ? 8\x27h1A : 8\x27hE4;
     localparam logic [7:0] A_FLUSH  = (A3000 != 0) ? 8\x27h16 : 8\x27hE8;""",
 """    localparam logic [7:0] A_CINT   = (A3000 != 0) ? 8\x27h16 : 8\x27hE8;
-    localparam logic [7:0] A_FLUSH  = (A3000 != 0) ? 8\x27h12 : 8\x27hE4;""")
+    localparam logic [7:0] A_FLUSH  = (A3000 != 0) ? 8\x27h1A : 8\x27hE4;""")
 '
 
 mutate "ACR and WTC swap" dmac/dmac.sv '
-s = s.replace("""    localparam logic [7:0] A_WTC_HI = (A3000 != 0) ? 8\x27h02 : 8\x27h80;
-    localparam logic [7:0] A_WTC_LO = (A3000 != 0) ? 8\x27h04 : 8\x27h82;
-    localparam logic [7:0] A_ACR_HI = (A3000 != 0) ? 8\x27h0A : 8\x27h84;
-    localparam logic [7:0] A_ACR_LO = (A3000 != 0) ? 8\x27h0C : 8\x27h86;""",
-"""    localparam logic [7:0] A_WTC_HI = (A3000 != 0) ? 8\x27h0A : 8\x27h84;
-    localparam logic [7:0] A_WTC_LO = (A3000 != 0) ? 8\x27h0C : 8\x27h86;
-    localparam logic [7:0] A_ACR_HI = (A3000 != 0) ? 8\x27h02 : 8\x27h80;
-    localparam logic [7:0] A_ACR_LO = (A3000 != 0) ? 8\x27h04 : 8\x27h82;""")
+s = s.replace("""    localparam logic [7:0] A_WTC_HI = (A3000 != 0) ? 8\x27h04 : 8\x27h80;
+    localparam logic [7:0] A_WTC_LO = (A3000 != 0) ? 8\x27h06 : 8\x27h82;
+    localparam logic [7:0] A_ACR_HI = (A3000 != 0) ? 8\x27h0C : 8\x27h84;
+    localparam logic [7:0] A_ACR_LO = (A3000 != 0) ? 8\x27h0E : 8\x27h86;""",
+"""    localparam logic [7:0] A_WTC_HI = (A3000 != 0) ? 8\x27h0C : 8\x27h84;
+    localparam logic [7:0] A_WTC_LO = (A3000 != 0) ? 8\x27h0E : 8\x27h86;
+    localparam logic [7:0] A_ACR_HI = (A3000 != 0) ? 8\x27h04 : 8\x27h80;
+    localparam logic [7:0] A_ACR_LO = (A3000 != 0) ? 8\x27h06 : 8\x27h82;""")
 '
 
 mutate "the register sits in the bottom half of the bus" dmac/dmac_a3000.sv '

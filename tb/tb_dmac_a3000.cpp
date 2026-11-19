@@ -20,11 +20,19 @@
 static Vdmac_a3000 *top;
 static int fails;
 
-// The A3000 map, from drivers/scsi/a3000.h.
-enum { R_DAWR = 0x00, R_WTC_HI = 0x02, R_WTC_LO = 0x04, R_CNTR = 0x06,
-       R_ACR_HI = 0x0A, R_ACR_LO = 0x0C, R_ST_DMA = 0x0E,
-       R_ISTR = 0x10, R_CINT = 0x12, R_FLUSH = 0x16,
-       R_SP_DMA = 0x32, R_SASR = 0x41, R_SCMD = 0x43 };
+// The A3000 map, COUNTED OUT of struct a3000_scsiregs in
+// drivers/scsi/a3000.h rather than transcribed from it -- which is how
+// this table was wrong in nine places, in the same way, in the core and
+// in this file at once:
+//
+//   pad1[2] $00, DAWR u16 $02, WTC u32 $04, pad2[2] $08, CNTR u16 $0A,
+//   ACR u32 $0C, pad3[2] $10, ST_DMA $12, pad4[2] $14, FLUSH $16,
+//   pad5[2] $18, CINT $1A, pad6[2] $1C, ISTR $1E, pad7[30] $20,
+//   SP_DMA $3E, pad8 $40, SASR u8 $41, pad9 $42, SCMD u8 $43.
+enum { R_DAWR = 0x02, R_WTC_HI = 0x04, R_WTC_LO = 0x06, R_CNTR = 0x0A,
+       R_ACR_HI = 0x0C, R_ACR_LO = 0x0E, R_ST_DMA = 0x12,
+       R_ISTR = 0x1E, R_CINT = 0x1A, R_FLUSH = 0x16,
+       R_SP_DMA = 0x3E, R_SASR = 0x41, R_SCMD = 0x43 };
 
 // CNTR bits, A3000 positions: TCEN 5, PREST 4, PDMD 3, INTEN 2, DDIR 1,
 // IO_DX 0 -- the same five fields the A2091 has at 7..3.
