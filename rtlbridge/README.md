@@ -26,6 +26,7 @@ at the host's link.
 | `amigachips_paulaint.h` | `rtl/paula8364/paula_int.sv` | `hw/m68k/amiga_custom.c` — every interrupt in the machine |
 | `amigachips_paulapots.h` | `rtl/paula8364/paula_pots.sv` | `hw/m68k/amiga_custom.c` — POTGO/POTGOR, the extra mouse buttons |
 | `amigachips_paulafloppy.h` | `rtl/paula8364/paula_floppy.sv` | `hw/m68k/amiga_custom.c` — the disk bit engine, DSKSYNC, ADKCON |
+| `amigachips_paulauart.h` | `rtl/paula8364/paula_uart.sv` | `hw/m68k/amiga_custom.c` — SERPER/SERDAT/SERDATR, bit by bit |
 | `amigachips_gayle.h` | `rtl/gayle/gayle.sv` | `hw/ide/gayle.c` — the A600/A1200 IDE decode, interrupt and ID |
 | `amigachips_mobo.h` | `rtl/fatgary/fatgary.sv` + `rtl/ramsey/ramsey.sv` | `hw/m68k/amiga_mobo.c` — the A3000/A4000 `$DE0000` page |
 | `amigachips_dmac.h` | `rtl/dmac/dmac_a3000.sv` | `hw/m68k/a3000_sdmac.c` — the A3000's SCSI DMA |
@@ -50,6 +51,10 @@ from the other side.**
 * **Some sources are levels and some are pulses.** Hold a pulse and the
   bit comes back the moment software clears it; pulse a level and an
   interrupt that is still asserted is lost.
+* **A chip with a wire needs the other end of it.** Paula's UART has a
+  TXD pin and a bit rate; the shim is a UART too, framing those bits
+  into bytes and taking its period from the same SERPER -- which is
+  what a null-modem cable with both ends set the same amounts to.
 * **A bus MASTER needs a board, not a bus.** The Super DMAC starts
   cycles rather than answering them, so its host supplies memory and a
   WD33C93 as callbacks — and holds the DMA address counter, which is

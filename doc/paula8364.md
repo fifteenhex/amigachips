@@ -320,6 +320,28 @@ synchroniser takes to notice the start bit. Sampling at the bit
 boundary works perfectly against a matched sender and has no margin at
 all against a real one, so the testbench sends at ±4% too.
 
+## The serial port, in an emulator
+
+The UART is wired into qemu-amiga through `rtlbridge/amigachips_paulauart.h`,
+and the shim there is **the other end of the cable**: it frames the bits
+coming off TXD into bytes and serialises bytes back onto RXD, taking its
+bit period from the same SERPER the chip uses — which is what a
+null-modem cable with both ends set the same amounts to, and is more
+honest than a host deciding for itself where the bits are.
+
+Two things a host gets wrong, and a third that is this interface's own:
+
+* **the stop bit is software's** — SERDAT is not "the byte to send", and
+  a host that strips the `$100` leaves the transmitter stopping as soon
+  as the last 1 bit has gone;
+* **RBF is the interrupt controller's**, so SERDATR bit 14 has to be fed
+  back in from `paula_int`;
+* and **nothing moves without colour clocks**, so the shim reports
+  whether anything is in flight and consumes no time at all when the
+  port is idle. A serial port nobody is using costs its host nothing,
+  which matters when the alternative is three and a half million
+  evaluations a second.
+
 ## The pots
 
 | Offset | Name | Access |

@@ -45,16 +45,16 @@ CXXFLAGS ?= -O2 -g -fPIC -std=c++17
 CFLAGS   ?= -O2 -g -Wall
 
 # THE VERILATED MODELS, one per top-level module...
-MODELS_L := cia kbd akiko paulaint paulapots paulafloppy gayle \
-            fatgary ramsey dmac
+MODELS_L := cia kbd akiko paulaint paulapots paulafloppy paulauart \
+            gayle fatgary ramsey dmac
 
 # ...and the SHIMS, which are usually one per model and are not always:
 # Fat Gary and Ramsey share the $00DE0000 register page and a host
 # cannot ask either of them a question without asking the other, so
 # they have one shim between them. MOD_<shim> names the models a shim
 # needs headers for; it defaults to the shim's own name.
-SHIMS_L := cia kbd akiko paulaint paulapots paulafloppy gayle \
-           mobo dmac
+SHIMS_L := cia kbd akiko paulaint paulapots paulafloppy paulauart \
+           gayle mobo dmac
 MOD_mobo := fatgary ramsey
 
 TOP_cia := cia8520
@@ -90,6 +90,9 @@ CCK_PER_BIT_FAST := 2
 CCK_PER_BIT_SLOW := 4
 GEN_paulafloppy := -GCCK_PER_BIT_FAST=$(CCK_PER_BIT_FAST) \
                    -GCCK_PER_BIT_SLOW=$(CCK_PER_BIT_SLOW)
+
+TOP_paulauart := paula_uart
+SRC_paulauart := $(RTL)/rtl/paula8364/paula_uart.sv
 
 TOP_gayle := gayle
 SRC_gayle := $(RTL)/rtl/gayle/gayle.sv \
