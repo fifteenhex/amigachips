@@ -21,7 +21,7 @@
 // So: output plane p, bit n, is bit p of chunky pixel n. The leftmost
 // pixel lands in the MSB, which is the Amiga's bitplane convention.
 //
-//   $B80000  the identification register, which reads $C0FFEE00. Yes,
+//   $B80000  the identification register, which reads $C0CACAFE. Yes,
 //            really; it is how software detects a CD32.
 //
 // THE I2C PORT is two bits of a register wired to two open-drain lines;
@@ -46,10 +46,18 @@ module akiko #(
     // commonly cited offset, and the behaviour below is what matters.
     // See doc/akiko.md.
     parameter logic [15:0] I2C_OFFSET = 16'h0030,
+    // ...and the direction register is the word above it, $B80032.
 
-    // Which bits of it carry the two wires, likewise.
-    parameter int I2C_SDA_BIT = 7,
-    parameter int I2C_SCL_BIT = 6
+    // WHICH BITS CARRY THE TWO WIRES, and these are no longer a guess.
+    // The register is a BYTE at $B80030 with SCL in bit 7 and SDA in
+    // bit 6, which is what qemu's cd32_akiko.c has from the CD32
+    // developer documentation and what UAE has independently. That byte
+    // is the HIGH half of the word this core reads -- a 68k byte access
+    // to $B80030 takes the top of the long word -- so in the 16-bit
+    // cycle they are bits 15 and 14. Still parameters, because the
+    // sources are emulators rather than a datasheet.
+    parameter int I2C_SCL_BIT = 15,
+    parameter int I2C_SDA_BIT = 14
 ) (
     input  var logic         clk,
     input  var logic         rst,
@@ -151,38 +159,83 @@ module akiko #(
     // what was last written: a device holding SDA low during its
     // acknowledgement is the whole point, and a register that read back
     // its own value would make every write appear to succeed.
-    wire sel_i2c = in_akiko & (addr[15:2] == 14'(I2C_OFFSET >> 2));
+    // TWO REGISTERS, NOT ONE: the data at $B80030 and the DIRECTION at
+    // $B80032, which is the arrangement every other port in the machine
+    // has and the one both independent emulator models of this chip
+    // implement. A line is driven only where its direction bit says so,
+    // and driving a one on an open-drain line is the same as letting go
+    // -- so what reaches the wire is `direction AND NOT data`.
+    //
+    // This core had the data register alone, pulling a line low
+    // whenever its bit was written zero. Software that sets the
+    // direction first and the data after -- which is what the CD32's
+    // NVRAM code does -- then drove both lines low the moment it
+    // touched the direction register, because a write anywhere in the
+    // longword landed in the one register this had.
+    wire sel_i2c     = in_akiko & (addr[15:2] == 14'(I2C_OFFSET >> 2));
+    wire sel_i2c_dat = sel_i2c & ~addr[1];
+    wire sel_i2c_dir = sel_i2c &  addr[1];
 
-    logic sda_drv, scl_drv;      // 0 = drive the line low
+    logic sda_dat, scl_dat;      // what software wants on the line
+    logic sda_dir, scl_dir;      // 1 = this chip drives it
 
     always_ff @(posedge clk) begin
         if (rst) begin
             // Released, which is what an idle I2C bus is: both lines
-            // pulled high by the board.
-            sda_drv <= 1'b1;
-            scl_drv <= 1'b1;
-        end else if (acc && !rw && sel_i2c) begin
-            sda_drv <= din[I2C_SDA_BIT];
-            scl_drv <= din[I2C_SCL_BIT];
+            // pulled high by the board, and nothing driving.
+            sda_dat <= 1'b1;
+            scl_dat <= 1'b1;
+            sda_dir <= 1'b0;
+            scl_dir <= 1'b0;
+        end else if (acc && !rw && sel_i2c_dat) begin
+            sda_dat <= din[I2C_SDA_BIT];
+            scl_dat <= din[I2C_SCL_BIT];
+        end else if (acc && !rw && sel_i2c_dir) begin
+            sda_dir <= din[I2C_SDA_BIT];
+            scl_dir <= din[I2C_SCL_BIT];
         end
     end
 
-    assign sda_pull = ~sda_drv;
-    assign scl_pull = ~scl_drv;
+    assign sda_pull = sda_dir & ~sda_dat;
+    assign scl_pull = scl_dir & ~scl_dat;
 
     logic [15:0] i2c_word;
 
     always_comb begin
         i2c_word = 16'h0000;
-        i2c_word[I2C_SDA_BIT] = sda_in;
-        i2c_word[I2C_SCL_BIT] = scl_in;
+        if (sel_i2c_dir) begin
+            // The direction register reads back what was written: it is
+            // a register, not a pin.
+            i2c_word[I2C_SDA_BIT] = sda_dir;
+            i2c_word[I2C_SCL_BIT] = scl_dir;
+        end else begin
+            i2c_word[I2C_SDA_BIT] = sda_in;
+            i2c_word[I2C_SCL_BIT] = scl_in;
+        end
     end
 
     // ---- the identification register ------------------------------------------
     //
-    // $C0FFEE00. It is a joke, and it is also the documented way to
-    // detect a CD32.
-    localparam logic [31:0] AKIKO_ID = 32'hC0FFEE00;
+    // $C0CACAFE. It is a joke, and it is also the documented way to
+    // detect a CD32 -- software that reads something else decides it is
+    // on an A1200 and uses the slow software chunky-to-planar path.
+    //
+    // THIS VALUE IS THE ROM'S, not a reasonable-looking constant. The
+    // CD32's own Kickstart 3.1 settles it at offset $00665E:
+    //
+    //     43 f9 00 b8 00 02     lea     $B80002,a1
+    //     0c 51 ca fe           cmpi.w  #$CAFE,(a1)
+    //     66 4a                 bne.s   ...
+    //
+    // -- it loads the SECOND word of this register and compares it with
+    // $CAFE, branching away from the Akiko path if it differs. This
+    // core read $C0FFEE00 until that instruction was found, which put
+    // $EE00 where the ROM wanted $CAFE: a CD32 that detected itself as
+    // an A1200 and never used the chunky-to-planar port it is named
+    // for. No testbench here could have caught it -- it asserted the
+    // value this project had chosen -- and running the ROM did, in the
+    // first minute. See doc/akiko.md.
+    localparam logic [31:0] AKIKO_ID = 32'hC0CACAFE;
 
     wire [15:0] id_word = addr[1] ? AKIKO_ID[15:0] : AKIKO_ID[31:16];
 

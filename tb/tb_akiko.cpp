@@ -90,7 +90,13 @@ int main(int argc, char **argv) {
     reset_chip();
 
     printf("the identification register\n");
-    ckx("Akiko identifies itself as $C0FFEE00", rd32(0xB80000), 0xC0FFEE00);
+    // THE VALUE IS THE ROM'S. CD32 Kickstart 3.1 at $00665E does
+    //     lea $B80002,a1 ; cmpi.w #$CAFE,(a1) ; bne ...
+    // so the low word has to be $CAFE exactly, or the machine decides
+    // it is an A1200 and never uses the chunky-to-planar port.
+    ckx("Akiko identifies itself as $C0CACAFE", rd32(0xB80000), 0xC0CACAFE);
+    ckx("and the ROM's check, the low word, is $CAFE",
+        rd32(0xB80000) & 0xFFFF, 0xCAFE);
     ck("which is how software detects a CD32", true);
 
     // ---- the transpose ------------------------------------------------------
@@ -256,33 +262,57 @@ int main(int argc, char **argv) {
     ck("both lines are released after reset -- an idle bus",
        top->sda_pull == 0 && top->scl_pull == 0);
 
-    wr16(0xB80030, 0x0000);              // both bits zero: drive low
-    ck("writing zeros drives both lines low",
+    // TWO REGISTERS: the data at $30 and the DIRECTION at $32. Nothing
+    // is driven until the direction says so, which is what the CD32's
+    // NVRAM code relies on -- it sets a direction and then walks the
+    // data bits.
+    wr16(0xB80030, 0x0000);              // data zero, still no direction
+    ck("data alone drives nothing",
+       top->sda_pull == 0 && top->scl_pull == 0);
+    wr16(0xB80032, 0xC000);              // both lines are outputs now
+    ck("with the direction set, a zero drives the line low",
        top->sda_pull == 1 && top->scl_pull == 1);
-    wr16(0xB80030, 0x00C0);              // both bits one: release
+    wr16(0xB80030, 0xC000);              // both bits one: release
     ck("writing ones releases them",
        top->sda_pull == 0 && top->scl_pull == 0);
-    wr16(0xB80030, 0x0040);              // SCL released, SDA low
+    // The direction register is a REGISTER and reads back what was
+    // written -- which can only be checked while it differs from the
+    // pins, so the lines are driven low under it.
+    wr16(0xB80030, 0x0000);              // both lines pulled down
+    top->sda_in = 0; top->scl_in = 0; top->eval();
+    ckx("the data register reads the pins: low", rd16(0xB80030) & 0xC000, 0);
+    ckx("and the direction register reads back ones",
+        rd16(0xB80032) & 0xC000, 0xC000);
+    top->sda_in = 1; top->scl_in = 1; top->eval();
+    wr16(0xB80030, 0xC000);
+    wr16(0xB80032, 0x0000);              // inputs again
+    wr16(0xB80030, 0x0000);
+    ck("an input is never driven, whatever the data says",
+       top->sda_pull == 0 && top->scl_pull == 0);
+    wr16(0xB80032, 0xC000);
+    // Bit 15 is SCL and bit 14 is SDA -- the byte at $B80030, which a
+    // 68k byte access takes from the top of the long word.
+    wr16(0xB80030, 0x4000);              // SDA released, SCL low
     ck("and they are independent",
-       top->sda_pull == 1 && top->scl_pull == 0);
+       top->sda_pull == 0 && top->scl_pull == 1);
 
     // A read gives the PINS. With SDA held low by the EEPROM -- which
     // is what an acknowledgement is -- the read shows it, whatever was
     // written.
-    wr16(0xB80030, 0x00C0);              // release both
+    wr16(0xB80030, 0xC000);              // release both
     top->sda_in = 0; top->scl_in = 1; top->eval();
     ckx("a read shows the line held low by the device",
-        rd16(0xB80030) & 0x00C0, 0x0040);
+        rd16(0xB80030) & 0xC000, 0x8000);
     top->sda_in = 1; top->eval();
     ckx("and released again when it lets go",
-        rd16(0xB80030) & 0x00C0, 0x00C0);
+        rd16(0xB80030) & 0xC000, 0xC000);
     // ...and not what was written: SDA is being driven low here and
     // the pin is high, which cannot happen on a real bus but is
     // exactly the mistake a read-back register makes.
-    wr16(0xB80030, 0x0040);              // drive SDA low
+    wr16(0xB80030, 0x8000);              // SCL released, SDA driven low
     top->sda_in = 1; top->eval();        // but the pin reads high
     ckx("a read is the pins and not the register",
-        rd16(0xB80030) & 0x0080, 0x0080);
+        rd16(0xB80030) & 0x4000, 0x4000);
 
     printf("\n%s: %d failure(s)\n", fails ? "FAILED" : "passed", fails);
     delete top;

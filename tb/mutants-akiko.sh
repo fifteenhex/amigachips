@@ -66,8 +66,8 @@ s = s.replace("    wire [15:0] c2p_word  = c2p_half ? c2p_long[15:0] : c2p_long[
 '
 
 mutate "the identification value is wrong" akiko/akiko.sv '
-s = s.replace("    localparam logic [31:0] AKIKO_ID = 32\x27hC0FFEE00;",
-              "    localparam logic [31:0] AKIKO_ID = 32\x27hC0FFEE01;")
+s = s.replace("    localparam logic [31:0] AKIKO_ID = 32\x27hC0CACAFE;",
+              "    localparam logic [31:0] AKIKO_ID = 32\x27hC0FFEE00;")
 '
 
 mutate "the identification register halves are swapped" akiko/akiko.sv '
@@ -96,40 +96,71 @@ s = s.replace("    assign dtack_pull = acc & in_akiko;", "    assign dtack_pull 
 # ---- the NVRAM's two wires -----------------------------------------------
 
 mutate "the I2C lines are driven high as well as low" akiko/akiko.sv '
-s = s.replace("""    assign sda_pull = ~sda_drv;
-    assign scl_pull = ~scl_drv;""",
-"""    assign sda_pull = sda_drv;
-    assign scl_pull = scl_drv;""")
+s = s.replace("""    assign sda_pull = sda_dir & ~sda_dat;
+    assign scl_pull = scl_dir & ~scl_dat;""",
+"""    assign sda_pull = sda_dir | ~sda_dat;
+    assign scl_pull = scl_dir | ~scl_dat;""")
 '
 
 mutate "a read gives the register back instead of the pins" akiko/akiko.sv '
-s = s.replace("""        i2c_word[I2C_SDA_BIT] = sda_in;
-        i2c_word[I2C_SCL_BIT] = scl_in;""",
-"""        i2c_word[I2C_SDA_BIT] = sda_drv;
-        i2c_word[I2C_SCL_BIT] = scl_drv;""")
+s = s.replace("""            i2c_word[I2C_SDA_BIT] = sda_in;
+            i2c_word[I2C_SCL_BIT] = scl_in;""",
+"""            i2c_word[I2C_SDA_BIT] = sda_dat;
+            i2c_word[I2C_SCL_BIT] = scl_dat;""")
 '
 
 mutate "the two wires swap" akiko/akiko.sv '
-s = s.replace("""            sda_drv <= din[I2C_SDA_BIT];
-            scl_drv <= din[I2C_SCL_BIT];""",
-"""            sda_drv <= din[I2C_SCL_BIT];
-            scl_drv <= din[I2C_SDA_BIT];""")
+s = s.replace("""            sda_dat <= din[I2C_SDA_BIT];
+            scl_dat <= din[I2C_SCL_BIT];""",
+"""            sda_dat <= din[I2C_SCL_BIT];
+            scl_dat <= din[I2C_SDA_BIT];""")
 '
 
-mutate "the lines come up driven low" akiko/akiko.sv '
-s = s.replace("""            sda_drv <= 1\x27b1;
-            scl_drv <= 1\x27b1;""",
-"""            sda_drv <= 1\x27b0;
-            scl_drv <= 1\x27b0;""")
+mutate "the lines come up as outputs, driven low" akiko/akiko.sv '
+s = s.replace("""            sda_dir <= 1\x27b0;
+            scl_dir <= 1\x27b0;""",
+"""            sda_dir <= 1\x27b1;
+            scl_dir <= 1\x27b1;""")
 '
 
 mutate "the I2C register is not writable" akiko/akiko.sv '
-s = s.replace("        end else if (acc && !rw && sel_i2c) begin", "        end else if (1\x27b0) begin")
+s = s.replace("        end else if (acc && !rw && sel_i2c_dat) begin", "        end else if (1\x27b0) begin")
 '
 
 mutate "the I2C register answers the chip identification\x27s address" akiko/akiko.sv '
-s = s.replace("    wire sel_i2c = in_akiko & (addr[15:2] == 14\x27(I2C_OFFSET >> 2));",
-              "    wire sel_i2c = in_akiko & (addr[15:2] == 14\x27d0);")
+s = s.replace("    wire sel_i2c     = in_akiko & (addr[15:2] == 14\x27(I2C_OFFSET >> 2));",
+              "    wire sel_i2c     = in_akiko & (addr[15:2] == 14\x27d0);")
+'
+
+# ---- the NVRAM port's DIRECTION register ---------------------------------
+#
+# $B80030 is the data and $B80032 the direction, and a line is driven
+# only where the direction says so. Every mutation here is a machine
+# whose NVRAM is unreadable: the CD32 keeps its settings and a game's
+# saves in it.
+
+mutate "the direction register is ignored: data alone drives the lines" akiko/akiko.sv '
+s = s.replace("""    assign sda_pull = sda_dir & ~sda_dat;
+    assign scl_pull = scl_dir & ~scl_dat;""",
+"""    assign sda_pull = ~sda_dat;
+    assign scl_pull = ~scl_dat;""")
+'
+
+mutate "an output drives the data rather than its complement" akiko/akiko.sv '
+s = s.replace("""    assign sda_pull = sda_dir & ~sda_dat;
+    assign scl_pull = scl_dir & ~scl_dat;""",
+"""    assign sda_pull = sda_dir & sda_dat;
+    assign scl_pull = scl_dir & scl_dat;""")
+'
+
+mutate "the two registers are the same one" akiko/akiko.sv '
+s = s.replace("    wire sel_i2c_dir = sel_i2c &  addr[1];",
+              "    wire sel_i2c_dir = sel_i2c & ~addr[1];")
+'
+
+mutate "the direction register reads the pins instead of itself" akiko/akiko.sv '
+s = s.replace("""        if (sel_i2c_dir) begin""",
+"""        if (1\x27b0) begin""")
 '
 
 mut_summary

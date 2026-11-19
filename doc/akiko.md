@@ -161,7 +161,7 @@ talk to a serial EEPROM with. Two of the three are here.
 
 | | Address |
 |---|---|
-| identification | `$B80000`, reads `$C0FFEE00` |
+| identification | `$B80000`, reads `$C0CACAFE` |
 | chunky-to-planar data port | `$B80038` |
 | the two-wire port | `$B80030` (a parameter — see below) |
 | the CD interface | the rest of `$B8xxxx`, decoded, reads zero |
@@ -230,24 +230,60 @@ a core gets wrong:
   and because software's first act is to release the lines anyway, a
   testbench that only looks after initialisation would never see it.
 
+### The direction register, which this core did not have
+
+The port is **two** registers, not one: the data at `$B80030` and the
+**direction** at `$B80032`. A line is driven only where its direction
+bit says so, and driving a one on an open-drain line is the same as
+letting go — so what reaches the wire is `direction AND NOT data`.
+
+This core had the data register alone and pulled a line low whenever
+its bit was written zero. Software that sets the direction first and
+walks the data after — which is what the CD32's NVRAM code does — then
+drove both lines low the moment it touched `$32`, because a write
+anywhere in the longword landed in the one register this had. The two
+independent emulator models of this chip (qemu's `cd32_akiko.c`, from
+the CD32 developer documentation, and UAE) both have the pair, and
+wiring this core into an emulator is what made the absence visible.
+
 ### What is a parameter, and why
 
 **Which register the two wires are in, and which bits of it.** The
-offset `$30` and bits 7 (SDA) and 6 (SCL) are the commonly cited
-values, and nothing on this machine states them from a source worth
-citing — so they are parameters, `I2C_OFFSET`, `I2C_SDA_BIT` and
-`I2C_SCL_BIT`, with those as defaults. The *behaviour* is what this
+offset `$30` and bits 7 (SCL) and 6 (SDA) **of the byte at `$30`** are
+what both emulator models have; this core's bus is 16 bits, so in its
+word cycle they are bits 15 and 14. They stay parameters —
+`I2C_OFFSET`, `I2C_SDA_BIT` and `I2C_SCL_BIT` — because the sources are
+emulators rather than a datasheet. The *behaviour* is what this
 core is asserting; the address is a number to be corrected by anyone
 with a CD32 and a logic analyser, in one place, without touching the
 logic.
 
 ## The identification
 
-`$B80000` reads **`$C0FFEE00`**. It is a joke and it is also the
+`$B80000` reads **`$C0CACAFE`**. It is a joke and it is also the
 documented way to detect a CD32, so it has to be exactly that value —
 software that reads something else decides it is on an A1200 and uses
 the software chunky-to-planar path, which works, slowly, and is
 therefore a bug nobody reports as a bug.
+
+**And this core had it wrong until the ROM was asked.** It read
+`$C0FFEE00`, which is a value that circulates and looks right. CD32
+Kickstart 3.1 settles it, at offset `$00665E`:
+
+    43 f9 00 b8 00 02     lea     $B80002,a1
+    0c 51 ca fe           cmpi.w  #$CAFE,(a1)
+    66 4a                 bne.s   ...
+
+It loads the **second word** of this register and compares it with
+`$CAFE`, branching away from the Akiko path if it differs — so the low
+word is `$CAFE` and `$C0FFEE00` makes a CD32 detect itself as an A1200
+and never use the chunky-to-planar port it is named for.
+
+No testbench here could have found that: a testbench asserts the value
+its author chose, and this one did, with 24 checks passing against the
+wrong constant. Wiring the chip into an emulator and letting the real
+ROM read it found it in the first minute. It is the clearest argument
+in this project for the `rtlbridge/` work.
 
 Read as two word cycles like everything else here.
 

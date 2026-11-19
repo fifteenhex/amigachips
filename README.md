@@ -156,6 +156,18 @@ says the chip is *right*. What it adds is a witness with no stake in the
 misunderstanding: Kickstart was written against the real part, and it
 does not care what this repo believes.
 
+**And it has already found two faults no testbench here could have.**
+Akiko's identification register read `$C0FFEE00` — a value that
+circulates and looks right, and which 24 passing checks asserted. CD32
+Kickstart 3.1 settles it at offset `$00665E`: `lea $B80002,a1 ; cmpi.w
+#$CAFE,(a1) ; bne` — it compares the second word with `$CAFE` and
+branches away from the Akiko path if it differs, so the register is
+`$C0CACAFE` and this core made a CD32 detect itself as an A1200 and
+never use the chunky-to-planar port it is named for. The second: that
+port's NVRAM lines are **two** registers, data and direction, and this
+core had only the data one. Both were found in the first hour of having
+the chip answer a real ROM.
+
 The **Zorro II and III slot** is fully known as well — all 100 pins in
 all four bus modes, and the four drive groups, from the *Zorro III Bus
 Specification* — so a backplane can be built even where the controller
