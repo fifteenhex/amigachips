@@ -86,8 +86,9 @@ s = s.replace("    wire [2:0] bank  = (AGA != 0) ? bplcon3[15:13] : 3\x27d0;",
 '
 
 mutate "the index only reaches the first 32 registers" denise8362/denise_colortable.sv '
-s = s.replace("                         ? (ham8 ? AW\x27({2\x27b00, index[7:2]}) : AW\x27(index))",
-              "                         ? (ham8 ? AW\x27({2\x27b00, index[7:2]}) : AW\x27({3\x27b000, index[4:0]}))")
+s = s.replace("""                                 : (ehb ? AW\x27({3\x27b000, index[4:0]})
+                                        : AW\x27(index)))""",
+"""                                 : AW\x27({3\x27b000, index[4:0]}))""")
 '
 
 mutate "a read ignores the bank" denise8362/denise_colortable.sv '
@@ -130,8 +131,11 @@ s = s.replace("            unique case (index[1:0])", "            unique case (
 '
 
 mutate "HAM8 code 00 uses the whole index" denise8362/denise_colortable.sv '
-s = s.replace("                         ? (ham8 ? AW\x27({2\x27b00, index[7:2]}) : AW\x27(index))",
-              "                         ? AW\x27(index)")
+s = s.replace("""                         ? (ham8 ? AW\x27({2\x27b00, index[7:2]})
+                                 : (ehb ? AW\x27({3\x27b000, index[4:0]})
+                                        : AW\x27(index)))""",
+"""                         ? (ehb ? AW\x27({3\x27b000, index[4:0]})
+                                : AW\x27(index))""")
 '
 
 mutate "HAM8 replaces the wrong component" denise8362/denise_colortable.sv '
@@ -373,6 +377,20 @@ s = s.replace("                    shift_a <= WIDTH\x27({shift_a, din});",
 mutate "the sprites do not see FMODE at all" denise8362/denise_sprites.sv '
 s = s.replace("        else if (we && addr == A_FMODE_S[8:1] && WIDTH > 16)",
               "        else if (1\x27b0)")
+'
+
+# EXTRA HALF-BRITE IS A SIX-PLANE MODE WITH A FIVE-BIT PALETTE, and on
+# AGA -- where the index reaches all 256 registers -- bit 5 has to be
+# masked out of the lookup. This mutation is caught by tb_denise_lisa,
+# which is the only build with 256 registers in it; on this one the
+# table is 32 entries and the mask happens by itself, which is exactly
+# why the fault lived here undisturbed.
+mutate "EHB looks the index up unmasked" denise8362/denise_colortable.sv '
+s = s.replace("""                         ? (ham8 ? AW\x27({2\x27b00, index[7:2]})
+                                 : (ehb ? AW\x27({3\x27b000, index[4:0]})
+                                        : AW\x27(index)))""",
+"""                         ? (ham8 ? AW\x27({2\x27b00, index[7:2]})
+                                 : AW\x27(index))""")
 '
 
 mut_summary

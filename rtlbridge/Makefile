@@ -47,8 +47,8 @@ CFLAGS   ?= -O2 -g -Wall
 
 # THE VERILATED MODELS, one per top-level module...
 MODELS_L := cia kbd akiko paulaint paulapots paulafloppy paulauart \
-            blitter copper gayle gary fatgary ramsey dmac \
-            paulaaudio
+            blitter copper colortable gayle gary fatgary ramsey \
+            dmac paulaaudio
 
 # ...and the SHIMS, which are usually one per model and are not always:
 # Fat Gary and Ramsey share the $00DE0000 register page and a host
@@ -56,7 +56,7 @@ MODELS_L := cia kbd akiko paulaint paulapots paulafloppy paulauart \
 # they have one shim between them. MOD_<shim> names the models a shim
 # needs headers for; it defaults to the shim's own name.
 SHIMS_L := cia kbd akiko paulaint paulapots paulafloppy paulauart \
-           blitter copper gayle gary mobo dmac paulaaudio
+           blitter copper colortable gayle gary mobo dmac paulaaudio
 MOD_mobo := fatgary ramsey
 
 TOP_cia := cia8520
@@ -98,6 +98,13 @@ SRC_paulauart := $(RTL)/rtl/paula8364/paula_uart.sv
 
 TOP_gary := gary5719
 SRC_gary := $(RTL)/rtl/gary5719/gary5719.sv
+
+# BUILT AS AGA, which is a superset: an OCS guest never writes
+# BPLCON3, so bank and LOCT stay zero and the behaviour is the
+# OCS one -- and a host that wants to read a colour back can.
+TOP_colortable := denise_colortable
+SRC_colortable := $(RTL)/rtl/denise8362/denise_colortable.sv
+GEN_colortable := -GAGA=1
 
 TOP_paulaaudio := paula_audio
 SRC_paulaaudio := $(RTL)/rtl/paula8364/paula_audio.sv \

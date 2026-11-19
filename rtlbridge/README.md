@@ -30,6 +30,7 @@ at the host's link.
 | `amigachips_blitter.h` | `rtl/agnus8367/agnus_blitter.sv` | `hw/m68k/amiga_custom.c` — every area blit the machine does |
 | `amigachips_copper.h` | `rtl/agnus8367/agnus_copper.sv` | `hw/m68k/amiga_custom.c` — the display list, walked a frame at a time |
 | `amigachips_paulaaudio.h` | `rtl/paula8364/paula_audio.sv` | `hw/m68k/amiga_custom.c` — four channels, mixed on the chip's own pins |
+| `amigachips_colortable.h` | `rtl/denise8362/denise_colortable.sv` | `hw/m68k/amiga_custom.c` — every pixel's colour, EHB and HAM included |
 | `amigachips_gayle.h` | `rtl/gayle/gayle.sv` | `hw/ide/gayle.c` — the A600/A1200 IDE decode, interrupt and ID |
 | `amigachips_gary.h` | `rtl/gary5719/gary5719.sv` | `hw/m68k/amiga.c` — the A500/A2000 overlay decision, and a map check |
 | `amigachips_mobo.h` | `rtl/fatgary/fatgary.sv` + `rtl/ramsey/ramsey.sv` | `hw/m68k/amiga_mobo.c` — the A3000/A4000 `$DE0000` page |
@@ -97,6 +98,13 @@ witness has no stake in this project's misunderstandings:
   address is invisible to any testbench that only visits a chip's own
   registers; it took asking *which chip answers this* with both of them
   in the same page.
+* **Extra half-brite looked up the wrong register on AGA.** Index bit
+  5 means "half brightness" and is not part of the register number;
+  the AGA build reaches all 256 registers, so keeping it landed 32
+  registers further up and the half-bright half of an EHB screen
+  showed the next bank. On OCS the table is 32 entries and the mask
+  happens by itself, which is why the chip's own testbench -- which
+  builds the OCS part -- could not see it.
 * **The blitter's data registers were permuted.** They run C, B, A --
   `$070`, `$072`, `$074` -- and the core had B, A, C, with its
   testbench bound to the same wrong addresses: 256 minterms passing
@@ -133,9 +141,17 @@ opinion. Both tests print theirs:
 | --- | --- |
 | the copper, a frame | **3.7 ms** — 18% of a core at 50 Hz |
 | the audio, a second of four channels at the fastest period | **580 ms** — 58% of a core, and nothing at all while silent |
+| the colour table, a frame: the whole table once a line | **0.3 ms** — 1.5% of a core |
+| the colour table, a frame of HAM, pixel by pixel | **7.7 ms** — 38% of a core, and only on a HAM screen |
 
-Both numbers are after the obvious halving, and the halving is the same
-trick in both: **look at what the enable actually is.** The copper's
+The colour table's two rows are the same chip asked two different
+questions, which is the other half of the habit: **a normal or
+half-brite pixel is a function of its index, so read the table out
+once; a HAM pixel is a function of the pixel before it, so there is
+nothing to read out.**
+
+The first two numbers are after the obvious halving, and the halving is
+the same trick in both: **look at what the enable actually is.** The copper's
 WAIT can only land on an even colour clock, so the beam is walked two
 at a time; the audio block uses `cck` only as a level, never an edge,
 so the enable is held high and every clock is a colour clock. Neither

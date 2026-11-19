@@ -163,8 +163,19 @@ module denise_colortable #(
     // On AGA the index is eight bits and reaches all 256 registers; in
     // HAM8 the palette part of it is the top six bits, which select
     // from the FIRST 64 registers.
+    //
+    // EXTRA HALF-BRITE IS A SIX-PLANE MODE WITH A FIVE-BIT PALETTE.
+    // Index bit 5 says "half brightness"; it is not part of the
+    // register number, and on AGA -- where the index is eight bits
+    // and reaches all 256 registers -- it has to be masked off or the
+    // lookup lands 32 registers further up. On OCS the table is 32
+    // entries and the mask happens by itself, which is why no test
+    // here could see this: the only build with 256 registers is the
+    // one inside Lisa.
     wire [AW-1:0] rd_adr = (AGA != 0)
-                         ? (ham8 ? AW'({2'b00, index[7:2]}) : AW'(index))
+                         ? (ham8 ? AW'({2'b00, index[7:2]})
+                                 : (ehb ? AW'({3'b000, index[4:0]})
+                                        : AW'(index)))
                          : AW'(index[4:0]);
 
     wire [23:0] base = ctable[rd_adr];

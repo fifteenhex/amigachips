@@ -194,6 +194,45 @@ int main(int argc, char **argv) {
     ck24("two writes make an arbitrary 24-bit colour",
          pixel24(), 0x142536);
 
+    // ---- EXTRA HALF-BRITE, WHICH AGA ALSO HAS ---------------------------------
+    //
+    // Six planes, not HAM, not dual playfield: index bit 5 means "the
+    // colour in register index[4:0] at half brightness". Bit 5 is NOT
+    // part of the register number -- and on this part, where the
+    // index is eight bits and reaches all 256 registers, it has to be
+    // masked off or the lookup lands 32 registers further up and the
+    // half-bright half of the screen shows whatever is in the second
+    // bank. The OCS part's table is 32 entries, so the mask happens
+    // by itself there and no test of it could see this.
+    printf("\nEHB on AGA: bit 5 is not part of the register number\n");
+    reset_chip();
+    set_bank(0);
+    wr_color(7, 0x0FFF);
+    wr_color(3, 0x08A6);
+    set_bank(1);
+    wr_color(7, 0x0F00);             // register 39: must NOT be used
+    set_bank(0);
+    /*
+     * SIX planes, no HAM, no dual playfield -- which is what EHB IS;
+     * the chip decides it from BPLCON0 and has no pin for it.
+     */
+    wr(A_BPLCON2, 0x0004);
+    wr(A_BPLCON0, (uint16_t)((6 & 7) << 12));
+    for (int p = 7; p >= 0; p--) {
+        wr_plane(p, (7 & (1 << p)) ? 0xFFFF : 0x0000);
+    }
+    ck24("index 7 is the register itself", pixel24(), 0xFFFFFF);
+    for (int p = 7; p >= 0; p--) {
+        wr_plane(p, ((7 + 32) & (1 << p)) ? 0xFFFF : 0x0000);
+    }
+    ck24("index 39 is register 7 at half brightness, not register 39",
+         pixel24(), 0x7F7F7F);
+    for (int p = 7; p >= 0; p--) {
+        wr_plane(p, ((3 + 32) & (1 << p)) ? 0xFFFF : 0x0000);
+    }
+    /* $8A6 written OCS-style is $88AA66; halved, $445533. */
+    ck24("and 35 is register 3 halved", pixel24(), 0x445533);
+
     // ---- 256 registers through 32 addresses -----------------------------------
     printf("\n256 registers, through BPLCON3's BANK field\n");
     reset_chip();

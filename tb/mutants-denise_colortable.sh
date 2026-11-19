@@ -63,4 +63,5 @@ s = s.replace("""    wire [23:0] wide = {din[11:8], din[11:8],
 mutate "colour registers alias each other" denise8362/denise_colortable.sv '
 s = s.replace("    wire [4:0]  regno = addr[5:1];", "    wire [4:0]  regno = {1\x27b0, addr[4:1]};")
 '
+
 mut_summary

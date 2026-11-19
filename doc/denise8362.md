@@ -190,6 +190,28 @@ a line boundary makes the first pixels of each line inherit the end of
 the line above, so the picture smears diagonally — which looks like a
 decoding bug in whatever produced the image.
 
+**Extra half-brite is a six-plane mode with a FIVE-bit palette**, and
+on AGA that has to be said out loud: index bit 5 means "half
+brightness" and is not part of the register number. The AGA build of
+this block reaches all 256 registers, so a lookup that kept bit 5
+landed 32 registers further up and the half-bright half of every EHB
+screen showed whatever was in the next bank. On OCS the table is 32
+entries and the mask happens by itself — which is exactly why no test
+here could see it: the only build with 256 registers in it is the one
+inside [Lisa](denise_lisa.md), and nothing was asking Lisa for an EHB
+pixel. Found by building this block as AGA for `rtlbridge/` and
+reading the whole table out of it; `tb_denise_lisa.cpp` checks it now
+and a mutation puts it back.
+
+**In an emulator the two kinds of mode want two different questions.**
+A normal or half-brite pixel is a function of its index, so a host can
+read the whole table out of the chip once a line — 64 evaluations
+rather than one a pixel, and exact, because half-brite IS a function
+of the index. A hold-and-modify pixel is not: it changes one component
+of the pixel before it, so the indices have to go through the chip in
+order. `rtlbridge/test_colortable.c` measures both: **0.3 ms a frame**
+for a table a line, and **7.7 ms a frame** for HAM pixel by pixel.
+
 ## The mouse
 
 | Offset | Name |
