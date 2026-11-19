@@ -39,7 +39,7 @@ VFLAGS := --cc -O2 --x-assign fast --x-initial fast -Wall -Wno-fatal \
           -I$(RTL)/rtl/akiko -I$(RTL)/rtl/paula8364 \
           -I$(RTL)/rtl/gayle -I$(RTL)/rtl/fatgary -I$(RTL)/rtl/ramsey \
           -I$(RTL)/rtl/dmac -I$(RTL)/rtl/agnus8367 \
-          -I$(RTL)/rtl/gary5719 -I$(RTL)/rtl/budgie \
+          -I$(RTL)/rtl/gary5719 -I$(RTL)/rtl/budgie -I$(RTL)/rtl/amber \
           $(RTL)/rtl/amigachips.vlt
 
 CXXFLAGS ?= -O2 -g -fPIC -std=c++17
@@ -47,7 +47,7 @@ CFLAGS   ?= -O2 -g -Wall
 
 # THE VERILATED MODELS, one per top-level module...
 MODELS_L := cia kbd akiko paulaint paulapots paulafloppy paulauart \
-            blitter copper colortable denise gayle gary budgie \
+            blitter copper colortable denise amber gayle gary budgie \
             fatgary ramsey \
             dmac paulaaudio
 
@@ -57,7 +57,8 @@ MODELS_L := cia kbd akiko paulaint paulapots paulafloppy paulauart \
 # they have one shim between them. MOD_<shim> names the models a shim
 # needs headers for; it defaults to the shim's own name.
 SHIMS_L := cia kbd akiko paulaint paulapots paulafloppy paulauart \
-           blitter copper colortable denise gayle gary budgie mobo dmac \
+           blitter copper colortable denise amber gayle gary budgie mobo \
+           dmac \
            paulaaudio
 MOD_mobo := fatgary ramsey
 
@@ -107,6 +108,9 @@ SRC_gary := $(RTL)/rtl/gary5719/gary5719.sv
 # BUILT AS AGA, which is a superset: an OCS guest never writes
 # BPLCON3, so bank and LOCT stay zero and the behaviour is the
 # OCS one -- and a host that wants to read a colour back can.
+TOP_amber := amber
+SRC_amber := $(RTL)/rtl/amber/amber.sv
+
 TOP_denise := denise8362
 SRC_denise := $(RTL)/rtl/denise8362/denise8362.sv \
               $(RTL)/rtl/denise8362/denise_bitplanes.sv \
