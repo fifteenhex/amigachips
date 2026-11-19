@@ -1,19 +1,28 @@
-# rtlbridge - the chips, as libraries an emulator can link.
+# rtlbridge - the chips, as a library an emulator can link.
 #
-#   make                 build every bridge library into build/
+#   make                 build build/libamigachips.a
 #   make check           build and run the bridge's own smoke tests
 #   make clean
 #
 # WHY THIS EXISTS. Everything else in this repo is checked by testbenches
 # this project wrote, which is the weakest kind of evidence there is: a
 # testbench and a core written by the same hand agree about the same
-# misunderstanding. These libraries let an EMULATOR drive the RTL
-# instead -- qemu-amiga's `mos8520` device calls amigachips_cia.h and
-# the chip that answers is rtl/cia8520/cia8520.sv -- so the testbench
-# becomes Kickstart, and the bar becomes "does the machine boot".
+# misunderstanding. This library lets an EMULATOR drive the RTL instead
+# -- qemu-amiga's devices call these headers and the chips that answer
+# are the ones in rtl/ -- so the testbench becomes Kickstart, and the
+# bar becomes "does the machine boot".
 #
-# The output is a plain static library plus a C header, so the host
-# needs neither verilator nor C++ knowledge, only -lstdc++.
+# ONE LIBRARY, NOT ONE PER CHIP, and that is not tidiness: each
+# verilated model needs the verilator runtime, and two static libraries
+# that each carry a copy of it collide at the host's link. One archive,
+# one runtime, one -lamigachips.
+#
+# The output is a plain static library plus a C header per chip, so the
+# host needs neither verilator nor C++ knowledge, only -lstdc++.
+#
+# ADDING A CHIP: add its name to CHIPS, set SRC_<chip> and TOP_<chip>,
+# write <chip>_shim.cpp and amigachips_<chip>.h, and (please) a
+# test_<chip>.c that checks the LIBRARY rather than the chip.
 #
 # SPDX-License-Identifier: GPL-2.0-only
 
@@ -24,33 +33,47 @@ BUILD     := build
 VERILATOR_ROOT ?= $(shell $(VERILATOR) --getenv VERILATOR_ROOT)
 VINC           := $(VERILATOR_ROOT)/include
 
-VFLAGS := --cc -O2 --x-assign fast --x-initial fast \
-          -Wall -Wno-fatal \
-          -I$(RTL)/rtl/common -I$(RTL)/rtl/cia8520 \
+VFLAGS := --cc -O2 --x-assign fast --x-initial fast -Wall -Wno-fatal \
+          -I$(RTL)/rtl/common -I$(RTL)/rtl/cia8520 -I$(RTL)/rtl/kbd6570 \
           $(RTL)/rtl/amigachips.vlt
 
 CXXFLAGS ?= -O2 -g -fPIC -std=c++17
 CFLAGS   ?= -O2 -g -Wall
 
-CIA_SRC := $(RTL)/rtl/common/ac_edge.sv \
+CHIPS := cia kbd
+
+TOP_cia := cia8520
+SRC_cia := $(RTL)/rtl/common/ac_edge.sv \
            $(RTL)/rtl/cia8520/cia8520.sv \
            $(RTL)/rtl/cia8520/cia8520_timer.sv \
            $(RTL)/rtl/cia8520/cia8520_tod.sv \
            $(RTL)/rtl/cia8520/cia8520_sp.sv \
            $(RTL)/rtl/cia8520/cia8520_int.sv
 
-all: $(BUILD)/libamigachips_cia.a
+TOP_kbd := kbd6570
+SRC_kbd := $(RTL)/rtl/kbd6570/kbd6570.sv
 
-# ---- the 8520 ----------------------------------------------------------
+LIB     := $(BUILD)/libamigachips.a
+SHIMS   := $(foreach c,$(CHIPS),$(BUILD)/$(c)_shim.o)
+MODELS  := $(foreach c,$(CHIPS),$(BUILD)/$(c)/V$(TOP_$(c)).h)
 
-$(BUILD)/cia/Vcia8520.h: $(CIA_SRC)
-	@mkdir -p $(BUILD)/cia
-	$(VERILATOR) $(VFLAGS) --Mdir $(BUILD)/cia --top-module cia8520 $(CIA_SRC)
-	$(MAKE) -C $(BUILD)/cia -f Vcia8520.mk
+all: $(LIB)
 
-$(BUILD)/cia_shim.o: cia_shim.cpp amigachips_cia.h $(BUILD)/cia/Vcia8520.h
-	$(CXX) $(CXXFLAGS) -I. -I$(BUILD)/cia -I$(VINC) -I$(VINC)/vltstd \
-		-c $< -o $@
+# ---- one verilated model per chip --------------------------------------
+
+define CHIP_rule
+$(BUILD)/$(1)/V$(TOP_$(1)).h: $(SRC_$(1))
+	@mkdir -p $(BUILD)/$(1)
+	$(VERILATOR) $(VFLAGS) --Mdir $(BUILD)/$(1) --top-module $(TOP_$(1)) \
+		$(SRC_$(1))
+	$(MAKE) -C $(BUILD)/$(1) -f V$(TOP_$(1)).mk
+
+$(BUILD)/$(1)_shim.o: $(1)_shim.cpp amigachips_$(1).h \
+                      $(BUILD)/$(1)/V$(TOP_$(1)).h
+	$(CXX) $(CXXFLAGS) -I. -I$(BUILD)/$(1) -I$(VINC) -I$(VINC)/vltstd \
+		-c $$< -o $$@
+endef
+$(foreach c,$(CHIPS),$(eval $(call CHIP_rule,$(c))))
 
 # THE VERILATED RUNTIME GOES IN THE LIBRARY, and it is verilator's own
 # build of it rather than a second compile of verilated.cpp: the runtime
@@ -58,29 +81,34 @@ $(BUILD)/cia_shim.o: cia_shim.cpp amigachips_cia.h $(BUILD)/cia/Vcia8520.h
 # VlThreadPool at the far end -- in the HOST's link, where nobody will
 # know what it means. A host that links this should need nothing from
 # verilator, not even its include directory.
-$(BUILD)/libamigachips_cia.a: $(BUILD)/cia_shim.o $(BUILD)/cia/Vcia8520.h
+$(LIB): $(SHIMS) $(MODELS)
 	rm -f $@
 	rm -rf $(BUILD)/ar
-	mkdir -p $(BUILD)/ar && cd $(BUILD)/ar && \
-		ar x ../cia/Vcia8520__ALL.a
-	ar rcs $@ $(BUILD)/cia_shim.o $(BUILD)/ar/*.o \
-		$(BUILD)/cia/verilated.o $(BUILD)/cia/verilated_threads.o
+	mkdir -p $(BUILD)/ar
+	set -e; for c in $(CHIPS); do \
+		mkdir -p $(BUILD)/ar/$$c; \
+		(cd $(BUILD)/ar/$$c && ar x ../../$$c/*__ALL.a); \
+	done
+	ar rcs $@ $(SHIMS) $(BUILD)/ar/*/*.o \
+		$(BUILD)/$(firstword $(CHIPS))/verilated.o \
+		$(BUILD)/$(firstword $(CHIPS))/verilated_threads.o
 	@echo "built $@"
 
-# ---- the bridge's own smoke test ---------------------------------------
+# ---- the bridge's own smoke tests ---------------------------------------
 #
-# Not a substitute for tb/tb_cia8520.cpp, which is where the chip is
-# actually checked: this only says the LIBRARY works -- that a register
-# written through the C interface reads back, that a timer counts PHI2
-# ticks at the rate the host asked for, and that the interrupt line
-# comes back as "pulling low". A host that gets those three wrong sees
-# a chip that does nothing, and would waste a day in the emulator.
+# Not a substitute for tb/, which is where the chips are actually
+# checked: these only say the LIBRARY works -- that a host driving it
+# the way an emulator does gets the behaviour the chip has. Each one
+# tests the things a host gets wrong, and every one of those looks like
+# "the chip is dead" from inside an emulator.
 
-check: $(BUILD)/test_cia
-	$(BUILD)/test_cia
+TESTS := $(foreach c,$(CHIPS),$(BUILD)/test_$(c))
 
-$(BUILD)/test_cia: test_cia.c $(BUILD)/libamigachips_cia.a
-	$(CC) $(CFLAGS) -I. $< $(BUILD)/libamigachips_cia.a -lstdc++ -lm -o $@
+check: $(TESTS)
+	@set -e; for t in $(TESTS); do $$t; done
+
+$(BUILD)/test_%: test_%.c $(LIB)
+	$(CC) $(CFLAGS) -I. $< $(LIB) -lstdc++ -lm -o $@
 
 clean:
 	rm -rf $(BUILD)
