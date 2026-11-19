@@ -43,8 +43,11 @@ enum { A_BLTCON0 = 0x040 >> 1, A_BLTCON1 = 0x042 >> 1,
        A_BLTSIZE = 0x058 >> 1,
        A_BLTCMOD = 0x060 >> 1, A_BLTBMOD = 0x062 >> 1,
        A_BLTAMOD = 0x064 >> 1, A_BLTDMOD = 0x066 >> 1,
-       A_BLTBDAT = 0x070 >> 1, A_BLTADAT = 0x072 >> 1,
-       A_BLTCDAT = 0x074 >> 1 };
+       /* C, B, A -- counted out of struct CUSTOM from BLTCON0 at $040,
+          which is the order the hardware has and the order this file
+          had wrong along with the core it was testing. */
+       A_BLTCDAT = 0x070 >> 1, A_BLTBDAT = 0x072 >> 1,
+       A_BLTADAT = 0x074 >> 1 };
 
 static void ck(const char *w, bool ok) {
     if (ok) printf("  ok   %s\n", w);
@@ -178,6 +181,42 @@ int main(int argc, char **argv) {
             printf("  FAIL %s gave %04x, want %04x\n", n.name, ram[0x80], want);
             fails++;
         } else printf("  ok   %s\n", n.name);
+    }
+
+    // ---- the data registers are where the hardware put them ---------------
+    //
+    // $070 is BLTCDAT, $072 BLTBDAT, $074 BLTADAT -- C, B, A, counted
+    // out of struct CUSTOM in Linux's amigahw.h from BLTCON0 at $040.
+    // The names above could be wired to any three addresses and every
+    // test that writes through them would still pass, which is how
+    // this core and this file came to agree that they ran B, A, C.
+    // So this one uses the NUMBERS and asks which channel moved.
+    printf("\nthe data registers are at $070 C, $072 B, $074 A\n");
+    for (int which = 0; which < 3; which++) {
+        reset_chip();
+        wr(0x040 >> 1, 0x0100 | (which == 0 ? 0xAA     /* D = C */
+                             : which == 1 ? 0xCC        /* D = B */
+                                          : 0xF0));     /* D = A */
+        wr(0x042 >> 1, 0x0000);
+        wr(0x044 >> 1, 0xFFFF); wr(0x046 >> 1, 0xFFFF);
+        // Three different values, one per register, by ADDRESS.
+        wr(0x070 >> 1, 0x00C0);
+        wr(0x072 >> 1, 0x00B0);
+        wr(0x074 >> 1, 0x00A0);
+        set_ptr(0x054 >> 1, 0x056 >> 1, 0x80);
+        wr(0x066 >> 1, 0);
+        wr(0x058 >> 1, (1 << 6) | 1);
+        finish();
+        uint16_t want = which == 0 ? 0x00C0 : which == 1 ? 0x00B0 : 0x00A0;
+        const char *name = which == 0 ? "$070 is C" :
+                           which == 1 ? "$072 is B" : "$074 is A";
+        if (ram[0x80] != want) {
+            printf("  FAIL %s: blit gave %04x, want %04x\n", name,
+                   ram[0x80], want);
+            fails++;
+        } else {
+            printf("  ok   %s\n", name);
+        }
     }
 
     // ---- writing BLTSIZE is the trigger ------------------------------------

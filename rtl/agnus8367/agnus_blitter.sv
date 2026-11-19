@@ -14,7 +14,7 @@
 //   BLTxPTH/L      $048..$056  the four channel pointers
 //   BLTSIZE  $058  15..6 height in lines, 5..0 width in words
 //   BLTxMOD        $060..$066  the four modulos
-//   BLTxDAT        $070..$074  the data registers
+//   BLTCDAT  $070  BLTBDAT  $072  BLTADAT  $074   the data registers
 //
 // THE MINTERMS are the whole point. LF is a truth table: for each of the
 // eight combinations of the A, B and C bits, bit (A<<2 | B<<1 | C) of LF
@@ -78,7 +78,14 @@ module agnus_blitter (
     localparam logic [8:0] A_BLTCPTH = 9'h048;
     localparam logic [8:0] A_BLTSIZE = 9'h058;
     localparam logic [8:0] A_BLTCMOD = 9'h060;
-    localparam logic [8:0] A_BLTBDAT = 9'h070;
+    // THE DATA REGISTERS RUN C, B, A -- counted out of struct
+    // CUSTOM in Linux's arch/m68k/include/asm/amigahw.h from BLTCON0
+    // at $040, not transcribed from memory: bltcdat $070, bltbdat
+    // $072, bltadat $074. They used to be B, A, C here, which
+    // permutes all three channels' data registers and makes the
+    // commonest blit of all -- a rectangle filled from BLTADAT --
+    // fill with whatever was in another register.
+    localparam logic [8:0] A_BLTCDAT = 9'h070;
 
     logic [15:0] bltcon0, bltcon1, afwm, alwm;
     logic [15:0] bdat, adat, cdat;
@@ -182,10 +189,10 @@ module agnus_blitter (
                 if (in_mod)
                     modl[mod_off[1:0]] <= din;
 
-                // $070 BLTBDAT, $072 BLTADAT, $074 BLTCDAT.
-                if (addr == A_BLTBDAT[8:1])        bdat <= din;
-                if (addr == A_BLTBDAT[8:1] + 8'd1) adat <= din;
-                if (addr == A_BLTBDAT[8:1] + 8'd2) cdat <= din;
+                // $070 BLTCDAT, $072 BLTBDAT, $074 BLTADAT.
+                if (addr == A_BLTCDAT[8:1])        cdat <= din;
+                if (addr == A_BLTCDAT[8:1] + 8'd1) bdat <= din;
+                if (addr == A_BLTCDAT[8:1] + 8'd2) adat <= din;
 
                 // Writing BLTSIZE starts the blit. That is the whole
                 // trigger -- there is no "go" bit.

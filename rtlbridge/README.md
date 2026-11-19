@@ -27,6 +27,7 @@ at the host's link.
 | `amigachips_paulapots.h` | `rtl/paula8364/paula_pots.sv` | `hw/m68k/amiga_custom.c` — POTGO/POTGOR, the extra mouse buttons |
 | `amigachips_paulafloppy.h` | `rtl/paula8364/paula_floppy.sv` | `hw/m68k/amiga_custom.c` — the disk bit engine, DSKSYNC, ADKCON |
 | `amigachips_paulauart.h` | `rtl/paula8364/paula_uart.sv` | `hw/m68k/amiga_custom.c` — SERPER/SERDAT/SERDATR, bit by bit |
+| `amigachips_blitter.h` | `rtl/agnus8367/agnus_blitter.sv` | `hw/m68k/amiga_custom.c` — every area blit the machine does |
 | `amigachips_gayle.h` | `rtl/gayle/gayle.sv` | `hw/ide/gayle.c` — the A600/A1200 IDE decode, interrupt and ID |
 | `amigachips_mobo.h` | `rtl/fatgary/fatgary.sv` + `rtl/ramsey/ramsey.sv` | `hw/m68k/amiga_mobo.c` — the A3000/A4000 `$DE0000` page |
 | `amigachips_dmac.h` | `rtl/dmac/dmac_a3000.sv` | `hw/m68k/a3000_sdmac.c` — the A3000's SCSI DMA |
@@ -87,6 +88,12 @@ witness has no stake in this project's misunderstandings:
   address is invisible to any testbench that only visits a chip's own
   registers; it took asking *which chip answers this* with both of them
   in the same page.
+* **The blitter's data registers were permuted.** They run C, B, A --
+  `$070`, `$072`, `$074` -- and the core had B, A, C, with its
+  testbench bound to the same wrong addresses: 256 minterms passing
+  over a map no program could use. Every blit that takes a channel
+  from its register rather than from memory used somebody else's
+  value.
 * **Paula swallowed the second sync word of every sector.** Storing and
   syncing were one branch, so a word that matched DSKSYNC was never
   stored -- and every AmigaDOS sector begins with the sync word twice.

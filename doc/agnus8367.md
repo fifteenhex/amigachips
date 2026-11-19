@@ -308,6 +308,19 @@ ones right by symmetry and the rest wrong.
 
 **Writing BLTSIZE is the trigger.** There is no go bit.
 
+**The data registers run C, B, A** — `$070` BLTCDAT, `$072` BLTBDAT,
+`$074` BLTADAT — and this core had them as B, A, C. Every blit that
+takes a channel from its register rather than from memory used the
+wrong one, which includes the commonest blit there is: a rectangle
+filled from BLTADAT. The testbench had the same three names bound to
+the same three wrong addresses, so all 256 minterms passed over a map
+no program could use; it now writes the three ADDRESSES and asks which
+channel moved. Counted out of `struct CUSTOM` in Linux's
+`arch/m68k/include/asm/amigahw.h` from BLTCON0 at `$040`, which is the
+habit this repository keeps learning: **count the struct, do not
+transcribe it.** Found while wiring the chip into an emulator, where
+QEMU's own register table disagreed.
+
 **BZERO** is set while every word the blit produced was zero, which
 software uses as a collision test: AND two shapes and see whether
 anything was left. It counts what was **written**, which means after

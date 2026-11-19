@@ -280,4 +280,27 @@ s = s.replace("""                ST_L3: begin""", """                ST_L3: begi
                     ptr[2] <= ptr[2] + 20\x27d1;""")
 '
 
+# THE DATA REGISTERS RUN C, B, A -- $070, $072, $074 -- which is what
+# struct CUSTOM says and what this core had permuted. Every blit that
+# takes a channel from its register rather than from memory, which
+# includes the commonest one of all (a rectangle filled from BLTADAT),
+# fills with somebody else's value.
+mutate "the data registers run B, A, C" agnus8367/agnus_blitter.sv '
+s = s.replace("""                if (addr == A_BLTCDAT[8:1])        cdat <= din;
+                if (addr == A_BLTCDAT[8:1] + 8\x27d1) bdat <= din;
+                if (addr == A_BLTCDAT[8:1] + 8\x27d2) adat <= din;""",
+"""                if (addr == A_BLTCDAT[8:1])        bdat <= din;
+                if (addr == A_BLTCDAT[8:1] + 8\x27d1) adat <= din;
+                if (addr == A_BLTCDAT[8:1] + 8\x27d2) cdat <= din;""")
+'
+
+mutate "A and C swap" agnus8367/agnus_blitter.sv '
+s = s.replace("""                if (addr == A_BLTCDAT[8:1])        cdat <= din;
+                if (addr == A_BLTCDAT[8:1] + 8\x27d1) bdat <= din;
+                if (addr == A_BLTCDAT[8:1] + 8\x27d2) adat <= din;""",
+"""                if (addr == A_BLTCDAT[8:1])        adat <= din;
+                if (addr == A_BLTCDAT[8:1] + 8\x27d1) bdat <= din;
+                if (addr == A_BLTCDAT[8:1] + 8\x27d2) cdat <= din;""")
+'
+
 mut_summary
