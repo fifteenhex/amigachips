@@ -58,11 +58,12 @@ MODELS_L := cia ciapins kbd kbdpins akiko akikoio akikocd akikodec \
             alice agnusecs agnusfat denisesuper deniselisa paulachip \
             beam beamecs desprites depri despritesocs depriocs \
             debpl debplaga demouse declx declxocs \
-            colortable colortableocs denise amber gayle \
-            gary \
+            colortable colortableocs denise amber amberpins gayle \
+            gary garypins \
             budgie budgiexbus budgieclk \
             fatgary ramsey \
-            buster superbuster bridgette bridgefn dmac2091 gayle600 \
+            buster superbuster busterpins sbusterpins \
+            bridgette bridgefn dmac2091 gayle600 \
             dmac paulaaudio
 
 # ...and the SHIMS, which are usually one per model and are not always:
@@ -88,7 +89,7 @@ MOD_beam := beam beamecs
 MOD_agnus := alice agnusecs agnusfat
 MOD_denise := denise denisesuper deniselisa
 MOD_paula := paulachip
-MOD_buster := buster superbuster
+MOD_buster := buster superbuster busterpins sbusterpins
 MOD_gayle := gayle gayle600
 MOD_bridgette := bridgette bridgefn
 MOD_desprites := desprites depri despritesocs depriocs
@@ -97,6 +98,8 @@ MOD_deniseio := demouse declx declxocs
 MOD_colortable := colortable colortableocs
 MOD_cia := cia ciapins
 MOD_kbd := kbd kbdpins
+MOD_gary := gary garypins
+MOD_amber := amber amberpins
 MOD_akiko := akiko akikoio akikocd akikodec akikomem akikoi2s
 MOD_budgie := budgie budgiexbus budgieclk
 
@@ -225,11 +228,33 @@ SRC_budgieclk := $(RTL)/rtl/budgie/budgie_clocks.sv
 TOP_gary := gary5719
 SRC_gary := $(RTL)/rtl/gary5719/gary5719.sv
 
+# ...and the part in the socket, which is the same decode with its
+# real pins: see mkpinwrap.py for why the wrapper is needed.
+TOP_garypins := gary5719_pins_wrap
+SRC_garypins := $(BUILD)/pinwrap/gary5719_pins_wrap.sv \
+                $(RTL)/rtl/gary5719/gary5719_pins.sv \
+                $(RTL)/rtl/gary5719/gary5719.sv
+
+$(BUILD)/pinwrap/gary5719_pins_wrap.sv: \
+		$(RTL)/rtl/gary5719/gary5719_pins.sv mkpinwrap.py
+	@mkdir -p $(dir $@)
+	python3 mkpinwrap.py --tri1 $< gary5719_pins $@
+
 # BUILT AS AGA, which is a superset: an OCS guest never writes
 # BPLCON3, so bank and LOCT stay zero and the behaviour is the
 # OCS one -- and a host that wants to read a colour back can.
 TOP_amber := amber
 SRC_amber := $(RTL)/rtl/amber/amber.sv
+
+TOP_amberpins := amber_pins_wrap
+SRC_amberpins := $(BUILD)/pinwrap/amber_pins_wrap.sv \
+                 $(RTL)/rtl/amber/amber_pins.sv \
+                 $(RTL)/rtl/amber/amber.sv
+
+$(BUILD)/pinwrap/amber_pins_wrap.sv: $(RTL)/rtl/amber/amber_pins.sv \
+                                     mkpinwrap.py
+	@mkdir -p $(dir $@)
+	python3 mkpinwrap.py --tri1 $< amber_pins $@
 
 TOP_denise := denise8362
 SRC_denise := $(RTL)/rtl/denise8362/denise8362.sv \
@@ -457,6 +482,27 @@ SRC_bridgefn := $(RTL)/rtl/bridgette/bridgette.sv
 
 TOP_buster := buster
 SRC_buster := $(RTL)/rtl/buster/buster.sv
+
+TOP_busterpins := buster_pins_wrap
+SRC_busterpins := $(BUILD)/pinwrap/buster_pins_wrap.sv \
+                  $(RTL)/rtl/buster/buster_pins.sv \
+                  $(RTL)/rtl/buster/buster.sv
+
+$(BUILD)/pinwrap/buster_pins_wrap.sv: $(RTL)/rtl/buster/buster_pins.sv \
+                                      mkpinwrap.py
+	@mkdir -p $(dir $@)
+	python3 mkpinwrap.py --tri1 $< buster_pins $@
+
+TOP_sbusterpins := superbuster_pins_wrap
+SRC_sbusterpins := $(BUILD)/pinwrap/superbuster_pins_wrap.sv \
+                   $(RTL)/rtl/superbuster/superbuster_pins.sv \
+                   $(RTL)/rtl/superbuster/superbuster.sv \
+                   $(RTL)/rtl/buster/buster.sv
+
+$(BUILD)/pinwrap/superbuster_pins_wrap.sv: \
+		$(RTL)/rtl/superbuster/superbuster_pins.sv mkpinwrap.py
+	@mkdir -p $(dir $@)
+	python3 mkpinwrap.py --tri1 $< superbuster_pins $@
 
 TOP_superbuster := superbuster
 SRC_superbuster := $(RTL)/rtl/superbuster/superbuster.sv \

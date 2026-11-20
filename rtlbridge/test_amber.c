@@ -22,16 +22,16 @@ static void ck(const char *w, int ok)
     }
 }
 
-int main(void)
+static int run(const char *what, AmigaChipsAmber *a)
 {
-    AmigaChipsAmber *a = amigachips_amber_new();
+    int before = fails;
     uint16_t in[640], out[4096];
     struct timespec t0, t1;
     unsigned got, i, y;
     double ms;
     int ok;
 
-    printf("amber: every line twice, which is what a VGA monitor wants\n");
+    printf("\n==== %s ====\n", what);
 
     for (i = 0; i < 320; i++) {
         in[i] = (uint16_t)(i & 0xfff);
@@ -86,6 +86,21 @@ int main(void)
     ck("a frame takes less than a second", ms < 1000.0);
 
     amigachips_amber_free(a);
+    return fails - before;
+}
+
+int main(void)
+{
+    int core, pads;
+
+    printf("amber: every line twice, which is what a VGA monitor wants\n");
+
+    /* BOTH WAYS ROUND. Nothing on this chip is bidirectional, so the
+     * two columns agreeing is the expected answer and a difference
+     * would mean the pad layer had changed a drive that matters. */
+    core = run("the core", amigachips_amber_new());
+    pads = run("the part, through its pins", amigachips_amber_new_pins());
+    printf("\ncore %d failure(s), pads %d failure(s)\n", core, pads);
     printf("\n%s: %d failure(s)\n", fails ? "FAILED" : "passed", fails);
     return fails ? 1 : 0;
 }

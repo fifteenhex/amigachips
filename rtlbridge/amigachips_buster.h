@@ -48,6 +48,12 @@ typedef struct AmigaChipsBuster AmigaChipsBuster;
 #define AC_BUSTER_Z3    1
 
 AmigaChipsBuster *amigachips_buster_new(int part);
+
+/* ...or the part in its socket: buster_pins.sv, superbuster_pins.sv.
+ * /OWN and /CPUBR are open drain on both, and Super Buster's /DTACK
+ * is a tri-state pin rather than a value and an enable. */
+AmigaChipsBuster *amigachips_buster_new_pins(int part);
+int amigachips_buster_is_pins(const AmigaChipsBuster *b);
 void amigachips_buster_free(AmigaChipsBuster *b);
 void amigachips_buster_reset(AmigaChipsBuster *b);
 

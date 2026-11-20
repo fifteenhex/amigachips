@@ -27,13 +27,22 @@ static void ck(const char *w, int ok)
 #define SLAVE(n)    (0x7fu & ~(1u << (n)))
 #define NOBODY      0x7fu
 
+/*
+ * FOUR MODELS NOW, not two: each part as a core and as the part in
+ * its socket. On Super Buster the socket is not a formality -- its
+ * /SLAVEn lines are inouts there, so "a card answered" becomes the
+ * HOST pulling the line low, which is what a card does.
+ */
+static int use_pins;
+
 static void both(const char *what, unsigned slave_n, int want_any,
                  int want_collision)
 {
     int part;
 
     for (part = AC_BUSTER_Z2; part <= AC_BUSTER_Z3; part++) {
-        AmigaChipsBuster *b = amigachips_buster_new(part);
+        AmigaChipsBuster *b = use_pins ? amigachips_buster_new_pins(part)
+                                       : amigachips_buster_new(part);
         int collision = 0;
         int any = amigachips_buster_decode(b, slave_n, &collision);
         char line[160];
@@ -49,13 +58,16 @@ static void both(const char *what, unsigned slave_n, int want_any,
     }
 }
 
-int main(void)
+static int run(const char *what)
 {
-    AmigaChipsBuster *b = amigachips_buster_new(AC_BUSTER_Z2);
+    AmigaChipsBuster *b = use_pins
+        ? amigachips_buster_new_pins(AC_BUSTER_Z2)
+        : amigachips_buster_new(AC_BUSTER_Z2);
     unsigned bg;
     int cpu_br = 1;
+    int before = fails;
 
-    printf("the Zorro bus controller: who answers, and who gets the bus\n");
+    printf("\n==== %s ====\n", what);
 
     printf("\nnobody, somebody, and two somebodies\n");
     both("with no card answering, nothing is claimed", NOBODY, 0, 0);
@@ -83,6 +95,20 @@ int main(void)
     ck("and only that slot", (~bg & 0x7fu) == (1u << 3));
 
     amigachips_buster_free(b);
+    return fails - before;
+}
+
+int main(void)
+{
+    int core, pads;
+
+    printf("the Zorro bus controller: who answers, and who gets the bus\n");
+
+    use_pins = 0;
+    core = run("the cores");
+    use_pins = 1;
+    pads = run("the parts, in their sockets");
+    printf("\ncore %d failure(s), pads %d failure(s)\n", core, pads);
     printf("\n%s: %d failure(s)\n", fails ? "FAILED" : "passed", fails);
     return fails ? 1 : 0;
 }

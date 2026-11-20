@@ -18,14 +18,54 @@
 
 #include "Vbuster.h"
 #include "Vsuperbuster.h"
+#include "Vbuster_pins_wrap.h"
+#include "Vsuperbuster_pins_wrap.h"
 #include "verilated.h"
 
 #include <cstdlib>
 
+/*
+ * FOUR MODELS, TWO CHIPS. The A2000's Buster and the A3000/A4000's
+ * Super Buster, each as a core and as the part in the socket --
+ * buster_pins.sv and superbuster_pins.sv, where /OWN and /CPUBR are
+ * open-drain pins and Super Buster's /DTACK is a real tri-state
+ * output rather than a value-and-enable pair.
+ *
+ * Every field this file touches is named the same in all four, so the
+ * work is done by templates and the dispatch below picks one.
+ */
 struct AmigaChipsBuster {
     Vbuster *z2;
     Vsuperbuster *z3;
+    Vbuster_pins_wrap *z2p;
+    Vsuperbuster_pins_wrap *z3p;
 };
+
+#define BUSTER_Z2(b)   ((b)->z2 || (b)->z2p)
+#define BUSTER_DO(b, f, ...)                                    \
+    ((b)->z2  ? f((b)->z2,  ##__VA_ARGS__) :                    \
+     (b)->z3  ? f((b)->z3,  ##__VA_ARGS__) :                    \
+     (b)->z2p ? f((b)->z2p, ##__VA_ARGS__) : f((b)->z3p, ##__VA_ARGS__))
+
+/*
+ * SUPER BUSTER'S /SLAVEn IS AN INOUT ON THE PART, and that is a real
+ * difference rather than a packaging one: the chip drives those lines
+ * as well as reading them (it answers for the board's own slaves), so
+ * on the pad layer they are in the host's pin vector and a card
+ * answering is the HOST pulling one low. Everywhere else slave_n is a
+ * plain input and the assignment is the obvious one.
+ */
+template <typename T> static void set_slave(T *t, unsigned v)
+{
+    t->slave_n = v & 0x7f;
+}
+
+static void set_slave(Vsuperbuster_pins_wrap *t, unsigned v)
+{
+    t->host_drv = 0;                    /* a card pulls low or lets go */
+    t->host_oe = (~v) & 0x7f;
+    t->eval();
+}
 
 template <typename T> static void clk1(T *t)
 {
@@ -38,11 +78,120 @@ template <typename T> static void clk1(T *t)
 
 static void step(AmigaChipsBuster *b)
 {
-    if (b->z2) {
-        clk1(b->z2);
-    } else {
-        clk1(b->z3);
+    BUSTER_DO(b, clk1);
+}
+
+template <typename T> static void buster_init_z2(T *t)
+{
+    t->clk = 0;
+    t->rst = 1;
+    t->br_n = 0x7f;
+    t->cpu_bg_n = 1;
+    t->bgack_n = 1;
+    t->as_n = 1;
+    t->dtack_n = 1;
+    set_slave(t, 0x7f);
+    t->rw = 1;
+    t->eval();
+}
+
+template <typename T> static void buster_init_z3(T *t)
+{
+    t->clk = 0;
+    t->rst = 1;
+    t->c7m_rise = 0;
+    t->c7m_fall = 0;
+    t->cdac_fall = 0;
+    t->br_n = 0x7f;
+    t->cpu_bg_n = 1;
+    t->bgack_n = 1;
+    t->as_n = 1;
+    t->dtack_n = 1;
+    t->fcs_n = 1;
+    t->z3_cycle = 0;
+    t->local_cycle = 0;
+    t->cpu_master = 1;
+    t->rw = 1;
+    t->xrdy = 1;
+    t->wait_n = 1;
+    t->lock_n = 1;
+    t->ciin_n = 1;
+    set_slave(t, 0x7f);
+    t->mt_want = 0;
+    t->mtack_n = 1;
+    t->xfer_done = 0;
+    t->eval();
+}
+
+template <typename T> static void buster_rst(T *t, int level)
+{
+    t->rst = level;
+    t->eval();
+}
+
+template <typename T> static int decode_z2(T *t, unsigned slave_n,
+                                           int *collision)
+{
+    int any;
+
+    set_slave(t, slave_n);
+    t->as_n = 0;                       /* a cycle is happening */
+    t->eval();
+    any = t->any_slave;
+    if (collision) {
+        *collision = t->collision;
     }
+    t->as_n = 1;
+    t->eval();
+    return any;
+}
+
+/*
+ * SUPER BUSTER SAYS IT WITH /BERR, which is the Zorro III answer to a
+ * collision -- so the cycle strobe has to be low for the chip to be
+ * in a cycle at all, and the answer is read while it is.
+ */
+template <typename T> static int decode_z3(T *t, unsigned slave_n,
+                                           int *collision)
+{
+    set_slave(t, slave_n);
+    t->fcs_n = 0;
+    t->as_n = 0;
+    t->eval();
+    clk1(t);
+    if (collision) {
+        *collision = !t->berr_n;
+    }
+    t->fcs_n = 1;
+    t->as_n = 1;
+    set_slave(t, 0x7f);
+    t->eval();
+    clk1(t);
+    return (slave_n & 0x7f) != 0x7f;
+}
+
+template <typename T> static unsigned arbitrate1(T *t, unsigned br_n,
+                                                 int cpu_bg_n, int bgack_n,
+                                                 int *cpu_br_n)
+{
+    t->br_n = br_n & 0x7f;
+    t->cpu_bg_n = cpu_bg_n ? 1 : 0;
+    t->bgack_n = bgack_n ? 1 : 0;
+    clk1(t);
+    if (cpu_br_n) {
+        *cpu_br_n = t->cpu_br_n;
+    }
+    return t->bg_n;
+}
+
+template <typename T> static int own1(T *t)
+{
+    return !t->own_n;
+}
+
+template <typename T> static int ddir1(T *t)
+{
+    return t->ddir;
 }
 
 extern "C" {
@@ -56,45 +205,47 @@ AmigaChipsBuster *amigachips_buster_new(int part)
     }
     if (part == AC_BUSTER_Z3) {
         b->z3 = new Vsuperbuster;
-        b->z3->clk = 0;
-        b->z3->rst = 1;
-        b->z3->c7m_rise = 0;
-        b->z3->c7m_fall = 0;
-        b->z3->cdac_fall = 0;
-        b->z3->br_n = 0x7f;
-        b->z3->cpu_bg_n = 1;
-        b->z3->bgack_n = 1;
-        b->z3->as_n = 1;
-        b->z3->dtack_n = 1;
-        b->z3->fcs_n = 1;
-        b->z3->z3_cycle = 0;
-        b->z3->local_cycle = 0;
-        b->z3->cpu_master = 1;
-        b->z3->rw = 1;
-        b->z3->xrdy = 1;
-        b->z3->wait_n = 1;
-        b->z3->lock_n = 1;
-        b->z3->ciin_n = 1;
-        b->z3->slave_n = 0x7f;
-        b->z3->mt_want = 0;
-        b->z3->mtack_n = 1;
-        b->z3->xfer_done = 0;
-        b->z3->eval();
+        buster_init_z3(b->z3);
     } else {
         b->z2 = new Vbuster;
-        b->z2->clk = 0;
-        b->z2->rst = 1;
-        b->z2->br_n = 0x7f;
-        b->z2->cpu_bg_n = 1;
-        b->z2->bgack_n = 1;
-        b->z2->as_n = 1;
-        b->z2->dtack_n = 1;
-        b->z2->slave_n = 0x7f;
-        b->z2->rw = 1;
-        b->z2->eval();
+        buster_init_z2(b->z2);
     }
     amigachips_buster_reset(b);
     return b;
+}
+
+/*
+ * ...and the same two chips in their sockets. What a host gains is
+ * the drive types: /OWN and /CPUBR are open drain on both parts, and
+ * on Super Buster /DTACK is a tri-state pin rather than the core's
+ * value-and-enable pair -- so the pads are where "not driving" and
+ * "driving a one" stop being the same thing.
+ */
+AmigaChipsBuster *amigachips_buster_new_pins(int part)
+{
+    AmigaChipsBuster *b = (AmigaChipsBuster *)calloc(1, sizeof(*b));
+
+    if (!b) {
+        return NULL;
+    }
+    if (part == AC_BUSTER_Z3) {
+        b->z3p = new Vsuperbuster_pins_wrap;
+        b->z3p->host_drv = 0;
+        b->z3p->host_oe = 0;
+        buster_init_z3(b->z3p);
+    } else {
+        b->z2p = new Vbuster_pins_wrap;
+        b->z2p->host_drv = 0;
+        b->z2p->host_oe = 0;
+        buster_init_z2(b->z2p);
+    }
+    amigachips_buster_reset(b);
+    return b;
+}
+
+int amigachips_buster_is_pins(const AmigaChipsBuster *b)
+{
+    return b->z2p || b->z3p;
 }
 
 void amigachips_buster_free(AmigaChipsBuster *b)
@@ -104,102 +255,53 @@ void amigachips_buster_free(AmigaChipsBuster *b)
     }
     delete b->z2;
     delete b->z3;
+    delete b->z2p;
+    delete b->z3p;
     free(b);
 }
 
 void amigachips_buster_reset(AmigaChipsBuster *b)
 {
-    if (b->z2) {
-        b->z2->rst = 1;
-        step(b);
-        step(b);
-        b->z2->rst = 0;
-        b->z2->eval();
-    } else {
-        b->z3->rst = 1;
-        step(b);
-        step(b);
-        b->z3->rst = 0;
-        b->z3->eval();
-    }
+    BUSTER_DO(b, buster_rst, 1);
+    step(b);
+    step(b);
+    BUSTER_DO(b, buster_rst, 0);
 }
 
 int amigachips_buster_decode(AmigaChipsBuster *b, unsigned slave_n,
                              int *collision)
 {
-    int any;
-
     if (b->z2) {
-        b->z2->slave_n = slave_n & 0x7f;
-        b->z2->as_n = 0;               /* a cycle is happening */
-        b->z2->eval();
-        any = b->z2->any_slave;
-        if (collision) {
-            *collision = b->z2->collision;
-        }
-        b->z2->as_n = 1;
-        b->z2->eval();
-    } else {
-        /*
-         * SUPER BUSTER SAYS IT WITH /BERR, which is the Zorro III
-         * answer to a collision -- so the cycle strobe has to be low
-         * for the chip to be in a cycle at all, and the answer is
-         * read while it is.
-         */
-        b->z3->slave_n = slave_n & 0x7f;
-        b->z3->fcs_n = 0;
-        b->z3->as_n = 0;
-        b->z3->eval();
-        step(b);
-        any = (slave_n & 0x7f) != 0x7f;
-        if (collision) {
-            *collision = !b->z3->berr_n;
-        }
-        b->z3->fcs_n = 1;
-        b->z3->as_n = 1;
-        b->z3->slave_n = 0x7f;
-        b->z3->eval();
-        step(b);
+        return decode_z2(b->z2, slave_n, collision);
     }
-    return any;
+    if (b->z2p) {
+        return decode_z2(b->z2p, slave_n, collision);
+    }
+    if (b->z3) {
+        return decode_z3(b->z3, slave_n, collision);
+    }
+    return decode_z3(b->z3p, slave_n, collision);
 }
 
 unsigned amigachips_buster_arbitrate(AmigaChipsBuster *b, unsigned br_n,
                                      int cpu_bg_n, int bgack_n,
                                      int *cpu_br_n)
 {
-    unsigned bg;
-
-    if (b->z2) {
-        b->z2->br_n = br_n & 0x7f;
-        b->z2->cpu_bg_n = cpu_bg_n ? 1 : 0;
-        b->z2->bgack_n = bgack_n ? 1 : 0;
-        step(b);
-        bg = b->z2->bg_n;
-        if (cpu_br_n) {
-            *cpu_br_n = b->z2->cpu_br_n;
-        }
-    } else {
-        b->z3->br_n = br_n & 0x7f;
-        b->z3->cpu_bg_n = cpu_bg_n ? 1 : 0;
-        b->z3->bgack_n = bgack_n ? 1 : 0;
-        step(b);
-        bg = b->z3->bg_n;
-        if (cpu_br_n) {
-            *cpu_br_n = b->z3->cpu_br_n;
-        }
-    }
-    return bg;
+    return BUSTER_DO(b, arbitrate1, br_n, cpu_bg_n, bgack_n, cpu_br_n);
 }
 
 int amigachips_buster_own(const AmigaChipsBuster *b)
 {
-    return b->z2 ? !b->z2->own_n : !b->z3->own_n;
+    AmigaChipsBuster *bb = (AmigaChipsBuster *)b;
+
+    return BUSTER_DO(bb, own1);
 }
 
 int amigachips_buster_ddir(const AmigaChipsBuster *b)
 {
-    return b->z2 ? b->z2->ddir : b->z3->ddir;
+    AmigaChipsBuster *bb = (AmigaChipsBuster *)b;
+
+    return BUSTER_DO(bb, ddir1);
 }
 
 }

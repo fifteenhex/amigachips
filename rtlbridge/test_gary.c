@@ -24,11 +24,11 @@ static void ck(const char *w, int ok)
     }
 }
 
-int main(void)
+static int run(const char *what, AmigaChipsGary *g)
 {
-    AmigaChipsGary *g = amigachips_gary_new();
+    int before = fails;
 
-    printf("gary: the chip that says what an address IS\n");
+    printf("\n==== %s ====\n", what);
 
     printf("\nthe overlay is a decision, and it is Gary's\n");
     amigachips_gary_set_ovl(g, 1);
@@ -71,6 +71,20 @@ int main(void)
     amigachips_gary_set_ovr(g, 0);
 
     amigachips_gary_free(g);
+    return fails - before;
+}
+
+int main(void)
+{
+    int core, pads;
+
+    printf("gary: the chip that says what an address IS\n");
+
+    /* BOTH WAYS ROUND: the core, and the part in the socket, where
+     * /DTACK is an open-drain pin rather than a "pull" output. */
+    core = run("the core", amigachips_gary_new());
+    pads = run("the part, through its pins", amigachips_gary_new_pins());
+    printf("\ncore %d failure(s), pads %d failure(s)\n", core, pads);
     printf("\n%s: %d failure(s)\n", fails ? "FAILED" : "passed", fails);
     return fails ? 1 : 0;
 }

@@ -17,18 +17,26 @@
 #include "amigachips_amber.h"
 
 #include "Vamber.h"
+#include "Vamber_pins_wrap.h"
 #include "verilated.h"
 
 #include <cstdlib>
 
+/*
+ * ...OR THE PART IN THE SOCKET: amber_pins.sv. This chip has no
+ * bidirectional pin at all -- it sits between Denise and the monitor
+ * and everything goes one way -- so the pad layer is the drive types
+ * and the pin numbers, and a host cannot tell the two apart. Which is
+ * the result worth having: AMBER_PINS=1 in qemu-amiga runs the A3000's
+ * line doubler through it and the picture is the same.
+ */
 struct AmigaChipsAmber {
     Vamber *top;
+    Vamber_pins_wrap *pins;
 };
 
-static void step(AmigaChipsAmber *a)
+template <typename T> static void step1(T *t)
 {
-    Vamber *t = a->top;
-
     t->eval();
     t->clk = 0;
     t->eval();
@@ -36,66 +44,40 @@ static void step(AmigaChipsAmber *a)
     t->eval();
 }
 
-extern "C" {
-
-AmigaChipsAmber *amigachips_amber_new(void)
+static void step(AmigaChipsAmber *a)
 {
-    AmigaChipsAmber *a = (AmigaChipsAmber *)calloc(1, sizeof(*a));
-
-    if (!a) {
-        return NULL;
+    if (a->pins) {
+        step1(a->pins);
+    } else {
+        step1(a->top);
     }
-    a->top = new Vamber;
-    a->top->clk = 0;
-    a->top->rst = 1;
-    a->top->in_pix_en = 0;
-    a->top->in_rgb = 0;
-    a->top->in_line = 0;
-    a->top->in_vsync = 0;
-    a->top->in_hsync = 0;
-    a->top->bypass = 0;
-    a->top->buf_c_in = 0;
-    a->top->buf_d_in = 0;
-    a->top->eval();
-    amigachips_amber_reset(a);
-    return a;
 }
 
-void amigachips_amber_free(AmigaChipsAmber *a)
+template <typename T> static void amber_init(T *t)
 {
-    if (!a) {
-        return;
-    }
-    delete a->top;
-    free(a);
+    t->clk = 0;
+    t->rst = 1;
+    t->in_pix_en = 0;
+    t->in_rgb = 0;
+    t->in_line = 0;
+    t->in_vsync = 0;
+    t->in_hsync = 0;
+    t->bypass = 0;
+    t->buf_c_in = 0;
+    t->buf_d_in = 0;
+    t->eval();
 }
 
-void amigachips_amber_reset(AmigaChipsAmber *a)
+template <typename T>
+static unsigned amber_line1(T *t, const uint16_t *in, unsigned n,
+                            uint16_t *out, unsigned max_out)
 {
-    a->top->rst = 1;
-    step(a);
-    step(a);
-    a->top->rst = 0;
-    a->top->eval();
-}
-
-void amigachips_amber_set_bypass(AmigaChipsAmber *a, int bypass)
-{
-    a->top->bypass = bypass ? 1 : 0;
-    a->top->eval();
-}
-
-unsigned amigachips_amber_line(AmigaChipsAmber *a, const uint16_t *in,
-                               unsigned n, uint16_t *out,
-                               unsigned max_out)
-{
-    Vamber *t = a->top;
     unsigned i, got = 0;
 
     /* the start of an input line */
     t->in_line = 1;
     t->in_pix_en = 0;
-    step(a);
+    step1(t);
     t->in_line = 0;
 
     for (i = 0; i < n; i++) {
@@ -109,7 +91,7 @@ unsigned amigachips_amber_line(AmigaChipsAmber *a, const uint16_t *in,
          * twice.
          */
         for (half = 0; half < 2; half++) {
-            step(a);
+            step1(t);
             t->in_pix_en = 0;
             if (t->out_pix_en && got < max_out) {
                 out[got++] = t->out_rgb;
@@ -125,6 +107,88 @@ unsigned amigachips_amber_line(AmigaChipsAmber *a, const uint16_t *in,
      * behind. A real monitor sees exactly that.
      */
     return got;
+}
+
+extern "C" {
+
+AmigaChipsAmber *amigachips_amber_new(void)
+{
+    AmigaChipsAmber *a = (AmigaChipsAmber *)calloc(1, sizeof(*a));
+
+    if (!a) {
+        return NULL;
+    }
+    a->top = new Vamber;
+    amber_init(a->top);
+    amigachips_amber_reset(a);
+    return a;
+}
+
+AmigaChipsAmber *amigachips_amber_new_pins(void)
+{
+    AmigaChipsAmber *a = (AmigaChipsAmber *)calloc(1, sizeof(*a));
+
+    if (!a) {
+        return NULL;
+    }
+    a->pins = new Vamber_pins_wrap;
+    a->pins->host_drv = 0;
+    a->pins->host_oe = 0;       /* no inout on this part */
+    amber_init(a->pins);
+    amigachips_amber_reset(a);
+    return a;
+}
+
+int amigachips_amber_is_pins(const AmigaChipsAmber *a)
+{
+    return a->pins != NULL;
+}
+
+void amigachips_amber_free(AmigaChipsAmber *a)
+{
+    if (!a) {
+        return;
+    }
+    delete a->top;
+    delete a->pins;
+    free(a);
+}
+
+void amigachips_amber_reset(AmigaChipsAmber *a)
+{
+    if (a->pins) {
+        a->pins->rst = 1;
+        step(a);
+        step(a);
+        a->pins->rst = 0;
+        a->pins->eval();
+        return;
+    }
+    a->top->rst = 1;
+    step(a);
+    step(a);
+    a->top->rst = 0;
+    a->top->eval();
+}
+
+void amigachips_amber_set_bypass(AmigaChipsAmber *a, int bypass)
+{
+    if (a->pins) {
+        a->pins->bypass = bypass ? 1 : 0;
+        a->pins->eval();
+        return;
+    }
+    a->top->bypass = bypass ? 1 : 0;
+    a->top->eval();
+}
+
+
+unsigned amigachips_amber_line(AmigaChipsAmber *a, const uint16_t *in,
+                               unsigned n, uint16_t *out,
+                               unsigned max_out)
+{
+    return a->pins ? amber_line1(a->pins, in, n, out, max_out)
+                   : amber_line1(a->top, in, n, out, max_out);
 }
 
 }

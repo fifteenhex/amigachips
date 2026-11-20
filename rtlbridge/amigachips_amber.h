@@ -33,6 +33,13 @@ extern "C" {
 typedef struct AmigaChipsAmber AmigaChipsAmber;
 
 AmigaChipsAmber *amigachips_amber_new(void);
+
+/* ...or the part in the socket: rtl/amber/amber_pins.sv. Nothing on
+ * this chip is bidirectional -- it sits between Denise and the
+ * monitor -- so what the pad layer adds is the drive types and the
+ * pin numbers, and a host cannot tell the two apart. */
+AmigaChipsAmber *amigachips_amber_new_pins(void);
+int amigachips_amber_is_pins(const AmigaChipsAmber *a);
 void amigachips_amber_free(AmigaChipsAmber *a);
 void amigachips_amber_reset(AmigaChipsAmber *a);
 

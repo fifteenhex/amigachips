@@ -50,6 +50,12 @@ typedef struct AmigaChipsGary AmigaChipsGary;
 #define AC_GARY_DTACK   (1u << 7)   /* the chip is ending the cycle */
 
 AmigaChipsGary *amigachips_gary_new(void);
+
+/* ...or the part in the socket: rtl/gary5719/gary5719_pins.sv, where
+ * /DTACK, /RESET and /HALT are open drain rather than "pull" outputs
+ * and every other pin has its real drive type. Same interface. */
+AmigaChipsGary *amigachips_gary_new_pins(void);
+int amigachips_gary_is_pins(const AmigaChipsGary *g);
 void amigachips_gary_free(AmigaChipsGary *g);
 
 /* The ROM overlay, which comes from CIA-A port A bit 0. */
