@@ -394,6 +394,12 @@ unsigned amigachips_agnusdma_line(AmigaChipsAgnusDma *a, unsigned vpos,
     return got;
 }
 
+void amigachips_agnusdma_set_harddis(AmigaChipsAgnusDma *a, int on)
+{
+    a->top->hard_disable = on ? 1 : 0;
+    a->top->eval();
+}
+
 void amigachips_agnusdma_clock_every(AmigaChipsAgnusDma *a, int on)
 {
     a->clock_every = on ? 1 : 0;

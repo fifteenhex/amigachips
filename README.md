@@ -138,7 +138,7 @@ names positions. See
 simulation. That is the largest gap in the project and the only one no
 amount of RTL can close.
 
-**But EIGHTEEN of these blocks are now driven by software that did not
+**But NINETEEN of these blocks are now driven by software that did not
 come from this project.** `rtlbridge/` builds them, verilated, as one
 static library with a plain C header each, and a local qemu-amiga tree
 calls it from its devices — so in those emulated Amigas:
@@ -176,6 +176,11 @@ calls it from its devices — so in those emulated Amigas:
 * on an A3000 the picture reaches the monitor through
   `rtl/amber/amber.sv`, the line doubler, as it does on the real
   machine;
+* **where the beam is** is `rtl/agnus8367/agnus_beam.sv` -- VPOSR and
+  VHPOSR are the counters' own answer, clocked a colour clock at a
+  time -- and it is built TWICE, OCS and ECS, so a machine with a
+  Fatter Agnus or an Alice has BEAMCON0 and the programmable beam and
+  one with an OCS part has not got them at all;
 * on an A600 or A1200, the IDE decode, the interrupt latch and the
   serially read ID are `rtl/gayle/gayle.sv`;
 * on an A3000 or A4000, the `$DE0000` page is

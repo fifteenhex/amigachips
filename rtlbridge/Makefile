@@ -48,6 +48,7 @@ CFLAGS   ?= -O2 -g -Wall
 # THE VERILATED MODELS, one per top-level module...
 MODELS_L := cia kbd akiko paulaint paulapots paulafloppy paulauart \
             blitter copper bpldma dmaslots sprdma ptrdma \
+            beam beamecs \
             colortable denise amber gayle \
             gary \
             budgie \
@@ -60,12 +61,14 @@ MODELS_L := cia kbd akiko paulaint paulapots paulafloppy paulauart \
 # they have one shim between them. MOD_<shim> names the models a shim
 # needs headers for; it defaults to the shim's own name.
 SHIMS_L := cia kbd akiko paulaint paulapots paulafloppy paulauart \
-           blitter copper agnusdma colortable denise amber gayle gary budgie \
+           blitter copper agnusdma beam colortable denise amber gayle gary \
+           budgie \
            mobo \
            dmac \
            paulaaudio
 MOD_mobo := fatgary ramsey
 MOD_agnusdma := bpldma dmaslots sprdma ptrdma
+MOD_beam := beam beamecs
 
 TOP_cia := cia8520
 SRC_cia := $(RTL)/rtl/common/ac_edge.sv \
@@ -154,6 +157,20 @@ SRC_dmaslots := $(RTL)/rtl/agnus8367/agnus_dma.sv
 
 # ...and the sprite engine with the pointer block under it, which is
 # where every sprite, audio and disk pointer in the machine lives.
+# THE BEAM COUNTERS, twice: an OCS Agnus has no BEAMCON0 and no
+# programmable beam, and an ECS one has both. Which a machine gets is
+# the machine's business, so the bridge builds both and the host says
+# which it has -- that is what an ECS or AGA "variant" amounts to for
+# this block.
+TOP_beam := agnus_beam
+SRC_beam := $(RTL)/rtl/agnus8367/agnus_beam.sv
+GEN_beam := -GECS=0
+
+TOP_beamecs := agnus_beam
+SRC_beamecs := $(RTL)/rtl/agnus8367/agnus_beam.sv
+GEN_beamecs := -GECS=1
+PFX_beamecs := Vagnus_beam_ecs
+
 TOP_sprdma := agnus_sprdma
 SRC_sprdma := $(RTL)/rtl/agnus8367/agnus_sprdma.sv
 
@@ -182,11 +199,19 @@ SRC_dmac := $(RTL)/rtl/dmac/dmac.sv \
 
 LIB     := $(BUILD)/libamigachips.a
 SHIMS   := $(foreach c,$(SHIMS_L),$(BUILD)/$(c)_shim.o)
-MODELS  := $(foreach c,$(MODELS_L),$(BUILD)/$(c)/V$(TOP_$(c)).h)
+
+# THE CLASS NAME, which is not always V<top module>: the same module
+# built with different parameters is a different model and goes in its
+# own directory, but verilator would give both the same class -- and
+# two of them in one library is a duplicate symbol in the HOST's link,
+# where nobody will know what it means. PFX_<model> gives the second
+# one a name of its own. agnus_beam is built twice, OCS and ECS.
+pfx     = $(if $(PFX_$(1)),$(PFX_$(1)),V$(TOP_$(1)))
+MODELS  := $(foreach c,$(MODELS_L),$(BUILD)/$(c)/$(call pfx,$(c)).h)
 
 # The models a shim includes, and the -I flags that follow from them.
 mods    = $(if $(MOD_$(1)),$(MOD_$(1)),$(1))
-modhdrs = $(foreach m,$(call mods,$(1)),$(BUILD)/$(m)/V$(TOP_$(m)).h)
+modhdrs = $(foreach m,$(call mods,$(1)),$(BUILD)/$(m)/$(call pfx,$(m)).h)
 modincs = $(foreach m,$(call mods,$(1)),-I$(BUILD)/$(m))
 
 all: $(LIB)
@@ -197,11 +222,12 @@ define MODEL_rule
 # Makefile IS a prerequisite: the -G parameters are in it, and a model
 # built with different ones is a different model. Leaving it out cost an
 # afternoon of a chip that would not rebuild.
-$(BUILD)/$(1)/V$(TOP_$(1)).h: $(SRC_$(1)) Makefile
+$(BUILD)/$(1)/$(call pfx,$(1)).h: $(SRC_$(1)) Makefile
 	@mkdir -p $(BUILD)/$(1)
 	$(VERILATOR) $(VFLAGS) $(GEN_$(1)) --Mdir $(BUILD)/$(1) \
+		--prefix $(call pfx,$(1)) \
 		--top-module $(TOP_$(1)) $(SRC_$(1))
-	$(MAKE) -C $(BUILD)/$(1) -f V$(TOP_$(1)).mk
+	$(MAKE) -C $(BUILD)/$(1) -f $(call pfx,$(1)).mk
 endef
 $(foreach m,$(MODELS_L),$(eval $(call MODEL_rule,$(m))))
 

@@ -31,6 +31,7 @@ at the host's link.
 | `amigachips_copper.h` | `rtl/agnus8367/agnus_copper.sv` | `hw/m68k/amiga_custom.c` — the display list, walked a frame at a time |
 | `amigachips_paulaaudio.h` | `rtl/paula8364/paula_audio.sv` | `hw/m68k/amiga_custom.c` — four channels, mixed on the chip's own pins |
 | `amigachips_agnusdma.h` | `rtl/agnus8367/agnus_bpldma.sv` + `agnus_sprdma.sv` + `agnus_ptrdma.sv` + `agnus_dma.sv` | `hw/m68k/amiga_custom.c` — every bitplane word and every sprite on the screen, fetched in the chip's own slots |
+| `amigachips_beam.h` | `rtl/agnus8367/agnus_beam.sv`, built twice | `hw/m68k/amiga_custom.c` — VPOSR and VHPOSR, and BEAMCON0 on the machines that have it |
 | `amigachips_colortable.h` | `rtl/denise8362/denise_colortable.sv` | `hw/m68k/amiga_custom.c` — every pixel's colour, EHB and HAM included |
 | `amigachips_amber.h` | `rtl/amber/amber.sv` | `hw/m68k/amiga_custom.c` — the A3000's line doubler, on the way to the monitor |
 | `amigachips_gayle.h` | `rtl/gayle/gayle.sv` | `hw/ide/gayle.c` — the A600/A1200 IDE decode, interrupt and ID |
@@ -148,6 +149,7 @@ opinion. Both tests print theirs:
 | the colour table, a frame: the whole table once a line | **0.3 ms** — 1.5% of a core |
 | the colour table, a frame of HAM, pixel by pixel | **7.7 ms** — 38% of a core, and only on a HAM screen |
 | the display DMA, a frame of three planes and eight sprites | **9.9 ms** — 49% of a core at 50 Hz, against 24.9 ms if every colour clock is clocked |
+| the beam counters, a frame of colour clocks | **4 ms** — 20% of a core, and nothing while no software is looking |
 | the WHOLE of Denise, a frame of 640x256 pixels | **27.6 ms** — 138% of a core at 50 Hz |
 | the whole of Denise, 320x256 with five planes | **17.1 ms** — 86% of a core |
 
@@ -174,6 +176,19 @@ RTL rather than an approximation, so the bridge keeps the slow path --
 `amigachips_agnusdma_clock_every()` -- and `test_agnusdma.c` runs a
 whole frame each way and compares every fetch and every write into
 Denise. Same answers, two and a half times the speed.
+
+**The beam counters are the one that cannot be made cheaper, and the
+lesson there is about WHEN, not how much.** A counter counts: there is
+no state it can skip and no enable to read differently, so 3.5 million
+colour clocks a second is what it costs -- about a fifth of a core.
+What matters is that the work is SPREAD. Clocking a frame's worth
+inside a register read holds the host's big lock for four
+milliseconds, and in qemu-amiga that stopped the floppy's
+half-millisecond slices arriving, so trackdisk gave up on a track it
+was half way through and Workbench never booted. The same work in
+quarter-millisecond slices, and only while something is reading
+VPOSR, boots in 39.7 s against 33.4 -- which is the cost, paid
+visibly.
 
 **And the last row is why the pixel pipeline is not the default.** A
 whole-Denise bridge exists and works -- `test_denise.c` feeds it

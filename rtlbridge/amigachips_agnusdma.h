@@ -121,6 +121,15 @@ unsigned amigachips_agnusdma_line(AmigaChipsAgnusDma *a, unsigned vpos,
  */
 void amigachips_agnusdma_clock_every(AmigaChipsAgnusDma *a, int on);
 
+/*
+ * BEAMCON0's HARDDIS, already resolved against the two programmable
+ * enables -- which is agnus_beam.sv's job, not this block's: see
+ * amigachips_beam.h. With it set the fetch window's HARDWARE limits
+ * are off and DDFSTRT and DDFSTOP are obeyed as written, which is
+ * what a programmable display needs. An OCS machine never has it.
+ */
+void amigachips_agnusdma_set_harddis(AmigaChipsAgnusDma *a, int on);
+
 /* Is this line inside the display window? The chip's answer. */
 int amigachips_agnusdma_diw_line(const AmigaChipsAgnusDma *a);
 
