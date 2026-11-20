@@ -54,6 +54,56 @@ void amigachips_budgie_set_ovl(AmigaChipsBudgie *b, int ovl);
 uint32_t amigachips_budgie_decode(AmigaChipsBudgie *b, uint32_t addr,
                                   int rw);
 
+/*
+ * ---- AND THE OTHER TWO THINGS IN THE PACKAGE ----------------------
+ *
+ * budgie.sv is the decode. The chip is three jobs, and the other two
+ * are their own top levels in rtl/budgie -- siblings of budgie.sv,
+ * not submodules of it, so nothing compiled them until this
+ * interface existed:
+ *
+ *   budgie_xbus.sv    32 bits of CPU bus onto the chipset's 16
+ *   budgie_clocks.sv  the whole clock tree, OSC downwards
+ *
+ * THE BUS BRIDGE IS WHY AN A1200 CAN TALK TO A CHIP DESIGNED FOR A
+ * 68000 AT ALL. A 68020 has no /UDS and /LDS -- it has SIZ1, SIZ0 and
+ * A0 -- and every custom register in the machine is a 16-bit port
+ * expecting the older strobes. This is the part that makes them, and
+ * that moves the halves of the bus about so a byte lands in the lane
+ * the chipset reads.
+ */
+typedef struct {
+    int uds_n;                  /* the strobes Budgie makes... */
+    int lds_n;
+    int xen_n;                  /* ...and the chipset-side buffers */
+    uint32_t cpu_dout;          /* what the 68020 is given */
+    int cpu_doe;
+    uint16_t x_dout;            /* ...and what reaches the chipset */
+    int x_doe;
+} AmigaChipsBudgieXBus;
+
+void amigachips_budgie_xbus(AmigaChipsBudgie *b, int as_n, int ds_n,
+                            int rw, unsigned siz, int a0, int rga_n,
+                            int dbr_n, uint32_t cpu_din, uint16_t x_din,
+                            AmigaChipsBudgieXBus *out);
+
+/*
+ * THE CLOCK TREE, which is this chip's and not Fat Gary's: OSC is on
+ * the Budgie package, so it divides it three times where Gary
+ * divides twice. One call is one OSC period (28 MHz), and what comes
+ * back is the state of every clock in the machine after it.
+ *
+ * `xclk_en` is the genlock input: low selects an external clock, and
+ * `osc_sel` says which the chip chose.
+ */
+typedef struct {
+    int c28m, cpuclk, c7m, cdac_n, cck, cck_4, osc_sel;
+} AmigaChipsBudgieClocks;
+
+void amigachips_budgie_clock(AmigaChipsBudgie *b, int xclk_en,
+                             AmigaChipsBudgieClocks *out);
+void amigachips_budgie_clock_reset(AmigaChipsBudgie *b);
+
 #ifdef __cplusplus
 }
 #endif

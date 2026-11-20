@@ -294,6 +294,26 @@ The interface is modelled (above); where it answers is a set of
 parameters. That is the one gap in this project where the information
 is known to exist and to be unpublished.
 
+**And two of those parameters are now known to be WRONG**, which is a
+better state than unknown. Wiring these blocks into qemu-amiga put
+them beside that emulator's own CD32 device, whose register map comes
+from the Amiga emulator community's reverse engineering and is the
+map a CD32 Kickstart actually uses:
+
+| register | this project guessed | the map Kickstart uses |
+| --- | --- | --- |
+| INTREQ | `IO_INTREQ` = $26 | $04, and it is 32 bits |
+| INTENA | `IO_INTENA` = $24 | $08, 32 bits |
+| the joypad port | `IO_STATUS` = $20 | $20 (PBX), a serial shift port |
+
+The widths differ as well as the addresses, so this is not a matter of
+moving a parameter: `akiko_io.sv` has 16-bit registers with three
+interrupt bits, and the part has 32-bit ones. Nothing here has been
+changed to match, because fitting the RTL to an emulator's model is
+inventing agreement rather than finding it -- but the parameters are
+no longer a guess with nothing to check it against, and the next
+person to work on this chip should start from that table.
+
 Alongside the parameterised engines the core still **decodes the rest
 of its range and reads it as zero**, so software probing for something
 at an offset this project guessed wrong sees a chip with nothing

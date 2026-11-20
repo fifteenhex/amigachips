@@ -48,40 +48,134 @@ at the host's link.
 | `amigachips_dmac2091.h` | `rtl/dmac/dmac.sv`, built as the A590/A2091 part | `hw/m68k/a2091.c` — a Zorro II SCSI card for an A2000 |
 | `amigachips_buster.h` | `rtl/buster/buster.sv`, `rtl/superbuster/superbuster.sv` | `hw/m68k/zorro3.c` — who answers an address, and who gets the bus |
 | `amigachips_bridgette.h` | `rtl/bridgette/bridgette_8242.sv` | `hw/m68k/amiga_mobo.c` — the A3000's $DE0000 page crosses it |
+| `amigachips_cia.h`, `_new_pins()` | `rtl/cia8520/cia8520_pins.sv` + `cia8520_bus.sv` | `hw/m68k/mos8520.c` with `CIA_PINS=1` — the DIP-40 part, E clock and pads |
+| `amigachips_akiko.h`, `_decode()` | `rtl/akiko/akiko_decode.sv` | `hw/m68k/cd32_akiko.c` — the CD32's ROM overlay and address decode |
+| `amigachips_budgie.h`, `_xbus()` | `rtl/budgie/budgie_xbus.sv` | `hw/m68k/amiga_custom.c` with `BUDGIE_XBUS=1` — the byte lanes of every custom cycle |
 
 ## The survey: every module in rtl/, and where it is
 
-83 modules. Not an assertion -- `make survey` in this directory
-counts them against the models this Makefile builds.
+83 modules. Not an assertion -- `make survey` in this directory reads
+the build and prints the table, naming for each module the models
+whose source list compiles it.
 
 | | count | |
 | --- | --- | --- |
-| built as a bridge model | **41** | a top this library verilates |
-| inside one of those | **20** | submodules: `cia8520_*`, `akiko_*`, `paula_audio_channel`, `paula_dmal`, `paula_precomp`, `budgie_clocks`, `budgie_xbus`, `denise_burst`, `denise_opts`, `gayle_pcmcia`, `agnus8367`, `ac_edge` |
-| pad layers (`*_pins`) | **22** | see below |
+| built as a bridge model | **49** | a top this library verilates |
+| inside one of those | **14** | and `make survey` names which model, per module |
+| pad layers (`*_pins`) | **22** | all driven from C by `make pads`; one of them in the library |
+| reached by nothing | **0** | |
 
-So every BEHAVIOURAL module is either a bridge top or inside one.
+**The earlier version of this table was wrong, and wrong in the
+flattering direction.** It called a module "inside a bridge model" if
+it was neither a model nor a pad layer -- which is the definition of
+the leftovers, not evidence of anything. Reading the build instead
+found seven modules that were in no model at all: `akiko_cd`,
+`akiko_decode`, `akiko_io`, `akiko_mem`, `akiko_i2s`,
+`budgie_clocks` and `budgie_xbus`. They are siblings of `akiko.sv`
+and `budgie.sv` rather than submodules of them -- nothing
+instantiates them -- so nothing compiled them. All seven are now
+bridge models with tests, and `amigachips_akiko.h` and
+`amigachips_budgie.h` say what each one is for.
 
-**And the pad layers are not a cost judgement, they are a limit that
-can be shown.** A pad layer's whole content is what happens when two
-drivers share a wire: it is the chip's output stage, with an enable.
-Verilate one and the top-level `inout` becomes a single variable --
-one value, no enable -- so the host's own drive is lost. Driving
-`cia8520_pins` from C and writing $5A to DDRA:
+### The pad layers
+
+**The claim this README used to make here was wrong.** It said a pad
+layer could not be driven from C at all, and offered one experiment
+(`cia8520_pins` reading back `00`) as proof of a limit. The limit was
+the experiment: a C host has no wire, so there is nothing on the
+other end of the pin for the chip to fight -- its released `'z`
+resolves to zero and overwrites whatever the host put there.
+
+Give the host a DRIVER and the two resolve exactly as a board would.
+`mkpinwrap.py` generates one per pad layer:
+
+```systemverilog
+assign pin[i] = host_oe[i] ? host_drv[i] : 1'bz;
+```
+
+and `--tri1` makes every pin a pulled-up net, so a RELEASED pin reads
+high the way a board's would rather than collapsing to zero. The same
+chip then answers:
 
 ```
-after the write, d reads 00
-the read gives d = 00 (want 5a if the host's drive got in)
-pa = 00, pb = 00         (the host drove $FF on both)
+DDRA reads 5a (want 5a)
+PA ff PB ff (the host drives both high)
 ```
 
-The chip's `'z` resolves to zero and overwrites what the host put
-there. A C host has no wire for two drivers to fight on, which is
-what a pad is for. The part of it an emulator CAN use -- "is this
-chip answering?" -- is in the CORES, as `dout_oe`, `int2_pull`,
-`pa_oe` and the rest, and every bridge here already uses those: it
-is why Agnus, Denise and Paula grew a `dout_oe` when the pad layers
-were built.
+`make pads` does this for all 22 and reports, per chip, how many of
+its pins carried the host's value:
+
+```
+  agnus8367_pins            17 of  18 pins carried the host's value
+  akiko_pins                85 of  85 pins carried the host's value
+  cia8520_pins              26 of  26 pins carried the host's value
+  ...
+pad layers: 22 of 22 drivable from C, 0 failed
+```
+
+A pin that does NOT carry it is not a failure -- a chip driving its
+own output pin is doing its job, which is what Agnus's eighteenth pin
+is. Nothing carrying would be the failure, and that is what driving
+the `inout` directly gives.
+
+**One of them is in the library and in qemu-amiga**: `CIA_PINS=1`
+builds `hw/m68k/mos8520.c` on `cia8520_pins.sv` instead of the core,
+so every CIA access in the machine becomes a 6800-style bus cycle --
+/CS low across an E high phase, the write taken at the fall --
+through the chip's real bidirectional pads. Workbench 3.1 boots that
+way, floppy and all. It is a switch and not the default because it
+costs about twice the clocks per E period for behaviour that is
+identical, and because an emulated CIA that cannot keep up with the
+wall clock has to be allowed to fall behind (see
+`MOS8520_MAX_ARREARS_NS`).
+
+Two things that path found, neither of which any testbench here
+could:
+
+* **`sp_pull` has to be a fact about the CHIP, not about the wire.**
+  A pad layer's pin reads the whole wire and the host is on it too;
+  reporting the wire made KDAT's wired-AND feed itself and qemu-amiga
+  recursed 167,000 frames deep into a segfault. The shim now releases
+  the pin for one evaluation to see what the chip alone is doing.
+* **A model that cannot keep up must fall behind, not spiral.** The
+  catch-up in `mos8520.c` was an open loop: ask the clock how many
+  ticks are owed, run them. Once a tick costs more than a tick's
+  worth of wall time, the debt grows without limit and the BQL is
+  held for all of it, which looks like a hang and is a feedback loop.
+
+The other 21 have no host that needs them yet: an emulator asks "is
+this chip answering", and that question is in the CORES as `dout_oe`,
+`int2_pull`, `pa_oe` and the rest -- which is why Agnus, Denise and
+Paula grew a `dout_oe` when the pad layers were built.
+
+### What is still unwired, and why
+
+Three of the seven modules found above are in the library with tests
+and are not in qemu-amiga, and the reasons are different kinds of
+thing -- which is worth keeping apart:
+
+* **`akiko_mem`** needs a cycle with SIZ1/SIZ0 and A1/A0 to turn into
+  four CAS strobes. QEMU resolves a RAM access in the TLB and never
+  dispatches it to a device, so there is no cycle to hand it. A
+  property of the emulator, not a cost.
+* **`akiko_io` and `akiko_cd`** answer at offsets this project
+  GUESSED -- Akiko's register map has never been published -- and
+  qemu-amiga's own CD32 device uses the map the emulator community
+  reverse engineered, which disagrees (INTREQ at $04 and INTENA at
+  $08, against this project's $26 and $24). Fitting the RTL to the
+  emulator would be inventing agreement. The disagreement is a real
+  finding about the RTL's parameters and is recorded in doc/akiko.md.
+  `akiko_cd` also has nothing to talk to: qemu-amiga models no CD
+  drive.
+* **`akiko_i2s`** is the DAC's serialiser, and qemu-amiga has no CD
+  audio path to feed it.
+
+`akiko_decode` IS wired: the CD32's ROM overlay decision is now made
+by the chip (`hw/m68k/cd32_akiko.c`), which is this project's own
+conclusion in code -- a CD32 has no CIA, so the overlay bit cannot be
+CIA-A's. `budgie_xbus` is wired as a check on every custom-chip cycle
+of an A1200 (`BUDGIE_XBUS=1`): 100,000 cycles of a Kickstart boot, 0
+disagreements about which byte lanes to strike.
 
 ## Two ways to cut a chip, and what each costs
 

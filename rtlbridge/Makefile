@@ -31,6 +31,12 @@ VERILATOR ?= verilator
 RTL       := ..
 BUILD     := build
 
+# THE LIBRARY IS THE DEFAULT GOAL and it is said here rather than left
+# to the first rule in the file: the pad layer's generated wrapper is a
+# rule with a real target, and it sits beside the chip it belongs to --
+# which quietly made IT the default and `make` a no-op.
+.DEFAULT_GOAL := all
+
 VERILATOR_ROOT ?= $(shell $(VERILATOR) --getenv VERILATOR_ROOT)
 VINC           := $(VERILATOR_ROOT)/include
 
@@ -46,14 +52,15 @@ CXXFLAGS ?= -O2 -g -fPIC -std=c++17
 CFLAGS   ?= -O2 -g -Wall
 
 # THE VERILATED MODELS, one per top-level module...
-MODELS_L := cia kbd akiko paulaint paulapots paulafloppy paulauart \
+MODELS_L := cia ciapins kbd akiko akikoio akikocd akikodec \
+            akikomem akikoi2s paulaint paulapots paulafloppy paulauart \
             blitter copper bpldma bpldmaocs dmaslots sprdma ptrdma \
             alice agnusecs agnusfat denisesuper deniselisa paulachip \
             beam beamecs desprites depri despritesocs depriocs \
             debpl debplaga demouse declx declxocs \
             colortable colortableocs denise amber gayle \
             gary \
-            budgie \
+            budgie budgiexbus budgieclk \
             fatgary ramsey \
             buster superbuster bridgette bridgefn dmac2091 gayle600 \
             dmac paulaaudio
@@ -88,6 +95,9 @@ MOD_desprites := desprites depri despritesocs depriocs
 MOD_debpl := debpl debplaga
 MOD_deniseio := demouse declx declxocs
 MOD_colortable := colortable colortableocs
+MOD_cia := cia ciapins
+MOD_akiko := akiko akikoio akikocd akikodec akikomem akikoi2s
+MOD_budgie := budgie budgiexbus budgieclk
 
 TOP_cia := cia8520
 SRC_cia := $(RTL)/rtl/common/ac_edge.sv \
@@ -97,11 +107,57 @@ SRC_cia := $(RTL)/rtl/common/ac_edge.sv \
            $(RTL)/rtl/cia8520/cia8520_sp.sv \
            $(RTL)/rtl/cia8520/cia8520_int.sv
 
+# THE SAME CHIP THROUGH ITS PADS, which is a different model and a
+# different question: cia8520_pins.sv is the 8520 as a DIP-40 -- real
+# pin names, real bidirectional pads, open collector where the die has
+# it -- with cia8520_bus.sv under it turning the 68000's E clock and
+# /CS into the core's enables. Nothing else in this library reaches
+# either module, and until this was built no pad layer in the repo was
+# in anything.
+#
+# A host cannot drive a verilated inout directly (the chip's released
+# 'z resolves to zero and overwrites it), so the model is the pad
+# layer with a generated host-side driver around it: mkpinwrap.py,
+# which also makes every pin a pulled-up net so a released pin reads
+# high as a board's would.
+TOP_ciapins := cia8520_pins_wrap
+SRC_ciapins := $(BUILD)/pinwrap/cia8520_pins_wrap.sv \
+               $(RTL)/rtl/cia8520/cia8520_pins.sv \
+               $(RTL)/rtl/cia8520/cia8520_bus.sv \
+               $(SRC_cia)
+
+$(BUILD)/pinwrap/cia8520_pins_wrap.sv: $(RTL)/rtl/cia8520/cia8520_pins.sv \
+                                       mkpinwrap.py
+	@mkdir -p $(dir $@)
+	python3 mkpinwrap.py --tri1 $< cia8520_pins $@
+
 TOP_kbd := kbd6570
 SRC_kbd := $(RTL)/rtl/kbd6570/kbd6570.sv
 
 TOP_akiko := akiko
 SRC_akiko := $(RTL)/rtl/akiko/akiko.sv
+
+# ...AND THE REST OF THE CONSOLE, which akiko.sv is not: five more top
+# levels in rtl/akiko, each a separate job with separate pins, and
+# none of them reachable from C until now. akiko.sv does not
+# instantiate any of them -- they are siblings, not submodules -- so a
+# survey that assumed otherwise counted them as built when nothing
+# compiled them at all. See amigachips_akiko.h.
+TOP_akikoio := akiko_io
+SRC_akikoio := $(RTL)/rtl/akiko/akiko_io.sv
+
+TOP_akikocd := akiko_cd
+SRC_akikocd := $(RTL)/rtl/akiko/akiko_cd.sv \
+               $(RTL)/rtl/common/ac_edge.sv
+
+TOP_akikodec := akiko_decode
+SRC_akikodec := $(RTL)/rtl/akiko/akiko_decode.sv
+
+TOP_akikomem := akiko_mem
+SRC_akikomem := $(RTL)/rtl/akiko/akiko_mem.sv
+
+TOP_akikoi2s := akiko_i2s
+SRC_akikoi2s := $(RTL)/rtl/akiko/akiko_i2s.sv
 
 # THE WHOLE OF PAULA, as one chip: the interrupts and the IPL pins,
 # the four audio channels, the disk, the UART and the paddles, with
@@ -143,6 +199,14 @@ SRC_paulauart := $(RTL)/rtl/paula8364/paula_uart.sv
 
 TOP_budgie := budgie
 SRC_budgie := $(RTL)/rtl/budgie/budgie.sv
+
+# ...and the other two jobs in the package, which budgie.sv does not
+# instantiate: they are siblings of the decode, not submodules of it.
+TOP_budgiexbus := budgie_xbus
+SRC_budgiexbus := $(RTL)/rtl/budgie/budgie_xbus.sv
+
+TOP_budgieclk := budgie_clocks
+SRC_budgieclk := $(RTL)/rtl/budgie/budgie_clocks.sv
 
 TOP_gary := gary5719
 SRC_gary := $(RTL)/rtl/gary5719/gary5719.sv
@@ -466,22 +530,25 @@ $(LIB): $(SHIMS) $(MODELS)
 TESTS := $(foreach c,$(SHIMS_L),$(BUILD)/test_$(c))
 
 # THE SURVEY, counted rather than claimed: every module in rtl/
-# against the models built here. See README.md.
+# against what the build actually compiles. See survey.py, and
+# README.md for what the columns mean.
 .PHONY: survey
 survey:
-	@python3 -c 'import os,re;\
-mods={};\
-[mods.update({re.search(r"^module\s+(\w+)",open(os.path.join("$(RTL)/rtl",d,f)).read(),re.M).group(1):f}) \
-  for d in sorted(os.listdir("$(RTL)/rtl")) if os.path.isdir(os.path.join("$(RTL)/rtl",d)) \
-  for f in sorted(os.listdir(os.path.join("$(RTL)/rtl",d))) if f.endswith(".sv") \
-  and re.search(r"^module\s+(\w+)",open(os.path.join("$(RTL)/rtl",d,f)).read(),re.M)];\
-mk=open("Makefile").read();\
-built=set(re.findall(r"^TOP_\w+\s*:=\s*(\w+)",mk,re.M));\
-pins=[m for m in mods if m.endswith("_pins")];\
-wired=[m for m in mods if m in built];\
-rest=[m for m in mods if m not in built and not m.endswith("_pins")];\
-print("modules %d: %d built as bridge models, %d inside one, %d pad layers"%(len(mods),len(wired),len(rest),len(pins)));\
-print("inside:"," ".join(sorted(rest)))'
+	@python3 survey.py
+
+# A WAY TO ASK MAKE WHAT A VARIABLE IS, which is how survey.py gets
+# the source list of each model without parsing this file: $(RTL),
+# $(SRC_cia) and the generated pad wrapper are all expanded here.
+print-%:
+	@echo '$($*)'
+
+# THE PAD LAYERS, all of them, driven from C: padcheck.sh generates a
+# host-side driver per layer and reports how many of each chip's pins
+# carry the host's value. Separate from `check` because it verilates
+# 22 more models and takes a few minutes.
+.PHONY: pads
+pads:
+	@./padcheck.sh
 
 check: $(TESTS)
 	@set -e; for t in $(TESTS); do $$t; done

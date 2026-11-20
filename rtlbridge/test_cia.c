@@ -13,6 +13,14 @@
  *   * the interrupt line never comes back, because the host read it as
  *     a level when it is open collector.
  *
+ * EVERY CHECK RUNS TWICE, over the core and over the DIP-40 part: the
+ * same library calls, one driving cia8520.sv with an enable and the
+ * other driving cia8520_pins.sv with an E clock and a chip select
+ * through its pads. A difference between the two columns is a fault in
+ * the pad layer, the bus interface or the host's idea of either -- and
+ * there is nowhere else in this project where those three are checked
+ * at all.
+ *
  * SPDX-License-Identifier: GPL-2.0-only
  * Copyright (C) 2026 amigachips contributors
  */
@@ -39,13 +47,13 @@ static void ckx(const char *what, unsigned got, unsigned want)
     }
 }
 
-int main(void)
+static int run(const char *what, AmigaChipsCia *c)
 {
-    AmigaChipsCia *c = amigachips_cia_new();
     unsigned ta;
     int i;
+    int before = fails;
 
-    printf("the library, not the chip: three things a host gets wrong\n");
+    printf("\n==== %s ====\n", what);
 
     printf("\na register written through C reads back\n");
     amigachips_cia_write(c, 0x2, 0xff);          /* DDRA: all outputs */
@@ -113,7 +121,65 @@ int main(void)
     amigachips_cia_sp_byte(c, 0xa7);
     ckx("SDR", amigachips_cia_read(c, 0xc), 0xa7);
 
+    printf("\nwho is pulling SP is a fact about the CHIP, not the wire\n");
+    /*
+     * THE WIRED AND IS THE HOST'S TO COMPUTE, so the chip has to say
+     * what IT is doing to the line and not what the line reads -- the
+     * host is on the other end of it. A pad-layer model that answered
+     * about the wire sent qemu-amiga into infinite recursion on KDAT:
+     * the keyboard's end of the AND fed CIA-A's SP input, which
+     * changed the answer, which changed the keyboard's end, 167,000
+     * stack frames deep.
+     *
+     * So: with the chip sending zero bits, the answer must be the same
+     * whether the host is pulling the line low or has let go of it.
+     */
+    amigachips_cia_write(c, 0x4, 0x08);          /* a fast timer A */
+    amigachips_cia_write(c, 0x5, 0x00);
+    amigachips_cia_write(c, 0xe, 0x51);          /* CRA: SP out, LOAD|START */
+    amigachips_cia_write(c, 0xc, 0x00);          /* SDR: every bit a low */
+    {
+        int differed = 0, pulled = 0, k;
+
+        for (k = 0; k < 64; k++) {
+            int released, held;
+
+            amigachips_cia_set_sp(c, 1);
+            released = amigachips_cia_sp_pull(c);
+            amigachips_cia_set_sp(c, 0);         /* the host pulls it low */
+            held = amigachips_cia_sp_pull(c);
+            amigachips_cia_set_sp(c, 1);
+            if (released != held) {
+                differed++;
+            }
+            if (released) {
+                pulled++;
+            }
+            amigachips_cia_tick(c, 1);
+        }
+        /* NOT A VACUOUS CHECK: if the chip never pulled, the two
+         * answers agree for the wrong reason and the test says
+         * nothing. */
+        ck("the chip was seen pulling SP at all", pulled > 0);
+        ck("and the host's own pull did not change the answer",
+           differed == 0);
+    }
+    amigachips_cia_write(c, 0xe, 0x00);
+
     amigachips_cia_free(c);
+    return fails - before;
+}
+
+int main(void)
+{
+    int core, pads;
+
+    printf("the library, not the chip: three things a host gets wrong\n");
+
+    core = run("the core, driven by an enable", amigachips_cia_new());
+    pads = run("the DIP-40 part, driven through its pads",
+               amigachips_cia_new_pins());
+    printf("\ncore %d failure(s), pads %d failure(s)\n", core, pads);
     printf("\n%s: %d failure(s)\n", fails ? "FAILED" : "passed", fails);
     return fails ? 1 : 0;
 }

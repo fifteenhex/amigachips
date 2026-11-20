@@ -40,6 +40,34 @@ extern "C" {
 typedef struct AmigaChipsCia AmigaChipsCia;
 
 AmigaChipsCia *amigachips_cia_new(void);
+
+/*
+ * ...OR THE SAME CHIP THROUGH ITS PADS, which is the DIP-40 part
+ * rather than the core: rtl/cia8520/cia8520_pins.sv, with
+ * cia8520_bus.sv under it. Every function below behaves the same way,
+ * so a host swaps one call and nothing else -- but what it is talking
+ * to is different in three ways that are the whole point of a pad
+ * layer:
+ *
+ *   * THERE IS NO `bus_en`. A bus access is /CS low across an E high
+ *     phase and a write is taken at the end of it, because that is
+ *     the 6800-style bus the 6526 family has and the 68000 makes E
+ *     for. The shim generates E; the chip synchronises and edge-
+ *     detects it, as it does on a board.
+ *   * THE PADS DECIDE WHO DRIVES. The data bus is released except
+ *     during a write, the ports are driven only where the board
+ *     drives them, and the open-collector pins are pulled up rather
+ *     than driven -- so /IRQ reads high when nothing is pulling it.
+ *   * IT IS SLOWER, and measurably: see rtlbridge/README.md.
+ *
+ * This is the only path in the library that reaches a pad layer or
+ * the chip's bus interface at all.
+ */
+AmigaChipsCia *amigachips_cia_new_pins(void);
+
+/* Which of the two this is, for a host that wants to say so. */
+int amigachips_cia_is_pins(const AmigaChipsCia *c);
+
 void amigachips_cia_free(AmigaChipsCia *c);
 
 /* Hold reset for a few PHI2 ticks and release it. */
