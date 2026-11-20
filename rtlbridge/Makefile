@@ -48,7 +48,7 @@ CFLAGS   ?= -O2 -g -Wall
 # THE VERILATED MODELS, one per top-level module...
 MODELS_L := cia kbd akiko paulaint paulapots paulafloppy paulauart \
             blitter copper bpldma dmaslots sprdma ptrdma \
-            beam beamecs \
+            beam beamecs desprites depri \
             colortable denise amber gayle \
             gary \
             budgie \
@@ -61,7 +61,8 @@ MODELS_L := cia kbd akiko paulaint paulapots paulafloppy paulauart \
 # they have one shim between them. MOD_<shim> names the models a shim
 # needs headers for; it defaults to the shim's own name.
 SHIMS_L := cia kbd akiko paulaint paulapots paulafloppy paulauart \
-           blitter copper agnusdma beam colortable denise amber gayle gary \
+           blitter copper agnusdma beam desprites colortable denise amber \
+           gayle gary \
            budgie \
            mobo \
            dmac \
@@ -69,6 +70,7 @@ SHIMS_L := cia kbd akiko paulaint paulapots paulafloppy paulauart \
 MOD_mobo := fatgary ramsey
 MOD_agnusdma := bpldma dmaslots sprdma ptrdma
 MOD_beam := beam beamecs
+MOD_desprites := desprites depri
 
 TOP_cia := cia8520
 SRC_cia := $(RTL)/rtl/common/ac_edge.sv \
@@ -129,6 +131,19 @@ SRC_denise := $(RTL)/rtl/denise8362/denise8362.sv \
               $(RTL)/rtl/denise8362/denise_mouse.sv \
               $(RTL)/rtl/denise8362/denise_burst.sv \
               $(RTL)/rtl/denise8362/denise_opts.sv
+
+# Denise's half of the sprites: the shifters and the priority
+# resolver behind them. Built as the AGA part for the same reason the
+# colour table is -- 64-bit shifters and BPLCON4's palette offsets are
+# the superset, and a guest that never writes them gets the older
+# behaviour anyway.
+TOP_desprites := denise_sprites
+SRC_desprites := $(RTL)/rtl/denise8362/denise_sprites.sv
+GEN_desprites := -GWIDTH=64
+
+TOP_depri := denise_priority
+SRC_depri := $(RTL)/rtl/denise8362/denise_priority.sv
+GEN_depri := -GPLANES=8
 
 TOP_colortable := denise_colortable
 SRC_colortable := $(RTL)/rtl/denise8362/denise_colortable.sv

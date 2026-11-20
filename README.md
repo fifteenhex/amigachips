@@ -138,7 +138,7 @@ names positions. See
 simulation. That is the largest gap in the project and the only one no
 amount of RTL can close.
 
-**But NINETEEN of these blocks are now driven by software that did not
+**But TWENTY-ONE of these blocks are now driven by software that did not
 come from this project.** `rtlbridge/` builds them, verilated, as one
 static library with a plain C header each, and a local qemu-amiga tree
 calls it from its devices — so in those emulated Amigas:
@@ -170,6 +170,10 @@ calls it from its devices — so in those emulated Amigas:
   compares the line against VSTART and VSTOP and writes SPRxPOS,
   SPRxCTL, SPRxDATA and SPRxDATB into Denise, which is where
   Workbench's mouse pointer now comes from;
+* **every sprite pixel** is `rtl/denise8362/denise_sprites.sv` with
+  `denise_priority.sv` behind it -- the shift registers, ATTACH, the
+  AGA widths, and BPLCON2 deciding whether a sprite is in front of
+  the playfield, which this emulator used to assume it always was;
 * **every colour on the screen** is
   `rtl/denise8362/denise_colortable.sv` — the 256 registers, the LOCT
   half-writes, the bank, extra half-brite and hold-and-modify;
