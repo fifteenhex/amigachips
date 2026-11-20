@@ -138,7 +138,9 @@ static void scsi_reset(void *o)
     b->resets++;
 }
 
-int main(void)
+static int use_pins;
+
+static int run(const char *what)
 {
     struct Board board;
     AmigaChipsDmac2091Ops ops = {
@@ -148,9 +150,12 @@ int main(void)
     AmigaChipsDmac2091 *d;
     unsigned i, moved;
     int ok;
+    int before = fails;
 
     memset(&board, 0, sizeof(board));
-    d = amigachips_dmac2091_new(&ops);
+    d = use_pins ? amigachips_dmac2091_new_pins(&ops)
+                 : amigachips_dmac2091_new(&ops);
+    printf("\n==== %s ====\n", what);
 
     printf("the super DMAC: the first chip here that drives the bus\n");
 
@@ -287,6 +292,24 @@ int main(void)
     ck("CINT clears it", !amigachips_dmac2091_int2(d));
 
     amigachips_dmac2091_free(d);
+    return fails - before;
+}
+
+int main(void)
+{
+    int core, pads;
+
+    /*
+     * BOTH WAYS ROUND, and the part is the interesting one: on the
+     * card the memory data and the register data are the SAME sixteen
+     * pins, so every word of a transfer goes over the bus the CPU
+     * reads the registers on.
+     */
+    use_pins = 0;
+    core = run("the core");
+    use_pins = 1;
+    pads = run("the part on the card");
+    printf("\ncore %d failure(s), pads %d failure(s)\n", core, pads);
     printf("\n%s: %d failure(s)\n", fails ? "FAILED" : "passed", fails);
     return fails ? 1 : 0;
 }

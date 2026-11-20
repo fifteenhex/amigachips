@@ -22,14 +22,14 @@ static void ck(const char *w, int ok)
     }
 }
 
-int main(void)
+static int run(const char *what, AmigaChipsBridgette *b)
 {
-    AmigaChipsBridgette *b = amigachips_bridgette_new();
     uint32_t pd;
     uint16_t xd;
     int oe;
+    int before = fails;
 
-    printf("bridgette: three buses and no registers at all\n");
+    printf("\n==== %s ====\n", what);
 
     printf("\na word from the expansion bus to the processor's\n");
     pd = amigachips_bridgette_xd_to_pd(b, 0xbeef, 0, &oe);
@@ -97,6 +97,26 @@ int main(void)
     }
 
     amigachips_bridgette_free(b);
+    return fails - before;
+}
+
+int main(void)
+{
+    int core, pads;
+
+    printf("bridgette: three buses and no registers at all\n");
+
+    /*
+     * BOTH WAYS ROUND. On the part the three buses are three
+     * bidirectional ports rather than nine, so the host drives the
+     * SOURCE and reads the destination -- which is all a board can
+     * do, and is why the drive-enable answers below are about which
+     * half the chip was told to drive rather than about a signal.
+     */
+    core = run("the cores", amigachips_bridgette_new());
+    pads = run("the parts, in their sockets",
+               amigachips_bridgette_new_pins());
+    printf("\ncore %d failure(s), pads %d failure(s)\n", core, pads);
     printf("\n%s: %d failure(s)\n", fails ? "FAILED" : "passed", fails);
     return fails ? 1 : 0;
 }

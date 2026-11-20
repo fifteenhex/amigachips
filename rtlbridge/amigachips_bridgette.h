@@ -41,6 +41,13 @@ extern "C" {
 typedef struct AmigaChipsBridgette AmigaChipsBridgette;
 
 AmigaChipsBridgette *amigachips_bridgette_new(void);
+
+/* ...or both parts in their sockets. This chip is nothing but pads,
+ * so the pad layer is the clearest case in the library of what one
+ * is: the core's pd_in/pd_out/pd_oe triplet is ONE bidirectional bus
+ * on the package, and so are the other two. */
+AmigaChipsBridgette *amigachips_bridgette_new_pins(void);
+int amigachips_bridgette_is_pins(const AmigaChipsBridgette *b);
 void amigachips_bridgette_free(AmigaChipsBridgette *b);
 
 /*

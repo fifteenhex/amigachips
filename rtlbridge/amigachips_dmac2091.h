@@ -67,6 +67,17 @@ typedef struct {
 } AmigaChipsDmac2091Ops;
 
 AmigaChipsDmac2091 *amigachips_dmac2091_new(const AmigaChipsDmac2091Ops *o);
+
+/*
+ * ...or the part on the card: rtl/dmac/dmac_pins.sv. The package
+ * tells a host something the core does not: THE MEMORY DATA AND THE
+ * REGISTER DATA ARE THE SAME SIXTEEN PINS. The core has mem_din and
+ * mem_dout beside din and dout, as though there were two buses; the
+ * A2091 has one, and /MEMREQ and MEMWR say which role it is in.
+ */
+AmigaChipsDmac2091 *
+amigachips_dmac2091_new_pins(const AmigaChipsDmac2091Ops *o);
+int amigachips_dmac2091_is_pins(const AmigaChipsDmac2091 *d);
 void amigachips_dmac2091_free(AmigaChipsDmac2091 *d);
 void amigachips_dmac2091_reset(AmigaChipsDmac2091 *d);
 

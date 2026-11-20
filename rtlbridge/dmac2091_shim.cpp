@@ -31,6 +31,7 @@
 #include "amigachips_dmac2091.h"
 
 #include "Vdmac_2091.h"
+#include "Vdmac_pins_wrap.h"
 #include "verilated.h"
 
 #include <cstdlib>
@@ -43,15 +44,79 @@
 /* A byte should never need more clocks than this to be acknowledged. */
 #define DACK_BUDGET 64
 
+/*
+ * ...OR THE PART ON THE CARD: dmac_pins.sv. This one is worth having
+ * because the package tells a host something the core cannot: THE
+ * MEMORY DATA AND THE REGISTER DATA ARE THE SAME SIXTEEN PINS. The
+ * core has mem_din/mem_dout beside din/dout, as though the chip had
+ * two buses; the A2091 has one, and which role it is in at any moment
+ * is decided by /MEMREQ and MEMWR -- which are pins. The SCSI byte
+ * bus (SD) and the DMA byte bus (DD) are bidirectional too.
+ */
 struct AmigaChipsDmac2091 {
     Vdmac_2091 *top;
+    Vdmac_pins_wrap *pins;
     AmigaChipsDmac2091Ops ops;
     uint32_t addr;              /* the board's address counter */
     unsigned mismatches;
 };
 
+/* the packed pin vector: D(0:15), then SD(0:7), then DD(0:7) */
+#define DMAC_PIN_D      0
+#define DMAC_PIN_SD     16
+#define DMAC_PIN_DD     24
+
+#define DMAC(d, expr) ((d)->pins ? ((d)->pins->expr) : ((d)->top->expr))
+
+static void dmac_drive(AmigaChipsDmac2091 *d, unsigned base, unsigned bits,
+                       uint32_t val, int on)
+{
+    Vdmac_pins_wrap *t = d->pins;
+    uint32_t mask = ((bits >= 32) ? 0xffffffffu : ((1u << bits) - 1)) << base;
+
+    if (on) {
+        t->host_drv = (t->host_drv & ~mask) | ((val << base) & mask);
+        t->host_oe |= mask;
+    } else {
+        t->host_oe &= ~mask;
+    }
+    t->eval();
+}
+
+static uint32_t dmac_read_pins(AmigaChipsDmac2091 *d, unsigned base,
+                               unsigned bits)
+{
+    uint32_t mask = (bits >= 32) ? 0xffffffffu : ((1u << bits) - 1);
+
+    return (d->pins->pin_val >> base) & mask;
+}
+
 static void mem_service(AmigaChipsDmac2091 *d)
 {
+    if (d->pins) {
+        Vdmac_pins_wrap *t = d->pins;
+
+        if (!t->mem_req || t->mem_ack) {
+            return;
+        }
+        if ((uint32_t)t->mem_addr != ((d->addr >> 1) & 0x7fffff)) {
+            d->mismatches++;
+        }
+        if (t->mem_wr) {
+            /* the chip has the bus and is driving the word */
+            d->ops.mem_write(d->ops.opaque, d->addr,
+                             (uint16_t)dmac_read_pins(d, DMAC_PIN_D, 16));
+        } else {
+            /* ...or the board's buffers are, with what memory said */
+            dmac_drive(d, DMAC_PIN_D, 16,
+                       d->ops.mem_read(d->ops.opaque, d->addr), 1);
+        }
+        d->addr += 2;
+        t->mem_ack = 1;
+        t->eval();
+        return;
+    }
+
     Vdmac_2091 *t = d->top;
 
     if (!t->mem_req || t->mem_ack) {
@@ -76,16 +141,19 @@ static void mem_service(AmigaChipsDmac2091 *d)
 
 static void step(AmigaChipsDmac2091 *d)
 {
-    Vdmac_2091 *t = d->top;
-
     mem_service(d);
-    t->eval();
-    t->clk = 0;
-    t->eval();
-    t->clk = 1;
-    t->eval();
-    t->mem_ack = 0;             /* one clock of acknowledgement */
-    t->eval();
+    DMAC(d, eval());
+    DMAC(d, clk) = 0;
+    DMAC(d, eval());
+    DMAC(d, clk) = 1;
+    DMAC(d, eval());
+    DMAC(d, mem_ack) = 0;       /* one clock of acknowledgement */
+    DMAC(d, eval());
+    if (d->pins) {
+        /* off the bus again: the board's buffers only drive while the
+         * chip is asking for a word */
+        dmac_drive(d, DMAC_PIN_D, 16, 0, 0);
+    }
 }
 
 /*
@@ -98,20 +166,21 @@ static void drain(AmigaChipsDmac2091 *d, int budget)
     int quiet = 0;
 
     while (budget-- > 0 && quiet < 2) {
-        quiet = d->top->mem_req ? 0 : quiet + 1;
+        quiet = DMAC(d, mem_req) ? 0 : quiet + 1;
         step(d);
     }
 }
 
 static void idle(AmigaChipsDmac2091 *d)
 {
-    Vdmac_2091 *t = d->top;
-
-    t->cs = 0;
-    t->we = 0;
-    t->uds_n = 1;
-    t->lds_n = 1;
-    t->eval();
+    DMAC(d, cs) = 0;
+    DMAC(d, we) = 0;
+    DMAC(d, uds_n) = 1;
+    DMAC(d, lds_n) = 1;
+    DMAC(d, eval());
+    if (d->pins) {
+        dmac_drive(d, DMAC_PIN_D, 16, 0, 0);
+    }
 }
 
 extern "C" {
@@ -127,7 +196,7 @@ AmigaChipsDmac2091 *amigachips_dmac2091_new(const AmigaChipsDmac2091Ops *ops)
     d->ops = *ops;
     d->top = new Vdmac_2091;
     d->top->clk = 0;
-    d->top->rst = 1;
+    DMAC(d, rst) = 1;
     d->top->addr = 0;
     d->top->din = 0;
     d->top->mem_din = 0;
@@ -142,12 +211,47 @@ AmigaChipsDmac2091 *amigachips_dmac2091_new(const AmigaChipsDmac2091Ops *ops)
     return d;
 }
 
+AmigaChipsDmac2091 *
+amigachips_dmac2091_new_pins(const AmigaChipsDmac2091Ops *ops)
+{
+    AmigaChipsDmac2091 *d = (AmigaChipsDmac2091 *)calloc(1, sizeof(*d));
+
+    if (!d || !ops) {
+        free(d);
+        return NULL;
+    }
+    d->ops = *ops;
+    d->pins = new Vdmac_pins_wrap;
+    d->pins->host_drv = 0;
+    d->pins->host_oe = 0;       /* every bus released */
+    d->pins->clk = 0;
+    d->pins->rst = 1;
+    d->pins->addr = 0;
+    d->pins->cs = 0;
+    d->pins->we = 0;
+    d->pins->uds_n = 1;
+    d->pins->lds_n = 1;
+    d->pins->mem_ack = 0;
+    d->pins->scsi_int = 0;
+    d->pins->drq = 0;
+    d->pins->intx = 0;
+    d->pins->eval();
+    amigachips_dmac2091_reset(d);
+    return d;
+}
+
+int amigachips_dmac2091_is_pins(const AmigaChipsDmac2091 *d)
+{
+    return d->pins != NULL;
+}
+
 void amigachips_dmac2091_free(AmigaChipsDmac2091 *d)
 {
     if (!d) {
         return;
     }
     delete d->top;
+    delete d->pins;
     free(d);
 }
 
@@ -155,14 +259,14 @@ void amigachips_dmac2091_reset(AmigaChipsDmac2091 *d)
 {
     int i;
 
-    d->top->rst = 1;
+    DMAC(d, rst) = 1;
     idle(d);
     for (i = 0; i < 2; i++) {
         step(d);
     }
-    d->top->rst = 0;
+    DMAC(d, rst) = 0;
     d->addr = 0;
-    d->top->eval();
+    DMAC(d, eval());
 }
 
 /*
@@ -174,22 +278,33 @@ void amigachips_dmac2091_reset(AmigaChipsDmac2091 *d)
 uint16_t amigachips_dmac2091_read(AmigaChipsDmac2091 *d, unsigned addr,
                                   int uds, int lds)
 {
-    Vdmac_2091 *t = d->top;
     uint16_t val;
 
-    t->cs = 1;
-    t->we = 0;
-    t->uds_n = uds ? 0 : 1;
-    t->lds_n = lds ? 0 : 1;
-    t->addr = addr & 0xff;
-    t->eval();
+    DMAC(d, cs) = 1;
+    DMAC(d, we) = 0;
+    DMAC(d, uds_n) = uds ? 0 : 1;
+    DMAC(d, lds_n) = lds ? 0 : 1;
+    DMAC(d, addr) = addr & 0xff;
+    DMAC(d, eval());
 
-    if (t->scsi_cs) {
-        t->scsi_din = d->ops.scsi_read(d->ops.opaque, t->scsi_reg ? 1 : 0);
-        t->eval();
+    if (DMAC(d, scsi_cs)) {
+        unsigned v = d->ops.scsi_read(d->ops.opaque,
+                                      DMAC(d, scsi_reg) ? 1 : 0);
+
+        if (d->pins) {
+            /* the WD33C93 is driving SD, not this chip */
+            dmac_drive(d, DMAC_PIN_SD, 8, v, 1);
+        } else {
+            d->top->scsi_din = v;
+        }
+        DMAC(d, eval());
     }
-    val = t->dout;
+    val = d->pins ? (uint16_t)dmac_read_pins(d, DMAC_PIN_D, 16)
+                  : d->top->dout;
     step(d);
+    if (d->pins) {
+        dmac_drive(d, DMAC_PIN_SD, 8, 0, 0);
+    }
     idle(d);
     return val;
 }
@@ -197,24 +312,30 @@ uint16_t amigachips_dmac2091_read(AmigaChipsDmac2091 *d, unsigned addr,
 void amigachips_dmac2091_write(AmigaChipsDmac2091 *d, unsigned addr,
                                uint16_t val, int uds, int lds)
 {
-    Vdmac_2091 *t = d->top;
     bool prest;
 
-    t->cs = 1;
-    t->we = 1;
-    t->uds_n = uds ? 0 : 1;
-    t->lds_n = lds ? 0 : 1;
-    t->addr = addr & 0xff;
+    DMAC(d, cs) = 1;
+    DMAC(d, we) = 1;
+    DMAC(d, uds_n) = uds ? 0 : 1;
+    DMAC(d, lds_n) = lds ? 0 : 1;
+    DMAC(d, addr) = addr & 0xff;
     /* a 16-bit port on a 68000 bus: the word is the word */
-    t->din = val;
-    t->eval();
-
-    if (t->scsi_cs && t->scsi_we) {
-        d->ops.scsi_write(d->ops.opaque, t->scsi_reg ? 1 : 0, t->scsi_dout);
+    if (d->pins) {
+        dmac_drive(d, DMAC_PIN_D, 16, val, 1);
+    } else {
+        d->top->din = val;
     }
-    prest = t->scsi_res;
+    DMAC(d, eval());
+
+    if (DMAC(d, scsi_cs) && DMAC(d, scsi_we)) {
+        unsigned b = d->pins ? dmac_read_pins(d, DMAC_PIN_SD, 8)
+                             : d->top->scsi_dout;
+
+        d->ops.scsi_write(d->ops.opaque, DMAC(d, scsi_reg) ? 1 : 0, b);
+    }
+    prest = DMAC(d, scsi_res);
     step(d);
-    if (!prest && t->scsi_res) {
+    if (!prest && DMAC(d, scsi_res)) {
         /* PREST went up on this write: the SCSI chip is reset */
         d->ops.scsi_reset(d->ops.opaque);
     }
@@ -237,20 +358,22 @@ void amigachips_dmac2091_write(AmigaChipsDmac2091 *d, unsigned addr,
 
 void amigachips_dmac2091_set_int(AmigaChipsDmac2091 *d, int level)
 {
-    d->top->scsi_int = level ? 1 : 0;
-    d->top->eval();
+    DMAC(d, scsi_int) = level ? 1 : 0;
+    DMAC(d, eval());
     step(d);
 }
 
 void amigachips_dmac2091_set_drq(AmigaChipsDmac2091 *d, int level)
 {
-    d->top->drq = level ? 1 : 0;
-    d->top->eval();
+    DMAC(d, drq) = level ? 1 : 0;
+    DMAC(d, eval());
 }
 
 int amigachips_dmac2091_int2(const AmigaChipsDmac2091 *d)
 {
-    return !d->top->int_n;
+    AmigaChipsDmac2091 *dd = (AmigaChipsDmac2091 *)d;
+
+    return !DMAC(dd, int_n);
 }
 
 unsigned amigachips_dmac2091_addr_mismatches(const AmigaChipsDmac2091 *d)
@@ -262,7 +385,6 @@ unsigned amigachips_dmac2091_addr_mismatches(const AmigaChipsDmac2091 *d)
  * acknowledge, which means the transfer is over or has not started. */
 static int one_byte(AmigaChipsDmac2091 *d, int dir)
 {
-    Vdmac_2091 *t = d->top;
     int i;
 
     if (dir > 0) {              /* device to memory */
@@ -271,18 +393,27 @@ static int one_byte(AmigaChipsDmac2091 *d, int dir)
         if (b < 0) {
             return 0;
         }
-        t->drq_din = b & 0xff;
+        if (d->pins) {
+            /* the device is driving DD; this chip is reading it */
+            dmac_drive(d, DMAC_PIN_DD, 8, b & 0xff, 1);
+        } else {
+            d->top->drq_din = b & 0xff;
+        }
     }
-    t->drq = 1;
-    t->eval();
+    DMAC(d, drq) = 1;
+    DMAC(d, eval());
 
     for (i = 0; i < DACK_BUDGET; i++) {
-        if (t->dack) {
-            int b = t->drq_dout;
+        if (DMAC(d, dack)) {
+            int b = d->pins ? (int)dmac_read_pins(d, DMAC_PIN_DD, 8)
+                            : d->top->drq_dout;
 
             step(d);            /* the byte moves on /DACK's first clock */
-            t->drq = 0;
-            t->eval();
+            DMAC(d, drq) = 0;
+            DMAC(d, eval());
+            if (d->pins) {
+                dmac_drive(d, DMAC_PIN_DD, 8, 0, 0);
+            }
             if (dir < 0 && !d->ops.scsi_push(d->ops.opaque, b & 0xff)) {
                 return 0;
             }
@@ -290,8 +421,11 @@ static int one_byte(AmigaChipsDmac2091 *d, int dir)
         }
         step(d);                /* ...servicing memory while we wait */
     }
-    t->drq = 0;
-    t->eval();
+    DMAC(d, drq) = 0;
+    DMAC(d, eval());
+    if (d->pins) {
+        dmac_drive(d, DMAC_PIN_DD, 8, 0, 0);
+    }
     return 0;
 }
 
@@ -312,7 +446,7 @@ unsigned amigachips_dmac2091_run(AmigaChipsDmac2091 *d)
      * transfer is still in the FIFO, and it wants the bus to put it
      * away.
      */
-    for (int i = 0; i < DACK_BUDGET && d->top->mem_req; i++) {
+    for (int i = 0; i < DACK_BUDGET && DMAC(d, mem_req); i++) {
         step(d);
     }
     return moved;

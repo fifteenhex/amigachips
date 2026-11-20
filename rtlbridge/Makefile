@@ -64,7 +64,8 @@ MODELS_L := cia ciapins kbd kbdpins akiko akikoio akikocd akikodec \
             budgie budgiexbus budgieclk \
             fatgary ramsey fatgarypins ramseypins \
             buster superbuster busterpins sbusterpins \
-            bridgette bridgefn dmac2091 gayle600 \
+            bridgette bridgefn bridgettepins bridgefnpins \
+            dmac2091 dmacpins gayle600 \
             dmac paulaaudio
 
 # ...and the SHIMS, which are usually one per model and are not always:
@@ -93,7 +94,8 @@ MOD_denise := denise denisesuper deniselisa \
 MOD_paula := paulachip paulapins
 MOD_buster := buster superbuster busterpins sbusterpins
 MOD_gayle := gayle gayle600 gaylepins
-MOD_bridgette := bridgette bridgefn
+MOD_bridgette := bridgette bridgefn bridgettepins bridgefnpins
+MOD_dmac2091 := dmac2091 dmacpins
 MOD_desprites := desprites depri despritesocs depriocs
 MOD_debpl := debpl debplaga
 MOD_deniseio := demouse declx declxocs
@@ -553,6 +555,26 @@ SRC_bridgette := $(RTL)/rtl/bridgette/bridgette_8242.sv
 TOP_bridgefn := bridgette
 SRC_bridgefn := $(RTL)/rtl/bridgette/bridgette.sv
 
+TOP_bridgettepins := bridgette_8242_pins_wrap
+SRC_bridgettepins := $(BUILD)/pinwrap/bridgette_8242_pins_wrap.sv \
+                     $(RTL)/rtl/bridgette/bridgette_8242_pins.sv \
+                     $(RTL)/rtl/bridgette/bridgette_8242.sv
+
+$(BUILD)/pinwrap/bridgette_8242_pins_wrap.sv: \
+		$(RTL)/rtl/bridgette/bridgette_8242_pins.sv mkpinwrap.py
+	@mkdir -p $(dir $@)
+	python3 mkpinwrap.py --tri1 $< bridgette_8242_pins $@
+
+TOP_bridgefnpins := bridgette_pins_wrap
+SRC_bridgefnpins := $(BUILD)/pinwrap/bridgette_pins_wrap.sv \
+                    $(RTL)/rtl/bridgette/bridgette_pins.sv \
+                    $(RTL)/rtl/bridgette/bridgette.sv
+
+$(BUILD)/pinwrap/bridgette_pins_wrap.sv: \
+		$(RTL)/rtl/bridgette/bridgette_pins.sv mkpinwrap.py
+	@mkdir -p $(dir $@)
+	python3 mkpinwrap.py --tri1 $< bridgette_pins $@
+
 TOP_buster := buster
 SRC_buster := $(RTL)/rtl/buster/buster.sv
 
@@ -587,6 +609,16 @@ TOP_dmac2091 := dmac
 SRC_dmac2091 := $(RTL)/rtl/dmac/dmac.sv
 GEN_dmac2091 := -GA3000=0
 PFX_dmac2091 := Vdmac_2091
+
+TOP_dmacpins := dmac_pins_wrap
+SRC_dmacpins := $(BUILD)/pinwrap/dmac_pins_wrap.sv \
+                $(RTL)/rtl/dmac/dmac_pins.sv \
+                $(RTL)/rtl/dmac/dmac.sv
+
+$(BUILD)/pinwrap/dmac_pins_wrap.sv: $(RTL)/rtl/dmac/dmac_pins.sv \
+                                    mkpinwrap.py
+	@mkdir -p $(dir $@)
+	python3 mkpinwrap.py --tri1 $< dmac_pins $@
 
 TOP_dmac := dmac_a3000
 SRC_dmac := $(RTL)/rtl/dmac/dmac.sv \
