@@ -55,7 +55,7 @@ MODELS_L := cia kbd akiko paulaint paulapots paulafloppy paulauart \
             gary \
             budgie \
             fatgary ramsey \
-            buster superbuster \
+            buster superbuster bridgette \
             dmac paulaaudio
 
 # ...and the SHIMS, which are usually one per model and are not always:
@@ -71,7 +71,7 @@ SHIMS_L := cia kbd akiko paulaint paulapots paulafloppy paulauart \
            gayle gary \
            budgie \
            mobo \
-           buster \
+           buster bridgette \
            dmac \
            paulaaudio
 MOD_mobo := fatgary ramsey
@@ -344,6 +344,10 @@ SRC_ramsey := $(RTL)/rtl/ramsey/ramsey.sv
 
 # The Zorro bus controllers: the A2000's Buster and the A3000 and
 # A4000's Super Buster. Same job, two generations of bus.
+# The A3000's bus transceiver: three buses, no registers.
+TOP_bridgette := bridgette_8242
+SRC_bridgette := $(RTL)/rtl/bridgette/bridgette_8242.sv
+
 TOP_buster := buster
 SRC_buster := $(RTL)/rtl/buster/buster.sv
 

@@ -1,0 +1,76 @@
+/*
+ * amigachips_bridgette.h - the A3000's bus transceiver, behind a C
+ * interface.
+ *
+ * rtl/bridgette/bridgette_8242.sv. Three buses meet in this chip and
+ * none of them is a register: PD(0:31) is the processor's,
+ * CD(0:31) is the chip bus and XD(0:15) is the expansion one, and
+ * what the chip does is DRIVE one of them from another according to
+ * its direction and enable pins. There is nothing to read back and
+ * nothing to configure; it is a switch matrix with a latch in it.
+ *
+ * WHICH IS WHY IT IS HERE AT ALL. An emulator has no transceivers --
+ * a value simply arrives -- so the only honest way to use this chip
+ * is to put the value THROUGH it: a host that reads one of the
+ * A3000's $DE0000 registers has a word on XD, and the word the 68000
+ * sees is the word Bridgette puts on PD. That is a real data path on
+ * a real machine, and this is the part that carries it.
+ *
+ * WHAT A HOST HAS TO GET RIGHT:
+ *
+ *   * THE DIRECTION PINS SAY WHO IS THE SOURCE, not who is the
+ *     destination: `xdir` set means the expansion bus is driving and
+ *     the processor's side is listening.
+ *   * THE ENABLES ARE PER HALF. XOEL and XOEH choose which half of
+ *     PD the 16-bit expansion bus is wired to, which is how a 16-bit
+ *     bus reaches a 32-bit one at all.
+ *   * EVERY ENABLE IS ACTIVE LOW.
+ *
+ * SPDX-License-Identifier: GPL-2.0-only
+ * Copyright (C) 2026 amigachips contributors
+ */
+#ifndef AMIGACHIPS_BRIDGETTE_H
+#define AMIGACHIPS_BRIDGETTE_H
+
+#include <stdint.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+typedef struct AmigaChipsBridgette AmigaChipsBridgette;
+
+AmigaChipsBridgette *amigachips_bridgette_new(void);
+void amigachips_bridgette_free(AmigaChipsBridgette *b);
+
+/*
+ * A WORD FROM THE EXPANSION BUS TO THE PROCESSOR'S, which is what a
+ * read of a register on XD looks like: the word goes on XD, the
+ * transceiver drives it onto the half of PD the enables name, and
+ * the host takes it from there. `high` picks the half.
+ *
+ * Returns what came out of PD; `oe` takes the two drive-enable bits
+ * so a host can tell "nothing was driven" from "zero was driven".
+ */
+uint32_t amigachips_bridgette_xd_to_pd(AmigaChipsBridgette *b,
+                                       uint16_t xd, int high, int *oe);
+
+/* ...and the other way, which is a write. Returns what came out of
+ * the expansion bus. */
+uint16_t amigachips_bridgette_pd_to_xd(AmigaChipsBridgette *b,
+                                       uint32_t pd, int high, int *oe);
+
+/*
+ * THE CHIP BUS SIDE, which is the other transceiver: a 68030 cycle
+ * to chip RAM, or Alice's own cycle in the other direction. `chip_is
+ * _source` is CDIR.
+ */
+uint32_t amigachips_bridgette_chip(AmigaChipsBridgette *b, uint32_t pd,
+                                   uint32_t cd, int chip_is_source,
+                                   int *pd_oe, int *cd_oe);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif
