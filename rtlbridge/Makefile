@@ -55,6 +55,7 @@ MODELS_L := cia kbd akiko paulaint paulapots paulafloppy paulauart \
             gary \
             budgie \
             fatgary ramsey \
+            buster superbuster \
             dmac paulaaudio
 
 # ...and the SHIMS, which are usually one per model and are not always:
@@ -70,6 +71,7 @@ SHIMS_L := cia kbd akiko paulaint paulapots paulafloppy paulauart \
            gayle gary \
            budgie \
            mobo \
+           buster \
            dmac \
            paulaaudio
 MOD_mobo := fatgary ramsey
@@ -78,6 +80,7 @@ MOD_beam := beam beamecs
 MOD_agnus := alice agnusecs agnusfat
 MOD_denise := denise denisesuper deniselisa
 MOD_paula := paulachip
+MOD_buster := buster superbuster
 MOD_desprites := desprites depri despritesocs depriocs
 MOD_debpl := debpl debplaga
 MOD_colortable := colortable colortableocs
@@ -338,6 +341,15 @@ SRC_fatgary := $(RTL)/rtl/fatgary/fatgary.sv
 
 TOP_ramsey := ramsey
 SRC_ramsey := $(RTL)/rtl/ramsey/ramsey.sv
+
+# The Zorro bus controllers: the A2000's Buster and the A3000 and
+# A4000's Super Buster. Same job, two generations of bus.
+TOP_buster := buster
+SRC_buster := $(RTL)/rtl/buster/buster.sv
+
+TOP_superbuster := superbuster
+SRC_superbuster := $(RTL)/rtl/superbuster/superbuster.sv \
+                   $(RTL)/rtl/buster/buster.sv
 
 TOP_dmac := dmac_a3000
 SRC_dmac := $(RTL)/rtl/dmac/dmac.sv \
