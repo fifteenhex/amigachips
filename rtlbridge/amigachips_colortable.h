@@ -47,7 +47,9 @@ extern "C" {
 
 typedef struct AmigaChipsColorTable AmigaChipsColorTable;
 
-AmigaChipsColorTable *amigachips_colortable_new(void);
+/* `aga` picks the part: a Lisa's 256 registers of 24 bits, or a
+ * Denise's 32 of twelve. */
+AmigaChipsColorTable *amigachips_colortable_new(int aga);
 void amigachips_colortable_free(AmigaChipsColorTable *c);
 void amigachips_colortable_reset(AmigaChipsColorTable *c);
 

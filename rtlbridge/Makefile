@@ -47,9 +47,10 @@ CFLAGS   ?= -O2 -g -Wall
 
 # THE VERILATED MODELS, one per top-level module...
 MODELS_L := cia kbd akiko paulaint paulapots paulafloppy paulauart \
-            blitter copper bpldma dmaslots sprdma ptrdma \
-            beam beamecs desprites depri \
-            colortable denise amber gayle \
+            blitter copper bpldma bpldmaocs dmaslots sprdma ptrdma \
+            beam beamecs desprites depri despritesocs depriocs \
+            debpl debplaga \
+            colortable colortableocs denise amber gayle \
             gary \
             budgie \
             fatgary ramsey \
@@ -61,16 +62,19 @@ MODELS_L := cia kbd akiko paulaint paulapots paulafloppy paulauart \
 # they have one shim between them. MOD_<shim> names the models a shim
 # needs headers for; it defaults to the shim's own name.
 SHIMS_L := cia kbd akiko paulaint paulapots paulafloppy paulauart \
-           blitter copper agnusdma beam desprites colortable denise amber \
+           blitter copper agnusdma beam desprites debpl colortable denise \
+           amber \
            gayle gary \
            budgie \
            mobo \
            dmac \
            paulaaudio
 MOD_mobo := fatgary ramsey
-MOD_agnusdma := bpldma dmaslots sprdma ptrdma
+MOD_agnusdma := bpldma bpldmaocs dmaslots sprdma ptrdma
 MOD_beam := beam beamecs
-MOD_desprites := desprites depri
+MOD_desprites := desprites depri despritesocs depriocs
+MOD_debpl := debpl debplaga
+MOD_colortable := colortable colortableocs
 
 TOP_cia := cia8520
 SRC_cia := $(RTL)/rtl/common/ac_edge.sv \
@@ -145,9 +149,42 @@ TOP_depri := denise_priority
 SRC_depri := $(RTL)/rtl/denise8362/denise_priority.sv
 GEN_depri := -GPLANES=8
 
+# ...and both of them as the OCS/ECS part: sixteen-bit sprite
+# shifters, six planes, and no BPLAM or PF2OF to apply.
+TOP_despritesocs := denise_sprites
+SRC_despritesocs := $(RTL)/rtl/denise8362/denise_sprites.sv
+GEN_despritesocs := -GWIDTH=16
+PFX_despritesocs := Vdenise_sprites_ocs
+
+TOP_depriocs := denise_priority
+SRC_depriocs := $(RTL)/rtl/denise8362/denise_priority.sv
+GEN_depriocs := -GPLANES=6
+PFX_depriocs := Vdenise_priority_ocs
+
+# Denise's bitplane shifters, where BPLCON1's scroll and the
+# dual-playfield split live -- six planes on a Denise or Super Denise
+# and eight on a Lisa, which is a different part and a different
+# build.
+TOP_debpl := denise_bitplanes
+SRC_debpl := $(RTL)/rtl/denise8362/denise_bitplanes.sv
+GEN_debpl := -GPLANES=6
+
+TOP_debplaga := denise_bitplanes
+SRC_debplaga := $(RTL)/rtl/denise8362/denise_bitplanes.sv
+GEN_debplaga := -GPLANES=8
+PFX_debplaga := Vdenise_bitplanes_aga
+
 TOP_colortable := denise_colortable
 SRC_colortable := $(RTL)/rtl/denise8362/denise_colortable.sv
 GEN_colortable := -GAGA=1
+
+# ...and the OCS part, which is a different chip: 32 registers of
+# twelve bits, no LOCT, no bank and no 256-colour anything. An OCS
+# guest cannot reach what is not there.
+TOP_colortableocs := denise_colortable
+SRC_colortableocs := $(RTL)/rtl/denise8362/denise_colortable.sv
+GEN_colortableocs := -GAGA=0
+PFX_colortableocs := Vdenise_colortable_ocs
 
 # ...and the fetch engine is the AGA one for the same reason: PLANES=8
 # is what turns FMODE on, and FMODE is how an AGA program fetches two
@@ -156,6 +193,13 @@ GEN_colortable := -GAGA=1
 # word count that is four times short -- which looks like a picture
 # sheared across the screen.
 GEN_bpldma := -GPLANES=8
+
+# ...and the six-plane part, which is every Agnus before Alice: six
+# bitplane pointers, no FMODE and no page mode.
+TOP_bpldmaocs := agnus_bpldma
+SRC_bpldmaocs := $(RTL)/rtl/agnus8367/agnus_bpldma.sv
+GEN_bpldmaocs := -GPLANES=6
+PFX_bpldmaocs := Vagnus_bpldma_ocs
 
 TOP_paulaaudio := paula_audio
 SRC_paulaaudio := $(RTL)/rtl/paula8364/paula_audio.sv \

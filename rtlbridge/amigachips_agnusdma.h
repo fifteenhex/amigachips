@@ -76,7 +76,14 @@ typedef struct {
     void *opaque;
 } AmigaChipsAgnusDmaOps;
 
-AmigaChipsAgnusDma *amigachips_agnusdma_new(const AmigaChipsAgnusDmaOps *ops);
+/*
+ * `aga` picks the fetch engine: ALICE has eight bitplane pointers,
+ * FMODE and chip RAM page mode, and an Agnus before her has six
+ * pointers and none of the rest. The sprite engine, the pointers and
+ * the allocator are the same part on both.
+ */
+AmigaChipsAgnusDma *amigachips_agnusdma_new(const AmigaChipsAgnusDmaOps *ops,
+                                            int aga);
 void amigachips_agnusdma_free(AmigaChipsAgnusDma *a);
 void amigachips_agnusdma_reset(AmigaChipsAgnusDma *a);
 

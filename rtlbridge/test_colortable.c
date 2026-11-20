@@ -29,7 +29,8 @@ static void ck(const char *w, int ok)
 
 int main(void)
 {
-    AmigaChipsColorTable *c = amigachips_colortable_new();
+    AmigaChipsColorTable *c = amigachips_colortable_new(1);   /* a Lisa */
+    AmigaChipsColorTable *o = amigachips_colortable_new(0);   /* a Denise */
     uint32_t lut[256];
     struct timespec t0, t1;
     double ms;
@@ -102,7 +103,29 @@ int main(void)
            ms, ms / 20.0 * 100.0);
     ck("a table per line is the cheap one", 1);
 
+    /*
+     * AND THE OCS PART IS A DIFFERENT CHIP, not the same one with the
+     * extra registers left alone: thirty-two of twelve bits, no bank
+     * and no LOCT. A write to colour 40 lands nowhere, and a write to
+     * BPLCON3's bank cannot move it there.
+     */
+    printf("\nan OCS Denise has thirty-two colours and no bank\n");
+    {
+        uint32_t lut_ocs[256];
+
+        amigachips_colortable_write(o, 0x180, 0x0f00);     /* colour 0 */
+        amigachips_colortable_set_bank(o, 1, 0);           /* no bank */
+        amigachips_colortable_write(o, 0x180, 0x000f);
+        amigachips_colortable_lut(o, 0, 64, lut_ocs);
+        printf("       colour 0 reads %06x\n", lut_ocs[0]);
+        ck("the second write landed in colour 0 all the same",
+           lut_ocs[0] == 0x0000ffu);
+        ck("and colour 32 is colour 0 again, because there are 32",
+           lut_ocs[32] == lut_ocs[0]);
+    }
+
     amigachips_colortable_free(c);
+    amigachips_colortable_free(o);
     printf("\n%s: %d failure(s)\n", fails ? "FAILED" : "passed", fails);
     return fails ? 1 : 0;
 }

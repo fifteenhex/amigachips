@@ -138,7 +138,7 @@ names positions. See
 simulation. That is the largest gap in the project and the only one no
 amount of RTL can close.
 
-**But TWENTY-ONE of these blocks are now driven by software that did not
+**But TWENTY-TWO of these blocks are now driven by software that did not
 come from this project.** `rtlbridge/` builds them, verilated, as one
 static library with a plain C header each, and a local qemu-amiga tree
 calls it from its devices — so in those emulated Amigas:
@@ -170,6 +170,10 @@ calls it from its devices — so in those emulated Amigas:
   compares the line against VSTART and VSTOP and writes SPRxPOS,
   SPRxCTL, SPRxDATA and SPRxDATB into Denise, which is where
   Workbench's mouse pointer now comes from;
+* **every pixel's colour index** is
+  `rtl/denise8362/denise_bitplanes.sv` -- the shifters, BPLCON1's
+  scroll and the dual-playfield split, which an emulator that pulls
+  the bits out of the fetched words itself cannot do;
 * **every sprite pixel** is `rtl/denise8362/denise_sprites.sv` with
   `denise_priority.sv` behind it -- the shift registers, ATTACH, the
   AGA widths, and BPLCON2 deciding whether a sprite is in front of
@@ -357,6 +361,18 @@ worked in every simulation and fought the rest of the chipset in the
 machine. Each of those three now sweeps all 256 register addresses
 against the Hardware Reference Manual's list of readable registers, in
 both directions.
+
+**And six of those blocks are built TWICE, as the part the machine
+has.** The chipset came in three generations and the difference is a
+different piece of silicon, not a flag: an OCS Agnus has no BEAMCON0
+and six bitplane pointers where Alice has eight and FMODE; a Denise
+has 32 colour registers of twelve bits and 16-bit sprite shifters
+where Lisa has 256 of 24 and 64. The emulator's machines have always
+declared which chips they are, in the identification registers, and
+the bridge now builds those. Building the AGA part for everything
+worked -- a guest does not write the registers it has not got -- but
+it was the wrong chip, and the point of the exercise is that the chip
+decides.
 
 Verified **in simulation only**; nothing here has been on an FPGA or in
 an Amiga yet.

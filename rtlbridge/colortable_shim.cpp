@@ -23,18 +23,29 @@
 #include "amigachips_colortable.h"
 
 #include "Vdenise_colortable.h"
+#include "Vdenise_colortable_ocs.h"
 #include "verilated.h"
 
 #include <cstdlib>
 
+/*
+ * TWO PARTS, not one built as the superset. A Lisa has 256 registers
+ * of 24 bits, the LOCT half-writes and the BPLCON3 bank; a Denise or
+ * a Super Denise has 32 of twelve and none of the rest. Building the
+ * AGA one for every machine worked -- an OCS guest never writes
+ * BPLCON3 -- but it also meant an OCS guest that DID write it got
+ * AGA behaviour out of a chip that has not got the registers, and
+ * the machine knows which part it has.
+ */
 struct AmigaChipsColorTable {
     Vdenise_colortable *top;
+    Vdenise_colortable_ocs *ocs;
 };
 
-static void step(AmigaChipsColorTable *c)
-{
-    Vdenise_colortable *t = c->top;
+#define ON(c, expr) ((c)->ocs ? ((c)->ocs->expr) : ((c)->top->expr))
 
+template <typename T> static void clk1(T *t)
+{
     t->eval();
     t->clk = 0;
     t->eval();
@@ -42,78 +53,36 @@ static void step(AmigaChipsColorTable *c)
     t->eval();
 }
 
-extern "C" {
-
-AmigaChipsColorTable *amigachips_colortable_new(void)
+static void step(AmigaChipsColorTable *c)
 {
-    AmigaChipsColorTable *c =
-        (AmigaChipsColorTable *)calloc(1, sizeof(*c));
-
-    if (!c) {
-        return NULL;
+    if (c->ocs) {
+        clk1(c->ocs);
+    } else {
+        clk1(c->top);
     }
-    c->top = new Vdenise_colortable;
-    c->top->clk = 0;
-    c->top->rst = 1;
-    c->top->we = 0;
-    c->top->addr = 0;
-    c->top->din = 0;
-    c->top->pix_en = 0;
-    c->top->index = 0;
-    c->top->ham = 0;
-    c->top->ham8 = 0;
-    c->top->ehb = 0;
-    c->top->line_start = 0;
-    c->top->bank = 0;
-    c->top->loct = 0;
-    c->top->eval();
-    amigachips_colortable_reset(c);
-    return c;
 }
 
-void amigachips_colortable_free(AmigaChipsColorTable *c)
+template <typename T> static void init(T *t)
 {
-    if (!c) {
-        return;
-    }
-    delete c->top;
-    free(c);
-}
-
-void amigachips_colortable_reset(AmigaChipsColorTable *c)
-{
-    c->top->rst = 1;
-    step(c);
-    step(c);
-    c->top->rst = 0;
-    c->top->eval();
-}
-
-void amigachips_colortable_write(AmigaChipsColorTable *c, unsigned addr,
-                                 uint16_t val)
-{
-    Vdenise_colortable *t = c->top;
-
-    t->addr = (addr >> 1) & 0xff;
-    t->we = 1;
-    t->din = val;
-    step(c);
+    t->clk = 0;
+    t->rst = 1;
     t->we = 0;
+    t->addr = 0;
+    t->din = 0;
+    t->pix_en = 0;
+    t->index = 0;
+    t->ham = 0;
+    t->ham8 = 0;
+    t->ehb = 0;
+    t->line_start = 0;
+    t->bank = 0;
+    t->loct = 0;
     t->eval();
 }
 
-void amigachips_colortable_set_bank(AmigaChipsColorTable *c, unsigned bank,
-                                    int loct)
+template <typename T> static void lut(T *t, int ehb, unsigned n,
+                                      uint32_t *out)
 {
-    c->top->bank = bank & 7;
-    c->top->loct = loct ? 1 : 0;
-    c->top->eval();
-}
-
-void amigachips_colortable_lut(AmigaChipsColorTable *c, int ehb,
-                               unsigned n, uint32_t *out)
-{
-    Vdenise_colortable *t = c->top;
     unsigned i;
 
     t->ham = 0;
@@ -129,30 +98,96 @@ void amigachips_colortable_lut(AmigaChipsColorTable *c, int ehb,
     t->eval();
 }
 
+extern "C" {
+
+AmigaChipsColorTable *amigachips_colortable_new(int aga)
+{
+    AmigaChipsColorTable *c =
+        (AmigaChipsColorTable *)calloc(1, sizeof(*c));
+
+    if (!c) {
+        return NULL;
+    }
+    if (aga) {
+        c->top = new Vdenise_colortable;
+        init(c->top);
+    } else {
+        c->ocs = new Vdenise_colortable_ocs;
+        init(c->ocs);
+    }
+    amigachips_colortable_reset(c);
+    return c;
+}
+
+void amigachips_colortable_free(AmigaChipsColorTable *c)
+{
+    if (!c) {
+        return;
+    }
+    delete c->top;
+    delete c->ocs;
+    free(c);
+}
+
+void amigachips_colortable_reset(AmigaChipsColorTable *c)
+{
+    ON(c, rst) = 1;
+    step(c);
+    step(c);
+    ON(c, rst) = 0;
+    ON(c, eval());
+}
+
+void amigachips_colortable_write(AmigaChipsColorTable *c, unsigned addr,
+                                 uint16_t val)
+{
+    ON(c, addr) = (addr >> 1) & 0xff;
+    ON(c, we) = 1;
+    ON(c, din) = val;
+    step(c);
+    ON(c, we) = 0;
+    ON(c, eval());
+}
+
+void amigachips_colortable_set_bank(AmigaChipsColorTable *c, unsigned bank,
+                                    int loct)
+{
+    ON(c, bank) = bank & 7;
+    ON(c, loct) = loct ? 1 : 0;
+    ON(c, eval());
+}
+
+void amigachips_colortable_lut(AmigaChipsColorTable *c, int ehb,
+                               unsigned n, uint32_t *out)
+{
+    if (c->ocs) {
+        lut(c->ocs, ehb, n, out);
+    } else {
+        lut(c->top, ehb, n, out);
+    }
+}
+
 void amigachips_colortable_line_start(AmigaChipsColorTable *c)
 {
-    Vdenise_colortable *t = c->top;
-
-    t->line_start = 1;
-    t->pix_en = 0;
+    ON(c, line_start) = 1;
+    ON(c, pix_en) = 0;
     step(c);
-    t->line_start = 0;
-    t->eval();
+    ON(c, line_start) = 0;
+    ON(c, eval());
 }
 
 uint32_t amigachips_colortable_ham(AmigaChipsColorTable *c, unsigned index,
                                    int planes)
 {
-    Vdenise_colortable *t = c->top;
     uint32_t rgb;
 
-    t->ham = 1;
-    t->ham8 = planes >= 7;
-    t->ehb = 0;
-    t->index = index & 0xff;
-    t->pix_en = 1;
-    t->eval();
-    rgb = t->rgb24;
+    ON(c, ham) = 1;
+    ON(c, ham8) = planes >= 7;
+    ON(c, ehb) = 0;
+    ON(c, index) = index & 0xff;
+    ON(c, pix_en) = 1;
+    ON(c, eval());
+    rgb = ON(c, rgb24);
     /*
      * THE HOLD REGISTER MOVES ON THE CLOCK, which is what makes a HAM
      * pixel depend on the one before it -- so the value is read
@@ -160,8 +195,8 @@ uint32_t amigachips_colortable_ham(AmigaChipsColorTable *c, unsigned index,
      * pixel.
      */
     step(c);
-    t->pix_en = 0;
-    t->eval();
+    ON(c, pix_en) = 0;
+    ON(c, eval());
     return rgb;
 }
 

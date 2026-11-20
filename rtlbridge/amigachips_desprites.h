@@ -55,7 +55,9 @@ extern "C" {
 
 typedef struct AmigaChipsDeSprites AmigaChipsDeSprites;
 
-AmigaChipsDeSprites *amigachips_desprites_new(void);
+/* `aga` picks the part: a Lisa's 64-bit shifters and eight-plane
+ * comparison, or a Denise's sixteen and six. */
+AmigaChipsDeSprites *amigachips_desprites_new(int aga);
 void amigachips_desprites_free(AmigaChipsDeSprites *d);
 void amigachips_desprites_reset(AmigaChipsDeSprites *d);
 

@@ -120,7 +120,7 @@ static unsigned rga_count(unsigned reg, uint16_t *last)
 int main(void)
 {
     AmigaChipsAgnusDmaOps ops = { fetch, read16, rga_write, NULL };
-    AmigaChipsAgnusDma *a = amigachips_agnusdma_new(&ops);
+    AmigaChipsAgnusDma *a = amigachips_agnusdma_new(&ops, 1);  /* Alice */
     struct timespec t0, t1;
     double ms;
     unsigned n, y, i;
@@ -391,6 +391,35 @@ int main(void)
         }
         ck("the same fetches and the same writes, either way", same);
         ck("and a frame costs less than a frame is worth", ms < 20.0);
+    }
+
+    /*
+     * AND AN AGNUS BEFORE ALICE IS A DIFFERENT PART: six pointers,
+     * no FMODE. Writing FMODE there changes nothing, because the
+     * register is not in the chip -- so the same window fetches the
+     * same twenty words whatever is written to $1FC.
+     */
+    printf("\nan Agnus before Alice has no FMODE to widen\n");
+    {
+        AmigaChipsAgnusDma *o = amigachips_agnusdma_new(&ops, 0);
+        unsigned narrow, wide_try;
+
+        amigachips_agnusdma_write(o, R_DDFSTRT, 0x0038);
+        amigachips_agnusdma_write(o, R_DDFSTOP, 0x00d0);
+        amigachips_agnusdma_write(o, R_DIWSTRT, 0x2c81);
+        amigachips_agnusdma_write(o, R_DIWSTOP, 0x2cc1);
+        amigachips_agnusdma_write(o, R_BPL1PTH, 0x0000);
+        amigachips_agnusdma_write(o, R_BPL1PTH + 2, 0x1000);
+        amigachips_agnusdma_set_mode(o, 1, 0);
+        ngot = 0; nrga = 0;
+        narrow = amigachips_agnusdma_line(o, 0x2c, CCKS, 0, 0);
+        amigachips_agnusdma_write(o, R_FMODE, 0x0003);
+        ngot = 0; nrga = 0;
+        wide_try = amigachips_agnusdma_line(o, 0x2d, CCKS, 0, 0);
+        printf("       %u words, and %u after writing FMODE 3\n",
+               narrow, wide_try);
+        ck("twenty words either way", narrow == 20 && wide_try == 20);
+        amigachips_agnusdma_free(o);
     }
 
     amigachips_agnusdma_free(a);

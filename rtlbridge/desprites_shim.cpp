@@ -21,6 +21,8 @@
 
 #include "Vdenise_sprites.h"
 #include "Vdenise_priority.h"
+#include "Vdenise_sprites_ocs.h"
+#include "Vdenise_priority_ocs.h"
 #include "verilated.h"
 
 #include <cstdlib>
@@ -28,26 +30,46 @@
 #define A_BPLCON3   0x106
 #define A_BPLCON4   0x10c
 
+/*
+ * TWO PARTS AGAIN. A Lisa's sprite shifters are 64 bits and its
+ * priority resolver has eight planes to compare; a Denise's are 16
+ * and six. Which a machine has is the machine's business, and an OCS
+ * guest cannot reach the AGA widths because they are not built.
+ */
 struct AmigaChipsDeSprites {
     Vdenise_sprites *spr;
     Vdenise_priority *pri;
+    Vdenise_sprites_ocs *spr6;
+    Vdenise_priority_ocs *pri6;
     uint16_t bplcon3;
     uint16_t bplcon4;
     uint8_t armed;              /* which sprites a DATA write has armed */
 };
 
+#define S(d, expr) ((d)->spr6 ? ((d)->spr6->expr) : ((d)->spr->expr))
+#define P(d, expr) ((d)->pri6 ? ((d)->pri6->expr) : ((d)->pri->expr))
+
+template <typename A, typename B> static void step2(A *a, B *b)
+{
+    a->eval();
+    b->eval();
+    a->clk = 0;
+    b->clk = 0;
+    a->eval();
+    b->eval();
+    a->clk = 1;
+    b->clk = 1;
+    a->eval();
+    b->eval();
+}
+
 static void step(AmigaChipsDeSprites *d)
 {
-    d->spr->eval();
-    d->pri->eval();
-    d->spr->clk = 0;
-    d->pri->clk = 0;
-    d->spr->eval();
-    d->pri->eval();
-    d->spr->clk = 1;
-    d->pri->clk = 1;
-    d->spr->eval();
-    d->pri->eval();
+    if (d->spr6) {
+        step2(d->spr6, d->pri6);
+    } else {
+        step2(d->spr, d->pri);
+    }
 }
 
 /*
@@ -59,16 +81,75 @@ static void step(AmigaChipsDeSprites *d)
  */
 static void deconf(AmigaChipsDeSprites *d)
 {
-    d->pri->pf2of = (d->bplcon3 >> 10) & 7;
-    d->pri->bplam = (d->bplcon4 >> 8) & 0xff;
-    d->pri->esprm = (d->bplcon4 >> 4) & 0xf;
-    d->pri->osprm = d->bplcon4 & 0xf;
-    d->pri->eval();
+    P(d, pf2of) = (d->bplcon3 >> 10) & 7;
+    P(d, bplam) = (d->bplcon4 >> 8) & 0xff;
+    P(d, esprm) = (d->bplcon4 >> 4) & 0xf;
+    P(d, osprm) = d->bplcon4 & 0xf;
+    P(d, eval());
+}
+
+template <typename A> static void init_spr(A *a)
+{
+    a->clk = 0;
+    a->rst = 1;
+    a->we = 0;
+    a->addr = 0;
+    a->din = 0;
+    a->pix_en = 0;
+    a->hpos = 0;
+    a->eval();
+}
+
+template <typename B> static void init_pri(B *b)
+{
+    b->clk = 0;
+    b->rst = 1;
+    b->we = 0;
+    b->addr = 0;
+    b->din = 0;
+    b->planes = 0;
+    b->pf1 = 0;
+    b->pf2 = 0;
+    b->eval();
+}
+
+template <typename A, typename B>
+static void span(A *s, B *p, unsigned hpos, unsigned npix, unsigned ppc,
+                 const uint8_t *pf, uint8_t *out)
+{
+    unsigned i;
+
+    /*
+     * THE COMPARISON FIRST. A sprite starts when the beam reaches
+     * HSTART, and the chip loads its counter on the clock that sees
+     * it -- so the span begins with one clock at the starting colour
+     * clock and no pixel, and the pixels follow.
+     */
+    s->hpos = hpos & 0x1ff;
+    s->pix_en = 0;
+    step2(s, p);
+
+    for (i = 0; i < npix; i++) {
+        s->hpos = (hpos + i / ppc) & 0x1ff;
+        s->pix_en = 0;
+        s->eval();
+        p->sprdat = s->sprdat;
+        p->attach = s->attach;
+        p->planes = pf ? pf[i] : 0;
+        p->eval();
+        if (out) {
+            out[i] = p->index;
+        }
+        /* ...and the pixel moves on */
+        s->pix_en = 1;
+        step2(s, p);
+        s->pix_en = 0;
+    }
 }
 
 extern "C" {
 
-AmigaChipsDeSprites *amigachips_desprites_new(void)
+AmigaChipsDeSprites *amigachips_desprites_new(int aga)
 {
     AmigaChipsDeSprites *d =
         (AmigaChipsDeSprites *)calloc(1, sizeof(*d));
@@ -76,34 +157,26 @@ AmigaChipsDeSprites *amigachips_desprites_new(void)
     if (!d) {
         return NULL;
     }
-    d->spr = new Vdenise_sprites;
-    d->pri = new Vdenise_priority;
-
-    d->spr->clk = 0;
-    d->spr->rst = 1;
-    d->spr->we = 0;
-    d->spr->addr = 0;
-    d->spr->din = 0;
-    d->spr->pix_en = 0;
-    d->spr->hpos = 0;
-
-    d->pri->clk = 0;
-    d->pri->rst = 1;
-    d->pri->we = 0;
-    d->pri->addr = 0;
-    d->pri->din = 0;
-    d->pri->planes = 0;
-    d->pri->pf1 = 0;
-    d->pri->pf2 = 0;
+    if (aga) {
+        d->spr = new Vdenise_sprites;
+        d->pri = new Vdenise_priority;
+        init_spr(d->spr);
+        init_pri(d->pri);
+    } else {
+        d->spr6 = new Vdenise_sprites_ocs;
+        d->pri6 = new Vdenise_priority_ocs;
+        init_spr(d->spr6);
+        init_pri(d->pri6);
+    }
     /*
      * SINGLE PLAYFIELD. A host that drew dual playfields would have
      * to split the planes itself -- which is denise_bitplanes.sv's
      * job and not this bridge's -- so `dblpf` is tied off and `pf1`
      * and `pf2` with it. The index then comes from `planes`.
      */
-    d->pri->dblpf = 0;
-    d->pri->pf_ena = 1;
-    d->pri->spr_ena = 1;
+    P(d, dblpf) = 0;
+    P(d, pf_ena) = 1;
+    P(d, spr_ena) = 1;
     /*
      * BPLCON4's RESET VALUE IS $0011, which is what makes a sprite's
      * colours 16..31 before anybody writes it -- the nibble is the
@@ -125,19 +198,21 @@ void amigachips_desprites_free(AmigaChipsDeSprites *d)
     }
     delete d->spr;
     delete d->pri;
+    delete d->spr6;
+    delete d->pri6;
     free(d);
 }
 
 void amigachips_desprites_reset(AmigaChipsDeSprites *d)
 {
-    d->spr->rst = 1;
-    d->pri->rst = 1;
+    S(d, rst) = 1;
+    P(d, rst) = 1;
     step(d);
     step(d);
-    d->spr->rst = 0;
-    d->pri->rst = 0;
-    d->spr->eval();
-    d->pri->eval();
+    S(d, rst) = 0;
+    P(d, rst) = 0;
+    S(d, eval());
+    P(d, eval());
     d->armed = 0;
 }
 
@@ -146,17 +221,17 @@ void amigachips_desprites_write(AmigaChipsDeSprites *d, unsigned addr,
 {
     unsigned r = (addr >> 1) & 0xff;
 
-    d->spr->addr = r;
-    d->spr->we = 1;
-    d->spr->din = val;
-    d->pri->addr = r;
-    d->pri->we = 1;
-    d->pri->din = val;
+    S(d, addr) = r;
+    S(d, we) = 1;
+    S(d, din) = val;
+    P(d, addr) = r;
+    P(d, we) = 1;
+    P(d, din) = val;
     step(d);
-    d->spr->we = 0;
-    d->pri->we = 0;
-    d->spr->eval();
-    d->pri->eval();
+    S(d, we) = 0;
+    P(d, we) = 0;
+    S(d, eval());
+    P(d, eval());
 
     if (addr == A_BPLCON3) {
         d->bplcon3 = val;
@@ -188,39 +263,13 @@ void amigachips_desprites_span(AmigaChipsDeSprites *d, unsigned hpos,
                                unsigned npix, unsigned ppc,
                                const uint8_t *pf, uint8_t *out)
 {
-    Vdenise_sprites *s = d->spr;
-    Vdenise_priority *p = d->pri;
-    unsigned i;
-
     if (!ppc) {
         ppc = 2;
     }
-
-    /*
-     * THE COMPARISON FIRST. A sprite starts when the beam reaches
-     * HSTART, and the chip loads its counter on the clock that sees
-     * it -- so the span begins with one clock at the starting colour
-     * clock and no pixel, and the pixels follow.
-     */
-    s->hpos = hpos & 0x1ff;
-    s->pix_en = 0;
-    step(d);
-
-    for (i = 0; i < npix; i++) {
-        s->hpos = (hpos + i / ppc) & 0x1ff;
-        s->pix_en = 0;
-        s->eval();
-        p->sprdat = s->sprdat;
-        p->attach = s->attach;
-        p->planes = pf ? pf[i] : 0;
-        p->eval();
-        if (out) {
-            out[i] = p->index;
-        }
-        /* ...and the pixel moves on */
-        s->pix_en = 1;
-        step(d);
-        s->pix_en = 0;
+    if (d->spr6) {
+        span(d->spr6, d->pri6, hpos, npix, ppc, pf, out);
+    } else {
+        span(d->spr, d->pri, hpos, npix, ppc, pf, out);
     }
 }
 

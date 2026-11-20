@@ -56,7 +56,8 @@ static void put_sprite(AmigaChipsDeSprites *d, int n, unsigned cck,
 
 int main(void)
 {
-    AmigaChipsDeSprites *d = amigachips_desprites_new();
+    AmigaChipsDeSprites *d = amigachips_desprites_new(1);   /* a Lisa */
+    AmigaChipsDeSprites *o = amigachips_desprites_new(0);   /* a Denise */
     struct timespec t0, t1;
     double ms;
     uint8_t pf[64], out[64];
@@ -157,7 +158,31 @@ int main(void)
            "%.1f%% of a core\n", ms, ms / 20.0 * 100.0);
     ck("a frame of sprites costs less than a frame is worth", ms < 20.0);
 
+    /*
+     * AND AN OCS DENISE IS A DIFFERENT PART: sixteen-bit shifters,
+     * so FMODE's wide sprite is not something it can be asked for.
+     * The same registers, the same sixteen pixels.
+     */
+    printf("\nan OCS Denise has sixteen-bit shifters and no FMODE\n");
+    memset(pf, 0, sizeof(pf));
+    amigachips_desprites_write(o, R_BPLCON2, 0x0024);
+    amigachips_desprites_write(o, 0x1fc, 0x000c);   /* wide, if it had it */
+    put_sprite(o, 0, 0x40, 0xffff, 0x0000);
+    amigachips_desprites_span(o, 0x40, 32, 2, pf, out);
+    {
+        int ok = 1;
+
+        for (i = 0; i < 16; i++) {
+            ok = ok && out[i] == 17;
+        }
+        for (i = 16; i < 32; i++) {
+            ok = ok && out[i] == 0;
+        }
+        ck("sixteen pixels and no more, whatever FMODE says", ok);
+    }
+
     amigachips_desprites_free(d);
+    amigachips_desprites_free(o);
     printf("\n%s: %d failure(s)\n", fails ? "FAILED" : "passed", fails);
     return fails ? 1 : 0;
 }

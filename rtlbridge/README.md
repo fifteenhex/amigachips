@@ -32,7 +32,8 @@ at the host's link.
 | `amigachips_paulaaudio.h` | `rtl/paula8364/paula_audio.sv` | `hw/m68k/amiga_custom.c` — four channels, mixed on the chip's own pins |
 | `amigachips_agnusdma.h` | `rtl/agnus8367/agnus_bpldma.sv` + `agnus_sprdma.sv` + `agnus_ptrdma.sv` + `agnus_dma.sv` | `hw/m68k/amiga_custom.c` — every bitplane word and every sprite on the screen, fetched in the chip's own slots |
 | `amigachips_beam.h` | `rtl/agnus8367/agnus_beam.sv`, built twice | `hw/m68k/amiga_custom.c` — VPOSR and VHPOSR, and BEAMCON0 on the machines that have it |
-| `amigachips_desprites.h` | `rtl/denise8362/denise_sprites.sv` + `denise_priority.sv` | `hw/m68k/amiga_custom.c` — the sprite pixels, ATTACH, and whether a sprite is in front of the playfield |
+| `amigachips_debpl.h` | `rtl/denise8362/denise_bitplanes.sv`, built twice | `hw/m68k/amiga_custom.c` — every pixel's colour index, BPLCON1's scroll and the dual-playfield split |
+| `amigachips_desprites.h` | `rtl/denise8362/denise_sprites.sv` + `denise_priority.sv`, both built twice | `hw/m68k/amiga_custom.c` — the sprite pixels, ATTACH, and whether a sprite is in front of the playfield |
 | `amigachips_colortable.h` | `rtl/denise8362/denise_colortable.sv` | `hw/m68k/amiga_custom.c` — every pixel's colour, EHB and HAM included |
 | `amigachips_amber.h` | `rtl/amber/amber.sv` | `hw/m68k/amiga_custom.c` — the A3000's line doubler, on the way to the monitor |
 | `amigachips_gayle.h` | `rtl/gayle/gayle.sv` | `hw/ide/gayle.c` — the A600/A1200 IDE decode, interrupt and ID |
@@ -41,6 +42,30 @@ at the host's link.
 | `amigachips_denise.h` | `rtl/denise8362/denise8362.sv` | measured, not yet the default pixel path — see below |
 | `amigachips_mobo.h` | `rtl/fatgary/fatgary.sv` + `rtl/ramsey/ramsey.sv` | `hw/m68k/amiga_mobo.c` — the A3000/A4000 `$DE0000` page |
 | `amigachips_dmac.h` | `rtl/dmac/dmac_a3000.sv` | `hw/m68k/a3000_sdmac.c` — the A3000's SCSI DMA |
+
+## Built as the part the machine has
+
+Six of these blocks are built TWICE, because the Amiga's chipset came
+in three generations and the difference is not a flag a host passes
+in -- it is a different piece of silicon:
+
+| block | OCS/ECS | AGA |
+| --- | --- | --- |
+| `agnus_beam.sv` | no BEAMCON0 at all | BEAMCON0 and the programmable beam |
+| `agnus_bpldma.sv` | six pointers, no FMODE | eight, FMODE, page mode |
+| `denise_bitplanes.sv` | six planes, 16-bit shifters | eight, 64-bit |
+| `denise_sprites.sv` | 16-bit shifters | 64-bit |
+| `denise_priority.sv` | six planes to compare | eight, with BPLAM |
+| `denise_colortable.sv` | 32 registers of twelve bits | 256 of 24, LOCT, the bank |
+
+The host says which when it makes the model, and the machine is what
+knows: in qemu-amiga an A500 declares an Agnus whose VPOSR reads $00
+and a Denise with no identification at all, and an A1200 declares
+Alice and Lisa. Building the AGA part for every machine WORKED --
+an OCS guest does not write the registers it has not got -- but it
+is the wrong chip, and the whole point of this bridge is that the
+chip decides. A write to FMODE on an A500 now lands on a part that
+has no FMODE, which is what happens on the real machine.
 
 ## What a host gets wrong
 
@@ -154,7 +179,7 @@ opinion. Both tests print theirs:
 | the beam counters, a frame of colour clocks | **4 ms** — 20% of a core, and nothing while no software is looking |
 | the WHOLE of Denise, a frame of 640x256 pixels | **27.6 ms** — 138% of a core at 50 Hz |
 | the whole of Denise, 320x256 with five planes | **17.1 ms** — 86% of a core |
-| Denise's BITPLANE shifters alone, 640x312 with three planes | **15.0 ms** — 75% of a core, and not wired for that reason |
+| Denise's BITPLANE shifters, a 640-pixel three-plane screen | **11.9 ms** — 59% of a core, and the most expensive thing here |
 
 The colour table's two rows are the same chip asked two different
 questions, which is the other half of the habit: **a normal or
@@ -202,16 +227,17 @@ quarter-millisecond slices, and only while something is reading
 VPOSR, boots in 39.7 s against 33.4 -- which is the cost, paid
 visibly.
 
-**The bitplane shifters are the one measurement that said no.**
-`denise_bitplanes.sv` is where BPLCON1's scroll and dual playfield
-live, and this emulator has neither -- it extracts the bits itself
-and ignores the scroll -- so wiring it would ADD behaviour rather
-than just move it. But every pixel of a screen is a bitplane pixel,
-there is no span to walk and no clock to skip, and 15 ms a frame on
-top of the display DMA's 10 and the beam's 4 is more than a frame is
-worth. The number is here so that the next person does not have to
-guess, and so that a faster host or a coarser interface can be
-measured against it.
+**The bitplane shifters are the expensive one, and they are wired
+anyway.** `denise_bitplanes.sv` is where BPLCON1's scroll and the
+dual-playfield split live, and a renderer that pulls the bits out of
+the fetched words itself -- which is what qemu-amiga did for years --
+cannot do either. Every pixel of a screen is a bitplane pixel, so
+there is no span to walk as there is for the sprites and no clock to
+skip as there is for the fetch engine: the measurement started at
+15.0 ms a frame and came down to 11.9 by holding the pixel enable
+instead of pulsing it, and that is the floor. A renderer that draws
+every frame pays it; qemu-amiga's draws when the display asks, which
+is why Workbench still boots in the same 33 seconds.
 
 **And the Denise row is why the whole pixel pipeline is not the
 default either.** A

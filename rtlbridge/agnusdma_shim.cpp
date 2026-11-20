@@ -21,6 +21,7 @@
 #include "amigachips_agnusdma.h"
 
 #include "Vagnus_bpldma.h"
+#include "Vagnus_bpldma_ocs.h"
 #include "Vagnus_dma.h"
 #include "Vagnus_sprdma.h"
 #include "Vagnus_ptrdma.h"
@@ -28,8 +29,16 @@
 
 #include <cstdlib>
 
+/*
+ * THE FETCH ENGINE IS THE PART THE MACHINE HAS. Eight bitplane
+ * pointers, FMODE and chip RAM page mode are ALICE's; an Agnus before
+ * her has six pointers and none of the rest, so the six-plane build
+ * is what an OCS or ECS machine gets and an AGA register write there
+ * lands on a chip that has not got the register.
+ */
 struct AmigaChipsAgnusDma {
     Vagnus_bpldma *top;
+    Vagnus_bpldma_ocs *top6;
     Vagnus_dma *slots;
     Vagnus_sprdma *spr;
     Vagnus_ptrdma *ptr;
@@ -69,28 +78,18 @@ template <typename T> static void clk_one(T *m)
     m->eval();
 }
 
+#define T(a, expr) ((a)->top6 ? ((a)->top6->expr) : ((a)->top->expr))
+
 static void step(AmigaChipsAgnusDma *a)
 {
-    a->top->eval();
-    a->slots->eval();
-    a->spr->eval();
-    a->ptr->eval();
-    a->top->clk = 0;
-    a->slots->clk = 0;
-    a->spr->clk = 0;
-    a->ptr->clk = 0;
-    a->top->eval();
-    a->slots->eval();
-    a->spr->eval();
-    a->ptr->eval();
-    a->top->clk = 1;
-    a->slots->clk = 1;
-    a->spr->clk = 1;
-    a->ptr->clk = 1;
-    a->top->eval();
-    a->slots->eval();
-    a->spr->eval();
-    a->ptr->eval();
+    if (a->top6) {
+        clk_one(a->top6);
+    } else {
+        clk_one(a->top);
+    }
+    clk_one(a->slots);
+    clk_one(a->spr);
+    clk_one(a->ptr);
 }
 
 /* One sprite's pointer out of the packed vector: sprite n is at
@@ -117,176 +116,10 @@ static void take_rga(AmigaChipsAgnusDma *a)
     }
 }
 
-extern "C" {
-
-AmigaChipsAgnusDma *amigachips_agnusdma_new(const AmigaChipsAgnusDmaOps *ops)
+template <typename BPL>
+static unsigned run_line(AmigaChipsAgnusDma *a, BPL *t, unsigned vpos,
+                         unsigned ccks, int vblank, int vblend)
 {
-    AmigaChipsAgnusDma *a = (AmigaChipsAgnusDma *)calloc(1, sizeof(*a));
-
-    if (!a || !ops || !ops->bpl_fetch || !ops->read16 || !ops->rga_write) {
-        free(a);
-        return NULL;
-    }
-    a->ops = *ops;
-    a->top = new Vagnus_bpldma;
-    a->slots = new Vagnus_dma;
-    a->spr = new Vagnus_sprdma;
-    a->ptr = new Vagnus_ptrdma;
-
-    a->slots->clk = 0;
-    a->slots->rst = 1;
-    a->slots->cck = 1;          /* every clock here is a colour clock */
-    a->slots->we = 0;
-    a->slots->addr = 0;
-    a->slots->din = 0;
-    a->slots->hpos = 0;
-    a->slots->display_window = 0;
-    a->slots->bpl_words = 1;
-    a->slots->bpl_start = 0;
-    a->slots->dsk_req = 0;
-    a->slots->aud_req = 0;
-    a->slots->spr_req = 0;
-    a->slots->bpl_req = 0;
-    a->slots->cop_req = 0;
-    a->slots->blt_req = 0;
-    a->slots->cpu_req = 0;
-    a->slots->blt_busy = 0;
-    a->slots->blt_zero = 0;
-
-    a->top->clk = 0;
-    a->top->rst = 1;
-    a->top->we = 0;
-    a->top->addr = 0;
-    a->top->din = 0;
-    a->top->hpos = 0;
-    a->top->vpos = 0;
-    a->top->line_end = 0;
-    a->top->bpu = 0;
-    a->top->dma_ack = 0;
-    a->top->hard_disable = 0;
-    a->top->hires = 0;
-
-    a->spr->clk = 0;
-    a->spr->rst = 1;
-    a->spr->we = 0;
-    a->spr->addr = 0;
-    a->spr->din = 0;
-    a->spr->vpos = 0;
-    a->spr->line_start = 0;
-    a->spr->vblank = 0;
-    a->spr->vblend = 0;
-    a->spr->dma_ena = 0;
-    a->spr->words_wide = 1;
-    a->spr->dma_ack = 0;
-    a->spr->dma_din = 0;
-
-    a->ptr->clk = 0;
-    a->ptr->rst = 1;
-    a->ptr->we = 0;
-    a->ptr->addr = 0;
-    a->ptr->din = 0;
-    a->ptr->dsk_ack = 0;
-    a->ptr->aud_ack = 0;
-    a->ptr->aud_reload = 0;
-    a->ptr->spr_ack = 0;
-
-    amigachips_agnusdma_reset(a);
-    return a;
-}
-
-void amigachips_agnusdma_free(AmigaChipsAgnusDma *a)
-{
-    if (!a) {
-        return;
-    }
-    delete a->top;
-    delete a->slots;
-    delete a->spr;
-    delete a->ptr;
-    free(a);
-}
-
-void amigachips_agnusdma_reset(AmigaChipsAgnusDma *a)
-{
-    a->top->rst = 1;
-    a->slots->rst = 1;
-    a->spr->rst = 1;
-    a->ptr->rst = 1;
-    step(a);
-    step(a);
-    a->top->rst = 0;
-    a->slots->rst = 0;
-    a->spr->rst = 0;
-    a->ptr->rst = 0;
-    a->top->eval();
-    a->slots->eval();
-    a->spr->eval();
-    a->ptr->eval();
-    /* bitplane and sprite DMA on: DMACON's DMAEN, BPLEN and SPREN */
-    amigachips_agnusdma_write(a, 0x096, 0x8320);
-}
-
-void amigachips_agnusdma_write(AmigaChipsAgnusDma *a, unsigned addr,
-                               uint16_t val)
-{
-    unsigned r = (addr >> 1) & 0xff;
-
-    /*
-     * EVERY BLOCK SEES EVERY WRITE, which is what the RGA bus does:
-     * each one decodes the addresses it owns and ignores the rest.
-     * DMACON is the allocator's and the sprite engine's -- the engine
-     * needs SPREN as an enable, so it is handed on below.
-     */
-    a->top->addr = r;
-    a->top->we = 1;
-    a->top->din = val;
-    a->slots->addr = r;
-    a->slots->we = 1;
-    a->slots->din = val;
-    a->spr->addr = r;
-    a->spr->we = 1;
-    a->spr->din = val;
-    a->ptr->addr = r;
-    a->ptr->we = 1;
-    a->ptr->din = val;
-    step(a);
-    a->top->we = 0;
-    a->slots->we = 0;
-    a->spr->we = 0;
-    a->ptr->we = 0;
-    a->top->eval();
-    a->slots->eval();
-    a->spr->eval();
-    a->ptr->eval();
-
-    /*
-     * DMACON SPREN with DMAEN is the sprite engine's `dma_ena`, which
-     * is what the chip level makes of it too
-     * (`dmacon[9] & dmacon[5]` in agnus8367.sv). The register itself
-     * is the allocator's and is read back from it rather than kept
-     * here, so there is one copy of DMACON in this bridge.
-     */
-    a->spr->dma_ena = (a->slots->dmacon_out >> 9) & (a->slots->dmacon_out >> 5)
-                      & 1;
-    a->spr->words_wide = a->top->spr_words;
-    a->spr->eval();
-}
-
-void amigachips_agnusdma_set_mode(AmigaChipsAgnusDma *a, unsigned bpu,
-                                  int hires)
-{
-    a->top->bpu = bpu & 0xf;
-    a->top->hires = hires ? 1 : 0;
-    a->slots->bpu = bpu & 0xf;
-    a->slots->hires = hires ? 1 : 0;
-    a->top->eval();
-    a->slots->eval();
-}
-
-unsigned amigachips_agnusdma_line(AmigaChipsAgnusDma *a, unsigned vpos,
-                                  unsigned ccks, int vblank, int vblend)
-{
-    Vagnus_bpldma *t = a->top;
     Vagnus_dma *d = a->slots;
     Vagnus_sprdma *sp = a->spr;
     Vagnus_ptrdma *pt = a->ptr;
@@ -394,10 +227,191 @@ unsigned amigachips_agnusdma_line(AmigaChipsAgnusDma *a, unsigned vpos,
     return got;
 }
 
+extern "C" {
+
+AmigaChipsAgnusDma *amigachips_agnusdma_new(const AmigaChipsAgnusDmaOps *ops,
+                                            int aga)
+{
+    AmigaChipsAgnusDma *a = (AmigaChipsAgnusDma *)calloc(1, sizeof(*a));
+
+    if (!a || !ops || !ops->bpl_fetch || !ops->read16 || !ops->rga_write) {
+        free(a);
+        return NULL;
+    }
+    a->ops = *ops;
+    if (aga) {
+        a->top = new Vagnus_bpldma;
+    } else {
+        a->top6 = new Vagnus_bpldma_ocs;
+    }
+    a->slots = new Vagnus_dma;
+    a->spr = new Vagnus_sprdma;
+    a->ptr = new Vagnus_ptrdma;
+
+    a->slots->clk = 0;
+    a->slots->rst = 1;
+    a->slots->cck = 1;          /* every clock here is a colour clock */
+    a->slots->we = 0;
+    a->slots->addr = 0;
+    a->slots->din = 0;
+    a->slots->hpos = 0;
+    a->slots->display_window = 0;
+    a->slots->bpl_words = 1;
+    a->slots->bpl_start = 0;
+    a->slots->dsk_req = 0;
+    a->slots->aud_req = 0;
+    a->slots->spr_req = 0;
+    a->slots->bpl_req = 0;
+    a->slots->cop_req = 0;
+    a->slots->blt_req = 0;
+    a->slots->cpu_req = 0;
+    a->slots->blt_busy = 0;
+    a->slots->blt_zero = 0;
+
+    T(a, clk) = 0;
+    T(a, rst) = 1;
+    T(a, we) = 0;
+    T(a, addr) = 0;
+    T(a, din) = 0;
+    T(a, hpos) = 0;
+    T(a, vpos) = 0;
+    T(a, line_end) = 0;
+    T(a, bpu) = 0;
+    T(a, dma_ack) = 0;
+    T(a, hard_disable) = 0;
+    T(a, hires) = 0;
+
+    a->spr->clk = 0;
+    a->spr->rst = 1;
+    a->spr->we = 0;
+    a->spr->addr = 0;
+    a->spr->din = 0;
+    a->spr->vpos = 0;
+    a->spr->line_start = 0;
+    a->spr->vblank = 0;
+    a->spr->vblend = 0;
+    a->spr->dma_ena = 0;
+    a->spr->words_wide = 1;
+    a->spr->dma_ack = 0;
+    a->spr->dma_din = 0;
+
+    a->ptr->clk = 0;
+    a->ptr->rst = 1;
+    a->ptr->we = 0;
+    a->ptr->addr = 0;
+    a->ptr->din = 0;
+    a->ptr->dsk_ack = 0;
+    a->ptr->aud_ack = 0;
+    a->ptr->aud_reload = 0;
+    a->ptr->spr_ack = 0;
+
+    amigachips_agnusdma_reset(a);
+    return a;
+}
+
+void amigachips_agnusdma_free(AmigaChipsAgnusDma *a)
+{
+    if (!a) {
+        return;
+    }
+    delete a->top;
+    delete a->top6;
+    delete a->slots;
+    delete a->spr;
+    delete a->ptr;
+    free(a);
+}
+
+void amigachips_agnusdma_reset(AmigaChipsAgnusDma *a)
+{
+    T(a, rst) = 1;
+    a->slots->rst = 1;
+    a->spr->rst = 1;
+    a->ptr->rst = 1;
+    step(a);
+    step(a);
+    T(a, rst) = 0;
+    a->slots->rst = 0;
+    a->spr->rst = 0;
+    a->ptr->rst = 0;
+    T(a, eval());
+    a->slots->eval();
+    a->spr->eval();
+    a->ptr->eval();
+    /* bitplane and sprite DMA on: DMACON's DMAEN, BPLEN and SPREN */
+    amigachips_agnusdma_write(a, 0x096, 0x8320);
+}
+
+void amigachips_agnusdma_write(AmigaChipsAgnusDma *a, unsigned addr,
+                               uint16_t val)
+{
+    unsigned r = (addr >> 1) & 0xff;
+
+    /*
+     * EVERY BLOCK SEES EVERY WRITE, which is what the RGA bus does:
+     * each one decodes the addresses it owns and ignores the rest.
+     * DMACON is the allocator's and the sprite engine's -- the engine
+     * needs SPREN as an enable, so it is handed on below.
+     */
+    T(a, addr) = r;
+    T(a, we) = 1;
+    T(a, din) = val;
+    a->slots->addr = r;
+    a->slots->we = 1;
+    a->slots->din = val;
+    a->spr->addr = r;
+    a->spr->we = 1;
+    a->spr->din = val;
+    a->ptr->addr = r;
+    a->ptr->we = 1;
+    a->ptr->din = val;
+    step(a);
+    T(a, we) = 0;
+    a->slots->we = 0;
+    a->spr->we = 0;
+    a->ptr->we = 0;
+    T(a, eval());
+    a->slots->eval();
+    a->spr->eval();
+    a->ptr->eval();
+
+    /*
+     * DMACON SPREN with DMAEN is the sprite engine's `dma_ena`, which
+     * is what the chip level makes of it too
+     * (`dmacon[9] & dmacon[5]` in agnus8367.sv). The register itself
+     * is the allocator's and is read back from it rather than kept
+     * here, so there is one copy of DMACON in this bridge.
+     */
+    a->spr->dma_ena = (a->slots->dmacon_out >> 9) & (a->slots->dmacon_out >> 5)
+                      & 1;
+    a->spr->words_wide = T(a, spr_words);
+    a->spr->eval();
+}
+
+void amigachips_agnusdma_set_mode(AmigaChipsAgnusDma *a, unsigned bpu,
+                                  int hires)
+{
+    T(a, bpu) = bpu & 0xf;
+    T(a, hires) = hires ? 1 : 0;
+    a->slots->bpu = bpu & 0xf;
+    a->slots->hires = hires ? 1 : 0;
+    T(a, eval());
+    a->slots->eval();
+}
+
+unsigned amigachips_agnusdma_line(AmigaChipsAgnusDma *a, unsigned vpos,
+                                  unsigned ccks, int vblank, int vblend)
+{
+    if (a->top6) {
+        return run_line(a, a->top6, vpos, ccks, vblank, vblend);
+    }
+    return run_line(a, a->top, vpos, ccks, vblank, vblend);
+}
+
 void amigachips_agnusdma_set_harddis(AmigaChipsAgnusDma *a, int on)
 {
-    a->top->hard_disable = on ? 1 : 0;
-    a->top->eval();
+    T(a, hard_disable) = on ? 1 : 0;
+    T(a, eval());
 }
 
 void amigachips_agnusdma_clock_every(AmigaChipsAgnusDma *a, int on)
@@ -407,7 +421,7 @@ void amigachips_agnusdma_clock_every(AmigaChipsAgnusDma *a, int on)
 
 int amigachips_agnusdma_diw_line(const AmigaChipsAgnusDma *a)
 {
-    return a->top->diw_line;
+    return a->top6 ? a->top6->diw_line : a->top->diw_line;
 }
 
 }
