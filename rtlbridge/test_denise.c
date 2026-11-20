@@ -48,7 +48,7 @@ static void feed(AmigaChipsDenise *d, int planes, const uint16_t *w)
 
 int main(void)
 {
-    AmigaChipsDenise *d = amigachips_denise_new();
+    AmigaChipsDenise *d = amigachips_denise_new(AC_DENISE_8362);
     uint16_t words[6] = { 0 };
     struct timespec t0, t1;
     double ms;
@@ -129,6 +129,42 @@ int main(void)
     printf("       320x256 five planes: %.1f ms a frame, %.0f%% of a core\n",
            ms, ms / 20.0 * 100.0);
     ck("a frame takes less than a second", ms < 1000.0);
+
+    /*
+     * AND THE TWO PARTS THAT CAME AFTER: a Super Denise and a Lisa
+     * are the same pixel pipeline with different pins and different
+     * parameters, so the same sixteen pixels come out of all three
+     * for a screen all three can draw.
+     */
+    printf("\nthe same pixels out of a Super Denise and a Lisa\n");
+    {
+        int part;
+
+        for (part = AC_DENISE_SUPER; part <= AC_DENISE_LISA; part++) {
+            AmigaChipsDenise *o = amigachips_denise_new(part);
+            uint32_t first;
+            int same = 1;
+            unsigned k;
+
+            amigachips_denise_write(o, R_BPLCON0, 0x1000);   /* 1 plane */
+            amigachips_denise_write(o, R_COLOR00, 0x0000);
+            amigachips_denise_write(o, R_COLOR00 + 2, 0x0f00);
+            amigachips_denise_set_window(o, 1);
+            amigachips_denise_line_start(o);
+            amigachips_denise_write(o, R_BPL1DAT, 0xff00);
+            first = amigachips_denise_pixel(o, 0x40);
+            for (k = 1; k < 8; k++) {
+                same = same && amigachips_denise_pixel(o, 0x40 + k / 2)
+                               == first;
+            }
+            printf("       part %d: first pixel %06x\n", part, first);
+            ck(part == AC_DENISE_SUPER
+               ? "a Super Denise draws the set bits in colour 1"
+               : "and so does a Lisa",
+               first == 0xff0000u && same);
+            amigachips_denise_free(o);
+        }
+    }
 
     amigachips_denise_free(d);
     printf("\n%s: %d failure(s)\n", fails ? "FAILED" : "passed", fails);

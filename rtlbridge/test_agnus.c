@@ -1,0 +1,226 @@
+/*
+ * test_agnus.c - the WHOLE of Alice, driven through her pins, and
+ * what that costs against driving the blocks.
+ *
+ * This is the other way to bridge a chip and the reason both ways
+ * are here: everything else in this directory asks a BLOCK for a
+ * transaction, and this asks the CHIP for nothing at all -- it
+ * clocks her, answers the DRAM strobes and reads what comes out of
+ * the RGA bus, which is what a motherboard does.
+ *
+ * SPDX-License-Identifier: GPL-2.0-only
+ * Copyright (C) 2026 amigachips contributors
+ */
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+#include "amigachips_agnus.h"
+
+#define R_DIWSTRT   0x08e
+#define R_DIWSTOP   0x090
+#define R_DDFSTRT   0x092
+#define R_DDFSTOP   0x094
+#define R_BPL1PTH   0x0e0
+#define R_BPLCON0   0x100
+#define R_DMACON    0x096
+#define R_COP1LCH   0x080
+#define R_COPJMP1   0x088
+#define R_VPOSR     0x004
+#define R_VHPOSR    0x006
+#define R_COLOR00   0x180
+
+#define CCKS        227
+#define LINES       312
+
+static int fails;
+
+static void ck(const char *w, int ok)
+{
+    printf(ok ? "  ok   %s\n" : "  FAIL %s\n", w);
+    if (!ok) {
+        fails++;
+    }
+}
+
+static void ckx(const char *w, unsigned got, unsigned want)
+{
+    if (got == want) {
+        printf("  ok   %s\n", w);
+    } else {
+        printf("  FAIL %s: got %x want %x\n", w, got, want);
+        fails++;
+    }
+}
+
+static uint16_t *ram;
+static unsigned bpl_words, color_writes;
+static uint16_t last_colour;
+
+static uint16_t mem_read(void *o, uint32_t w)
+{
+    return ram[w & 0xfffff];
+}
+
+static void mem_write(void *o, uint32_t w, uint16_t v)
+{
+    ram[w & 0xfffff] = v;
+}
+
+static void rga_write(void *o, unsigned reg, uint16_t val)
+{
+    if (reg >= 0x110 && reg <= 0x11e) {
+        bpl_words++;
+    }
+    if (reg == R_COLOR00) {
+        color_writes++;
+        last_colour = val;
+    }
+}
+
+int main(void)
+{
+    AmigaChipsAgnusOps ops = { mem_read, mem_write, rga_write, NULL };
+    AmigaChipsAgnus *a;
+    struct timespec t0, t1;
+    double ms;
+    int p, oe;
+
+    ram = (uint16_t *)calloc(1u << 20, sizeof(uint16_t));
+    a = amigachips_agnus_new(&ops, AC_AGNUS_ALICE);
+    if (!a || !ram) {
+        printf("FAILED: no model\n");
+        return 1;
+    }
+
+    printf("the whole of Alice, through her pins\n");
+
+    printf("\nthe beam counts, and VHPOSR says so\n");
+    amigachips_agnus_run(a, 100);
+    ckx("a hundred colour clocks is colour clock 100",
+        amigachips_agnus_hpos(a), 100);
+    {
+        uint16_t v = amigachips_agnus_read(a, R_VHPOSR, &oe);
+
+        ck("VHPOSR answers", oe);
+        ckx("...with the beam's position", v & 0xff, 100);
+    }
+
+    printf("\nand a display fetches itself, with no help at all\n");
+    amigachips_agnus_write(a, R_DIWSTRT, 0x2c81);
+    amigachips_agnus_write(a, R_DIWSTOP, 0xf4c1);
+    amigachips_agnus_write(a, R_DDFSTRT, 0x0038);
+    amigachips_agnus_write(a, R_DDFSTOP, 0x00d0);
+    amigachips_agnus_write(a, R_BPLCON0, 0x3000);      /* three planes */
+    for (p = 0; p < 3; p++) {
+        amigachips_agnus_write(a, R_BPL1PTH + p * 4, 0x0000);
+        amigachips_agnus_write(a, R_BPL1PTH + p * 4 + 2,
+                               (uint16_t)(0x1000 + 0x2000 * p));
+    }
+    amigachips_agnus_write(a, R_DMACON, 0x8300);       /* DMAEN | BPLEN */
+
+    bpl_words = 0;
+    clock_gettime(CLOCK_MONOTONIC, &t0);
+    amigachips_agnus_run(a, LINES * CCKS);
+    clock_gettime(CLOCK_MONOTONIC, &t1);
+    ms = (t1.tv_sec - t0.tv_sec) * 1000.0 + (t1.tv_nsec - t0.tv_nsec) / 1e6;
+
+    printf("       %u words into BPLxDAT, %u memory reads\n",
+           bpl_words, amigachips_agnus_reads(a));
+    /*
+     * 200 displayed lines of 20 words a plane, three planes: the
+     * same count the block bridge gives for the same registers, and
+     * the same count the published arithmetic gives.
+     */
+    ckx("twelve thousand words, which is 20 a plane a line",
+        bpl_words, 12000);
+    ck("and the beam came back round", amigachips_agnus_vpos(a) == 0);
+
+    printf("\nand the copper runs inside her too\n");
+    /*
+     * A two-instruction list: MOVE $0F0 to COLOR00, then WAIT for a
+     * line that never comes. The chip fetches it, decodes it and
+     * writes the register out of the RGA bus -- the host does not
+     * walk the list, because it is not the host's list.
+     */
+    ram[0x4000] = R_COLOR00;
+    ram[0x4001] = 0x0f0;
+    ram[0x4002] = 0xffff;       /* WAIT for line 255, column 254 */
+    ram[0x4003] = 0xfffe;
+    amigachips_agnus_write(a, R_COP1LCH, 0x0000);
+    amigachips_agnus_write(a, R_COP1LCH + 2, 0x8000);   /* $8000 bytes */
+    amigachips_agnus_write(a, R_DMACON, 0x8080);        /* COPEN */
+    amigachips_agnus_write(a, R_COPJMP1, 0x0000);
+    color_writes = 0;
+    amigachips_agnus_run(a, 200);
+    printf("       COLOR00 written %u times, last value %03x\n",
+           color_writes, last_colour);
+    ck("the copper wrote COLOR00", color_writes > 0);
+    ckx("...with the value from the list", last_colour, 0x0f0);
+
+    printf("\nwhat a frame of the whole chip costs\n");
+    printf("       %d colour clocks at eight master clocks each: "
+           "%.1f ms a frame, %.0f%% of a core\n",
+           LINES * CCKS, ms, ms / 20.0 * 100.0);
+    /*
+     * AND THAT IS THE POINT OF THE NUMBER. The same fetches through
+     * amigachips_agnusdma.h cost about 10 ms, because a block is
+     * asked for a transaction and evaluated once a colour clock,
+     * where the chip is driven through its DRAM strobes and needs
+     * eight. Both are the same RTL; what differs is where the
+     * interface is cut, and this is what the cut costs. qemu-amiga
+     * uses the blocks for exactly this reason.
+     */
+    ck("the whole chip works, whatever it costs", bpl_words == 12000);
+
+    /*
+     * AND THE SAME PINS DRIVE THE TWO PARTS BEFORE HER. A Fat Agnus
+     * and a Fatter one are the same package with different silicon,
+     * so the host's side of this bridge does not change at all --
+     * what changes is what the chip does with BEAMCON0 and with an
+     * eighth bitplane, which is the whole point of building three.
+     */
+    printf("\nand a Fat Agnus fetches the same screen\n");
+    {
+        AmigaChipsAgnus *f = amigachips_agnus_new(&ops, AC_AGNUS_FAT);
+
+        amigachips_agnus_write(f, R_DIWSTRT, 0x2c81);
+        amigachips_agnus_write(f, R_DIWSTOP, 0xf4c1);
+        amigachips_agnus_write(f, R_DDFSTRT, 0x0038);
+        amigachips_agnus_write(f, R_DDFSTOP, 0x00d0);
+        amigachips_agnus_write(f, R_BPLCON0, 0x3000);
+        for (p = 0; p < 3; p++) {
+            amigachips_agnus_write(f, R_BPL1PTH + p * 4, 0x0000);
+            amigachips_agnus_write(f, R_BPL1PTH + p * 4 + 2,
+                                   (uint16_t)(0x1000 + 0x2000 * p));
+        }
+        amigachips_agnus_write(f, R_DMACON, 0x8300);
+        bpl_words = 0;
+        amigachips_agnus_run(f, LINES * CCKS);
+        printf("       %u words into BPLxDAT\n", bpl_words);
+        ckx("the same twelve thousand", bpl_words, 12000);
+        {
+            uint16_t v = amigachips_agnus_read(f, R_VPOSR, &oe);
+
+            printf("       VPOSR reads %04x\n", v);
+            ck("and an OCS part has no identification in VPOSR",
+               (v & 0x7f00) == 0);
+        }
+        amigachips_agnus_free(f);
+    }
+
+    printf("\nand an ECS one says so in VPOSR\n");
+    {
+        AmigaChipsAgnus *e = amigachips_agnus_new(&ops, AC_AGNUS_ECS);
+        uint16_t v = amigachips_agnus_read(e, R_VPOSR, &oe);
+
+        printf("       VPOSR reads %04x\n", v);
+        ck("the identification is there", (v & 0x7f00) != 0);
+        amigachips_agnus_free(e);
+    }
+
+    amigachips_agnus_free(a);
+    free(ram);
+    printf("\n%s: %d failure(s)\n", fails ? "FAILED" : "passed", fails);
+    return fails ? 1 : 0;
+}

@@ -32,6 +32,9 @@ at the host's link.
 | `amigachips_paulaaudio.h` | `rtl/paula8364/paula_audio.sv` | `hw/m68k/amiga_custom.c` — four channels, mixed on the chip's own pins |
 | `amigachips_agnusdma.h` | `rtl/agnus8367/agnus_bpldma.sv` + `agnus_sprdma.sv` + `agnus_ptrdma.sv` + `agnus_dma.sv` | `hw/m68k/amiga_custom.c` — every bitplane word and every sprite on the screen, fetched in the chip's own slots |
 | `amigachips_beam.h` | `rtl/agnus8367/agnus_beam.sv`, built twice | `hw/m68k/amiga_custom.c` — VPOSR and VHPOSR, and BEAMCON0 on the machines that have it |
+| `amigachips_agnus.h` | `rtl/agnus8367/agnus_alice.sv`, `agnus_ecs.sv`, `agnus_fat.sv` — the WHOLE chip | `hw/m68k/amiga_custom.c` — run beside the blocks with `AGNUS_CHIP_CHECK` and compared, fetch for fetch |
+| `amigachips_paula.h` | `rtl/paula8364/paula8364.sv` — the WHOLE chip | measured, not the path: see below |
+| `amigachips_denise.h` | `rtl/denise8362/denise8362.sv`, `denise_super.sv`, `denise_lisa.sv` — the WHOLE chip | measured, not the path: see below |
 | `amigachips_debpl.h` | `rtl/denise8362/denise_bitplanes.sv`, built twice | `hw/m68k/amiga_custom.c` — every pixel's colour index, BPLCON1's scroll and the dual-playfield split |
 | `amigachips_desprites.h` | `rtl/denise8362/denise_sprites.sv` + `denise_priority.sv`, both built twice | `hw/m68k/amiga_custom.c` — the sprite pixels, ATTACH, and whether a sprite is in front of the playfield |
 | `amigachips_colortable.h` | `rtl/denise8362/denise_colortable.sv` | `hw/m68k/amiga_custom.c` — every pixel's colour, EHB and HAM included |
@@ -42,6 +45,39 @@ at the host's link.
 | `amigachips_denise.h` | `rtl/denise8362/denise8362.sv` | measured, not yet the default pixel path — see below |
 | `amigachips_mobo.h` | `rtl/fatgary/fatgary.sv` + `rtl/ramsey/ramsey.sv` | `hw/m68k/amiga_mobo.c` — the A3000/A4000 `$DE0000` page |
 | `amigachips_dmac.h` | `rtl/dmac/dmac_a3000.sv` | `hw/m68k/a3000_sdmac.c` — the A3000's SCSI DMA |
+
+## Two ways to cut a chip, and what each costs
+
+Most of the headers above take a BLOCK and give the host a
+transaction: a line of fetches, a blit, a frame of copper, a second
+of sound. Three of them take the whole CHIP and give the host its
+PINS -- `amigachips_agnus.h`, `amigachips_denise.h` and
+`amigachips_paula.h`. Same RTL; different place to cut.
+
+The cut is the whole cost difference:
+
+| | a frame |
+| --- | --- |
+| Agnus's display DMA, as blocks | **9.9 ms** |
+| the WHOLE of Agnus, through her DRAM strobes | **135 ms** (and 540 with an Alice's 64-bit fetches, which need 32 master clocks a colour clock rather than 8) |
+| Paula's five blocks, idle | **nothing** |
+| the WHOLE of Paula, clocked whatever is happening | **11.6 ms** |
+| Denise's blocks that qemu-amiga uses | **12.2 ms** |
+| the WHOLE of Denise | **27.6 ms** |
+
+A block is asked for a transaction and evaluated once a colour clock;
+a chip is driven through its pins, and the DRAM controller inside
+Agnus needs six states for a memory cycle whether anybody wants one
+or not. A chip also does not know when nothing is happening, which is
+why Paula's blocks cost an idle machine nothing and Paula costs it a
+tenth of a core.
+
+**And the two agree, which is the point of having both.**
+qemu-amiga's `AGNUS_CHIP_CHECK=<file>` builds the whole Agnus beside
+the blocks, feeds it the same registers and the same chip RAM, and
+compares the two fetch streams line by line: **0 differences over 256
+lines** on a Workbench screen, OCS and AGA. The blocks are a faithful
+cut of the chip, and that is now a measurement rather than a belief.
 
 ## Built as the part the machine has
 

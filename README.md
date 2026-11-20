@@ -138,7 +138,8 @@ names positions. See
 simulation. That is the largest gap in the project and the only one no
 amount of RTL can close.
 
-**But TWENTY-TWO of these blocks are now driven by software that did not
+**But TWENTY-FOUR of these blocks and chips are now driven by software
+that did not
 come from this project.** `rtlbridge/` builds them, verilated, as one
 static library with a plain C header each, and a local qemu-amiga tree
 calls it from its devices — so in those emulated Amigas:
@@ -361,6 +362,23 @@ worked in every simulation and fought the rest of the chipset in the
 machine. Each of those three now sweeps all 256 register addresses
 against the Hardware Reference Manual's list of readable registers, in
 both directions.
+
+**And three of them are WHOLE CHIPS rather than blocks**, which is
+the same RTL cut at a different place: `amigachips_agnus.h`,
+`amigachips_denise.h` and `amigachips_paula.h` take the chip and give
+a host its PINS -- a register bus, the DRAM strobes, the RGA bus --
+where the others take a block and give it a transaction. Agnus comes
+in all three parts (a Fat, a Fatter and an Alice) and Denise in hers
+(an 8362, a Super Denise and a Lisa).
+
+The cut is what it costs: a frame of Agnus's display DMA is 9.9 ms
+through the blocks and **135 ms** through the chip's own memory pins,
+because a DRAM cycle is six states and a block's slot interface is
+one evaluation. So qemu-amiga runs the blocks -- and with
+`AGNUS_CHIP_CHECK` it runs the WHOLE CHIP beside them on the same
+chip RAM and compares the two fetch streams: **0 differences over 256
+lines of a Workbench screen**, on an OCS machine and on an AGA one.
+The blocks being a faithful cut of the chip is a measurement now.
 
 **And six of those blocks are built TWICE, as the part the machine
 has.** The chipset came in three generations and the difference is a

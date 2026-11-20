@@ -48,6 +48,7 @@ CFLAGS   ?= -O2 -g -Wall
 # THE VERILATED MODELS, one per top-level module...
 MODELS_L := cia kbd akiko paulaint paulapots paulafloppy paulauart \
             blitter copper bpldma bpldmaocs dmaslots sprdma ptrdma \
+            alice agnusecs agnusfat denisesuper deniselisa paulachip \
             beam beamecs desprites depri despritesocs depriocs \
             debpl debplaga \
             colortable colortableocs denise amber gayle \
@@ -62,7 +63,9 @@ MODELS_L := cia kbd akiko paulaint paulapots paulafloppy paulauart \
 # they have one shim between them. MOD_<shim> names the models a shim
 # needs headers for; it defaults to the shim's own name.
 SHIMS_L := cia kbd akiko paulaint paulapots paulafloppy paulauart \
-           blitter copper agnusdma beam desprites debpl colortable denise \
+           blitter copper agnusdma agnus paula beam desprites debpl \
+           colortable \
+           denise \
            amber \
            gayle gary \
            budgie \
@@ -72,6 +75,9 @@ SHIMS_L := cia kbd akiko paulaint paulapots paulafloppy paulauart \
 MOD_mobo := fatgary ramsey
 MOD_agnusdma := bpldma bpldmaocs dmaslots sprdma ptrdma
 MOD_beam := beam beamecs
+MOD_agnus := alice agnusecs agnusfat
+MOD_denise := denise denisesuper deniselisa
+MOD_paula := paulachip
 MOD_desprites := desprites depri despritesocs depriocs
 MOD_debpl := debpl debplaga
 MOD_colortable := colortable colortableocs
@@ -89,6 +95,21 @@ SRC_kbd := $(RTL)/rtl/kbd6570/kbd6570.sv
 
 TOP_akiko := akiko
 SRC_akiko := $(RTL)/rtl/akiko/akiko.sv
+
+# THE WHOLE OF PAULA, as one chip: the interrupts and the IPL pins,
+# the four audio channels, the disk, the UART and the paddles, with
+# DMAL between her and Agnus. See amigachips_paula.h for what the
+# interface costs against the five block bridges beside it.
+TOP_paulachip := paula8364
+SRC_paulachip := $(RTL)/rtl/paula8364/paula8364.sv \
+                 $(RTL)/rtl/paula8364/paula_int.sv \
+                 $(RTL)/rtl/paula8364/paula_pots.sv \
+                 $(RTL)/rtl/paula8364/paula_floppy.sv \
+                 $(RTL)/rtl/paula8364/paula_uart.sv \
+                 $(RTL)/rtl/paula8364/paula_audio.sv \
+                 $(RTL)/rtl/paula8364/paula_audio_channel.sv \
+                 $(RTL)/rtl/paula8364/paula_dmal.sv \
+                 $(RTL)/rtl/paula8364/paula_precomp.sv
 
 TOP_paulaint := paula_int
 SRC_paulaint := $(RTL)/rtl/paula8364/paula_int.sv
@@ -135,6 +156,29 @@ SRC_denise := $(RTL)/rtl/denise8362/denise8362.sv \
               $(RTL)/rtl/denise8362/denise_mouse.sv \
               $(RTL)/rtl/denise8362/denise_burst.sv \
               $(RTL)/rtl/denise8362/denise_opts.sv
+
+# ...and the two named parts that wrap it: a Super Denise, which is
+# the ECS one, and a LISA, which is AGA's. Same pixel pipeline, and
+# the wrappers are what set the parameters and bring out the pins
+# each part really has -- Lisa's option straps, Super Denise's
+# external blanking.
+DENISE_SUB := $(RTL)/rtl/denise8362/denise8362.sv \
+              $(RTL)/rtl/denise8362/denise_bitplanes.sv \
+              $(RTL)/rtl/denise8362/denise_sprites.sv \
+              $(RTL)/rtl/denise8362/denise_priority.sv \
+              $(RTL)/rtl/denise8362/denise_collision.sv \
+              $(RTL)/rtl/denise8362/denise_colortable.sv \
+              $(RTL)/rtl/denise8362/denise_mouse.sv \
+              $(RTL)/rtl/denise8362/denise_burst.sv \
+              $(RTL)/rtl/denise8362/denise_opts.sv
+
+TOP_denisesuper := denise_super
+SRC_denisesuper := $(RTL)/rtl/denise8362/denise_super.sv $(DENISE_SUB)
+PFX_denisesuper := Vdenise_super_chip
+
+TOP_deniselisa := denise_lisa
+SRC_deniselisa := $(RTL)/rtl/denise8362/denise_lisa.sv $(DENISE_SUB)
+PFX_deniselisa := Vdenise_lisa_chip
 
 # Denise's half of the sprites: the shifters and the priority
 # resolver behind them. Built as the AGA part for the same reason the
@@ -229,6 +273,49 @@ TOP_beamecs := agnus_beam
 SRC_beamecs := $(RTL)/rtl/agnus8367/agnus_beam.sv
 GEN_beamecs := -GECS=1
 PFX_beamecs := Vagnus_beam_ecs
+
+# THE WHOLE OF ALICE, as one chip: the beam, the copper, the blitter,
+# the slot allocator, the fetch engines, the pointers and the DRAM
+# controller, with the real pins between them. See
+# amigachips_agnus.h for what that costs a host.
+TOP_alice := agnus_alice
+SRC_alice := $(RTL)/rtl/agnus8367/agnus_alice.sv \
+             $(RTL)/rtl/agnus8367/agnus_fat.sv \
+             $(RTL)/rtl/agnus8367/agnus8367.sv \
+             $(RTL)/rtl/agnus8367/agnus_beam.sv \
+             $(RTL)/rtl/agnus8367/agnus_copper.sv \
+             $(RTL)/rtl/agnus8367/agnus_blitter.sv \
+             $(RTL)/rtl/agnus8367/agnus_dma.sv \
+             $(RTL)/rtl/agnus8367/agnus_bpldma.sv \
+             $(RTL)/rtl/agnus8367/agnus_ptrdma.sv \
+             $(RTL)/rtl/agnus8367/agnus_sprdma.sv
+
+# ...and the same chip as the two parts before her: a Fat Agnus and
+# a Fatter (ECS) one. Same pins, different silicon inside.
+TOP_agnusfat := agnus_fat
+SRC_agnusfat := $(RTL)/rtl/agnus8367/agnus_fat.sv \
+             $(RTL)/rtl/agnus8367/agnus8367.sv \
+             $(RTL)/rtl/agnus8367/agnus_beam.sv \
+             $(RTL)/rtl/agnus8367/agnus_copper.sv \
+             $(RTL)/rtl/agnus8367/agnus_blitter.sv \
+             $(RTL)/rtl/agnus8367/agnus_dma.sv \
+             $(RTL)/rtl/agnus8367/agnus_bpldma.sv \
+             $(RTL)/rtl/agnus8367/agnus_ptrdma.sv \
+             $(RTL)/rtl/agnus8367/agnus_sprdma.sv
+PFX_agnusfat := Vagnus_fat_chip
+
+TOP_agnusecs := agnus_ecs
+SRC_agnusecs := $(RTL)/rtl/agnus8367/agnus_ecs.sv \
+             $(RTL)/rtl/agnus8367/agnus_fat.sv \
+             $(RTL)/rtl/agnus8367/agnus8367.sv \
+             $(RTL)/rtl/agnus8367/agnus_beam.sv \
+             $(RTL)/rtl/agnus8367/agnus_copper.sv \
+             $(RTL)/rtl/agnus8367/agnus_blitter.sv \
+             $(RTL)/rtl/agnus8367/agnus_dma.sv \
+             $(RTL)/rtl/agnus8367/agnus_bpldma.sv \
+             $(RTL)/rtl/agnus8367/agnus_ptrdma.sv \
+             $(RTL)/rtl/agnus8367/agnus_sprdma.sv
+PFX_agnusecs := Vagnus_ecs_chip
 
 TOP_sprdma := agnus_sprdma
 SRC_sprdma := $(RTL)/rtl/agnus8367/agnus_sprdma.sv

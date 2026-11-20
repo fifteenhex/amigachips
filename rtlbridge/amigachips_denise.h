@@ -42,7 +42,14 @@ extern "C" {
 
 typedef struct AmigaChipsDenise AmigaChipsDenise;
 
-AmigaChipsDenise *amigachips_denise_new(void);
+/* WHICH PART: the 8362 itself, a Super Denise (ECS) or a LISA (AGA).
+ * The pins differ as well as the silicon -- Super Denise has no
+ * 32-bit data path and Lisa has the board's option straps on top. */
+#define AC_DENISE_8362   0
+#define AC_DENISE_SUPER  1
+#define AC_DENISE_LISA   2
+
+AmigaChipsDenise *amigachips_denise_new(int part);
 void amigachips_denise_free(AmigaChipsDenise *d);
 void amigachips_denise_reset(AmigaChipsDenise *d);
 
