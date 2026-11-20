@@ -46,9 +46,18 @@ static void feed(AmigaChipsDenise *d, int planes, const uint16_t *w)
     amigachips_denise_write(d, R_BPL1DAT, w[0]);
 }
 
-int main(void)
+static int use_pins;
+
+static AmigaChipsDenise *make(int part)
 {
-    AmigaChipsDenise *d = amigachips_denise_new(AC_DENISE_8362);
+    return use_pins ? amigachips_denise_new_pins(part)
+                    : amigachips_denise_new(part);
+}
+
+static int run(const char *what)
+{
+    AmigaChipsDenise *d = make(AC_DENISE_8362);
+    int before = fails;
     uint16_t words[6] = { 0 };
     struct timespec t0, t1;
     double ms;
@@ -56,7 +65,7 @@ int main(void)
     uint32_t px;
     int ok;
 
-    printf("denise: a bitplane word in, sixteen pixels out\n");
+    printf("\n==== %s ====\n", what);
 
     printf("\none plane, two colours\n");
     amigachips_denise_write(d, R_COLOR00, 0x0000);      /* black */
@@ -141,7 +150,7 @@ int main(void)
         int part;
 
         for (part = AC_DENISE_SUPER; part <= AC_DENISE_LISA; part++) {
-            AmigaChipsDenise *o = amigachips_denise_new(part);
+            AmigaChipsDenise *o = make(part);
             uint32_t first;
             int same = 1;
             unsigned k;
@@ -167,6 +176,25 @@ int main(void)
     }
 
     amigachips_denise_free(d);
+    return fails - before;
+}
+
+int main(void)
+{
+    int core, pads;
+
+    printf("denise: a bitplane word in, sixteen pixels out\n");
+
+    /*
+     * BOTH WAYS ROUND, and the second is the PACKAGE: four bits a
+     * channel on an OCS or ECS Denise, eight on a Lisa, and a
+     * bidirectional data bus with no enable to read.
+     */
+    use_pins = 0;
+    core = run("the cores");
+    use_pins = 1;
+    pads = run("the parts, in their sockets");
+    printf("\ncore %d failure(s), pads %d failure(s)\n", core, pads);
     printf("\n%s: %d failure(s)\n", fails ? "FAILED" : "passed", fails);
     return fails ? 1 : 0;
 }

@@ -54,6 +54,12 @@ typedef struct {
 } AmigaChipsPaulaOps;
 
 AmigaChipsPaula *amigachips_paula_new(const AmigaChipsPaulaOps *ops);
+
+/* ...or the part in the socket: rtl/paula8364/paula8364_pins.sv,
+ * where D(0:15) is one bidirectional bus and POT(0:3) are the paddle
+ * pins the chip drives low to discharge and then releases to time. */
+AmigaChipsPaula *amigachips_paula_new_pins(const AmigaChipsPaulaOps *ops);
+int amigachips_paula_is_pins(const AmigaChipsPaula *p);
 void amigachips_paula_free(AmigaChipsPaula *p);
 void amigachips_paula_reset(AmigaChipsPaula *p);
 

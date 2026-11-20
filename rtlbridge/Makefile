@@ -56,6 +56,7 @@ MODELS_L := cia ciapins kbd kbdpins akiko akikoio akikocd akikodec \
             akikomem akikoi2s paulaint paulapots paulafloppy paulauart \
             blitter copper bpldma bpldmaocs dmaslots sprdma ptrdma \
             alice agnusecs agnusfat denisesuper deniselisa paulachip \
+            paulapins denisepins dsuperpins dlisapins \
             beam beamecs desprites depri despritesocs depriocs \
             debpl debplaga demouse declx declxocs \
             colortable colortableocs denise amber amberpins gayle gaylepins \
@@ -87,8 +88,9 @@ MOD_mobo := fatgary ramsey fatgarypins ramseypins
 MOD_agnusdma := bpldma bpldmaocs dmaslots sprdma ptrdma
 MOD_beam := beam beamecs
 MOD_agnus := alice agnusecs agnusfat
-MOD_denise := denise denisesuper deniselisa
-MOD_paula := paulachip
+MOD_denise := denise denisesuper deniselisa \
+              denisepins dsuperpins dlisapins
+MOD_paula := paulachip paulapins
 MOD_buster := buster superbuster busterpins sbusterpins
 MOD_gayle := gayle gayle600 gaylepins
 MOD_bridgette := bridgette bridgefn
@@ -190,6 +192,16 @@ SRC_paulachip := $(RTL)/rtl/paula8364/paula8364.sv \
                  $(RTL)/rtl/paula8364/paula_audio_channel.sv \
                  $(RTL)/rtl/paula8364/paula_dmal.sv \
                  $(RTL)/rtl/paula8364/paula_precomp.sv
+
+TOP_paulapins := paula8364_pins_wrap
+SRC_paulapins := $(BUILD)/pinwrap/paula8364_pins_wrap.sv \
+                 $(RTL)/rtl/paula8364/paula8364_pins.sv \
+                 $(SRC_paulachip)
+
+$(BUILD)/pinwrap/paula8364_pins_wrap.sv: \
+		$(RTL)/rtl/paula8364/paula8364_pins.sv mkpinwrap.py
+	@mkdir -p $(dir $@)
+	python3 mkpinwrap.py --tri1 $< paula8364_pins $@
 
 TOP_paulaint := paula_int
 SRC_paulaint := $(RTL)/rtl/paula8364/paula_int.sv
@@ -295,6 +307,36 @@ PFX_deniselisa := Vdenise_lisa_chip
 # colour table is -- 64-bit shifters and BPLCON4's palette offsets are
 # the superset, and a guest that never writes them gets the older
 # behaviour anyway.
+# ...and all three parts in their sockets.
+TOP_denisepins := denise8362_pins_wrap
+SRC_denisepins := $(BUILD)/pinwrap/denise8362_pins_wrap.sv \
+                  $(RTL)/rtl/denise8362/denise8362_pins.sv $(DENISE_SUB)
+
+$(BUILD)/pinwrap/denise8362_pins_wrap.sv: \
+		$(RTL)/rtl/denise8362/denise8362_pins.sv mkpinwrap.py
+	@mkdir -p $(dir $@)
+	python3 mkpinwrap.py --tri1 $< denise8362_pins $@
+
+TOP_dsuperpins := denise_super_pins_wrap
+SRC_dsuperpins := $(BUILD)/pinwrap/denise_super_pins_wrap.sv \
+                  $(RTL)/rtl/denise8362/denise_super_pins.sv \
+                  $(RTL)/rtl/denise8362/denise_super.sv $(DENISE_SUB)
+
+$(BUILD)/pinwrap/denise_super_pins_wrap.sv: \
+		$(RTL)/rtl/denise8362/denise_super_pins.sv mkpinwrap.py
+	@mkdir -p $(dir $@)
+	python3 mkpinwrap.py --tri1 $< denise_super_pins $@
+
+TOP_dlisapins := denise_lisa_pins_wrap
+SRC_dlisapins := $(BUILD)/pinwrap/denise_lisa_pins_wrap.sv \
+                 $(RTL)/rtl/denise8362/denise_lisa_pins.sv \
+                 $(RTL)/rtl/denise8362/denise_lisa.sv $(DENISE_SUB)
+
+$(BUILD)/pinwrap/denise_lisa_pins_wrap.sv: \
+		$(RTL)/rtl/denise8362/denise_lisa_pins.sv mkpinwrap.py
+	@mkdir -p $(dir $@)
+	python3 mkpinwrap.py --tri1 $< denise_lisa_pins $@
+
 TOP_desprites := denise_sprites
 SRC_desprites := $(RTL)/rtl/denise8362/denise_sprites.sv
 GEN_desprites := -GWIDTH=64

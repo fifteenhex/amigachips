@@ -65,15 +65,14 @@ static void dsk_write(void *o, uint16_t v)
 {
 }
 
-int main(void)
+static int run(const char *what, AmigaChipsPaula *p)
 {
-    AmigaChipsPaulaOps ops = { aud_fetch, dsk_read, dsk_write, NULL };
-    AmigaChipsPaula *p = amigachips_paula_new(&ops);
     struct timespec t0, t1;
     double ms;
     int oe;
+    int before = fails;
 
-    printf("the whole of Paula, through her pins\n");
+    printf("\n==== %s ====\n", what);
 
     printf("\nan interrupt comes out of the IPL pins\n");
     ckx("nothing is pending to begin with", amigachips_paula_ipl(p), 0);
@@ -134,6 +133,24 @@ int main(void)
     ck("a frame costs less than a frame is worth", ms < 20.0);
 
     amigachips_paula_free(p);
+    return fails - before;
+}
+
+int main(void)
+{
+    AmigaChipsPaulaOps ops = { aud_fetch, dsk_read, dsk_write, NULL };
+    int core, pads;
+
+    printf("the whole of Paula, through her pins\n");
+
+    /*
+     * BOTH WAYS ROUND. The second one really is through her pins:
+     * D(0:15) is a bidirectional bus there, so a register read has to
+     * be taken off the wire rather than from an enable.
+     */
+    core = run("the core", amigachips_paula_new(&ops));
+    pads = run("the part, in her socket", amigachips_paula_new_pins(&ops));
+    printf("\ncore %d failure(s), pads %d failure(s)\n", core, pads);
     printf("\n%s: %d failure(s)\n", fails ? "FAILED" : "passed", fails);
     return fails ? 1 : 0;
 }

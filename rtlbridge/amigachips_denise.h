@@ -50,6 +50,13 @@ typedef struct AmigaChipsDenise AmigaChipsDenise;
 #define AC_DENISE_LISA   2
 
 AmigaChipsDenise *amigachips_denise_new(int part);
+
+/* ...or the same three parts in their sockets: D(0:15) is one
+ * bidirectional bus, and the colour comes out as PINS -- four bits a
+ * channel on an OCS or ECS Denise, eight on a Lisa, which is what the
+ * package carries whatever the core computed. */
+AmigaChipsDenise *amigachips_denise_new_pins(int part);
+int amigachips_denise_is_pins(const AmigaChipsDenise *d);
 void amigachips_denise_free(AmigaChipsDenise *d);
 void amigachips_denise_reset(AmigaChipsDenise *d);
 
