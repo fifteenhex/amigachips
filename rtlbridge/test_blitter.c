@@ -194,6 +194,40 @@ int main(void)
     ck("and one write per word of D", writes == 32);
     printf("       reads=%u writes=%u\n", reads, writes);
 
+    /* ---- A LINE BLIT ------------------------------------------------- */
+    //
+    // BLTCON1's bit 0 turns the blitter into a Bresenham line drawer,
+    // and almost every field means something else while it is set:
+    // the width in BLTSIZE is ignored, the height is a PIXEL COUNT,
+    // BLTAPT is the error accumulator and the fill bits are the
+    // octant. An emulator that ran a line blit as a block blit
+    // scribbles over memory -- which is why qemu-amiga kept its own C
+    // line drawer until this was checked here.
+    printf("\na LINE blit draws a line, and ignores the width\n");
+    memset(mem, 0, sizeof(mem));
+    amigachips_blitter_write(b, R_BLTADAT, 0x8000);   /* the pixel */
+    amigachips_blitter_write(b, R_BLTBDAT, 0xffff);   /* the pattern */
+    amigachips_blitter_write(b, R_BLTAFWM, 0xffff);
+    amigachips_blitter_write(b, R_BLTALWM, 0xffff);
+    amigachips_blitter_write(b, R_BLTAMOD, 0);
+    amigachips_blitter_write(b, R_BLTBMOD, 0);
+    amigachips_blitter_write(b, R_BLTCMOD, 0);
+    amigachips_blitter_write(b, R_BLTDMOD, 0);
+    amigachips_blitter_write(b, R_BLTAPTH, 0);
+    amigachips_blitter_write(b, R_BLTAPTH + 2, 0);
+    ptr(b, R_BLTCPTH, 0x100);
+    ptr(b, R_BLTDPTH, 0x100);
+    amigachips_blitter_write(b, R_BLTCON0, 0x0f00 | 0xca);  /* cookie cut */
+    amigachips_blitter_write(b, R_BLTCON1, 0x0001 | 0x0010); /* LINE|SUD */
+    amigachips_blitter_write(b, R_BLTSIZE, (4 << 6) | 2);
+    amigachips_blitter_run(b, 100000);
+    ck("the line blit finished", !amigachips_blitter_busy(b));
+    printf("       the first word is %04x\n", mem[0x80]);
+    ck("four pixels, left to right", (mem[0x80] & 0xf000) == 0xf000);
+    ck("and nothing past them", (mem[0x80] & 0x0fff) == 0);
+    ck("and nothing in the next word -- the width is ignored",
+       mem[0x81] == 0);
+
     amigachips_blitter_free(b);
     printf("\n%s: %d failure(s)\n", fails ? "FAILED" : "passed", fails);
     return fails ? 1 : 0;

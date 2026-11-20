@@ -37,10 +37,14 @@
 // so that a copy whose source and destination overlap can be done in
 // whichever direction does not eat its own tail.
 //
-// WHAT IS NOT IMPLEMENTED HERE: line mode (BLTCON1 LINE), which
-// repurposes the blitter as a Bresenham line drawer, and fill mode
-// (EFE/IFE/FCI). Both are recorded as gaps in doc/agnus8367.md. The
-// registers are stored and read back; the modes do nothing.
+// LINE MODE AND FILL MODE ARE BOTH HERE. They were not, once, and
+// this comment said so for longer than it was true -- long enough
+// that an emulator wiring this core in read it and kept its own C
+// line drawer. Line mode is BLTCON1 bit 0 and repurposes almost every
+// other field (see the notes on SING, SUL and SUD below); fill is
+// EFE, IFE and FCI, and runs after the minterm. Both have their own
+// sections in doc/agnus8367.md and their own checks in
+// tb/tb_agnus_blitter.cpp.
 //
 // SPDX-License-Identifier: GPL-2.0-only
 // Copyright (C) 2026 amigachips contributors
