@@ -16,6 +16,7 @@
  * Copyright (C) 2026 amigachips contributors
  */
 #include "amigachips_deniseio.h"
+#include "amigachips_models.h"
 
 #include "Vdenise_mouse.h"
 #include "Vdenise_collision.h"
@@ -82,7 +83,7 @@ AmigaChipsDeniseIo *amigachips_deniseio_new(int aga)
     if (!d) {
         return NULL;
     }
-    d->mouse = new Vdenise_mouse;
+    d->mouse = AC_NEW(Vdenise_mouse);
     d->mouse->clk = 0;
     d->mouse->rst = 1;
     d->mouse->we = 0;
@@ -93,7 +94,7 @@ AmigaChipsDeniseIo *amigachips_deniseio_new(int aga)
     d->mouse->eval();
 
     if (aga) {
-        d->clx = new Vdenise_collision;
+        d->clx = AC_NEW(Vdenise_collision);
         d->clx->clk = 0;
         d->clx->rst = 1;
         d->clx->we = 0;
@@ -105,7 +106,7 @@ AmigaChipsDeniseIo *amigachips_deniseio_new(int aga)
         d->clx->dblpf = 0;
         d->clx->eval();
     } else {
-        d->clx6 = new Vdenise_collision_ocs;
+        d->clx6 = AC_NEW(Vdenise_collision_ocs);
         d->clx6->clk = 0;
         d->clx6->rst = 1;
         d->clx6->we = 0;

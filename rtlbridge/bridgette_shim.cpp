@@ -17,6 +17,7 @@
  * Copyright (C) 2026 amigachips contributors
  */
 #include "amigachips_bridgette.h"
+#include "amigachips_models.h"
 
 #include "Vbridgette_8242.h"
 #include "Vbridgette_8242_pins_wrap.h"
@@ -135,7 +136,7 @@ AmigaChipsBridgette *amigachips_bridgette_new(void)
     if (!b) {
         return NULL;
     }
-    b->fn = new Vbridgette;
+    b->fn = AC_NEW(Vbridgette);
     b->fn->as_n = 1;
     b->fn->rw = 1;
     b->fn->siz = 0;
@@ -145,7 +146,7 @@ AmigaChipsBridgette *amigachips_bridgette_new(void)
     b->fn->chip_din = 0;
     b->fn->eval();
 
-    b->top = new Vbridgette_8242;
+    b->top = AC_NEW(Vbridgette_8242);
     b->top->pd_in = 0;
     b->top->cd_in = 0;
     b->top->xd_in = 0;
@@ -161,7 +162,7 @@ AmigaChipsBridgette *amigachips_bridgette_new_pins(void)
     if (!b) {
         return NULL;
     }
-    b->fnp = new Vbridgette_pins_wrap;
+    b->fnp = AC_NEW(Vbridgette_pins_wrap);
     b->fnp->as_n = 1;
     b->fnp->rw = 1;
     b->fnp->siz = 0;
@@ -171,7 +172,7 @@ AmigaChipsBridgette *amigachips_bridgette_new_pins(void)
     vec_put(b->fnp->host_oe, 0, 48, 0);
     b->fnp->eval();
 
-    b->topp = new Vbridgette_8242_pins_wrap;
+    b->topp = AC_NEW(Vbridgette_8242_pins_wrap);
     vec_put(b->topp->host_drv, 0, 32, 0);
     vec_put(b->topp->host_oe, 0, 32, 0);
     vec_put(b->topp->host_drv, 32, 32, 0);

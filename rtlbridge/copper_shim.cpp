@@ -23,6 +23,7 @@
  * Copyright (C) 2026 amigachips contributors
  */
 #include "amigachips_copper.h"
+#include "amigachips_models.h"
 
 #include "Vagnus_copper.h"
 #include "verilated.h"
@@ -77,7 +78,7 @@ AmigaChipsCopper *amigachips_copper_new(const AmigaChipsCopperOps *ops)
         return NULL;
     }
     c->ops = *ops;
-    c->top = new Vagnus_copper;
+    c->top = AC_NEW(Vagnus_copper);
     c->top->clk = 0;
     c->top->rst = 1;
     c->top->we = 0;

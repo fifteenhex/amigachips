@@ -25,6 +25,7 @@
  * Copyright (C) 2026 amigachips contributors
  */
 #include "amigachips_paulauart.h"
+#include "amigachips_models.h"
 
 #include "Vpaula_uart.h"
 #include "verilated.h"
@@ -163,7 +164,7 @@ AmigaChipsPaulaUart *amigachips_paulauart_new(
         return NULL;
     }
     u->ops = *ops;
-    u->top = new Vpaula_uart;
+    u->top = AC_NEW(Vpaula_uart);
     u->top->clk = 0;
     u->top->rst = 1;
     u->top->cck = 0;

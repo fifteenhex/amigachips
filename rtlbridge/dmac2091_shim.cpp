@@ -29,6 +29,7 @@
  * Copyright (C) 2026 amigachips contributors
  */
 #include "amigachips_dmac2091.h"
+#include "amigachips_models.h"
 
 #include "Vdmac_2091.h"
 #include "Vdmac_pins_wrap.h"
@@ -194,7 +195,7 @@ AmigaChipsDmac2091 *amigachips_dmac2091_new(const AmigaChipsDmac2091Ops *ops)
         return NULL;
     }
     d->ops = *ops;
-    d->top = new Vdmac_2091;
+    d->top = AC_NEW(Vdmac_2091);
     d->top->clk = 0;
     DMAC(d, rst) = 1;
     d->top->addr = 0;
@@ -221,7 +222,7 @@ amigachips_dmac2091_new_pins(const AmigaChipsDmac2091Ops *ops)
         return NULL;
     }
     d->ops = *ops;
-    d->pins = new Vdmac_pins_wrap;
+    d->pins = AC_NEW(Vdmac_pins_wrap);
     d->pins->host_drv = 0;
     d->pins->host_oe = 0;       /* every bus released */
     d->pins->clk = 0;

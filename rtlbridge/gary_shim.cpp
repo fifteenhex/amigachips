@@ -11,6 +11,7 @@
  * Copyright (C) 2026 amigachips contributors
  */
 #include "amigachips_gary.h"
+#include "amigachips_models.h"
 
 #include "Vgary5719.h"
 #include "Vgary5719_pins_wrap.h"
@@ -111,7 +112,7 @@ AmigaChipsGary *amigachips_gary_new(void)
     if (!g) {
         return NULL;
     }
-    g->top = new Vgary5719;
+    g->top = AC_NEW(Vgary5719);
     gary_init(g->top);
     return g;
 }
@@ -124,7 +125,7 @@ AmigaChipsGary *amigachips_gary_new_pins(void)
     if (!g) {
         return NULL;
     }
-    g->pins = new Vgary5719_pins_wrap;
+    g->pins = AC_NEW(Vgary5719_pins_wrap);
     g->pins->host_drv = 0;
     g->pins->host_oe = 0;       /* this part has no inout at all */
     gary_init(g->pins);

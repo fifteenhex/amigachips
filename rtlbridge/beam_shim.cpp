@@ -17,6 +17,7 @@
  * Copyright (C) 2026 amigachips contributors
  */
 #include "amigachips_beam.h"
+#include "amigachips_models.h"
 
 #include "Vagnus_beam.h"
 #include "Vagnus_beam_ecs.h"
@@ -85,10 +86,10 @@ AmigaChipsBeam *amigachips_beam_new(int ecs)
         return NULL;
     }
     if (ecs) {
-        b->ecs = new Vagnus_beam_ecs;
+        b->ecs = AC_NEW(Vagnus_beam_ecs);
         init(b->ecs);
     } else {
-        b->ocs = new Vagnus_beam;
+        b->ocs = AC_NEW(Vagnus_beam);
         init(b->ocs);
     }
     amigachips_beam_reset(b);

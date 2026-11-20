@@ -48,6 +48,7 @@
  * Copyright (C) 2026 amigachips contributors
  */
 #include "amigachips_cia.h"
+#include "amigachips_models.h"
 
 #include "Vcia8520.h"
 #include "Vcia8520_pins_wrap.h"
@@ -228,7 +229,7 @@ AmigaChipsCia *amigachips_cia_new(void)
     if (!c) {
         return NULL;
     }
-    c->top = new Vcia8520;
+    c->top = AC_NEW(Vcia8520);
     Vcia8520 *t = c->top;
 
     t->clk = 0;
@@ -258,7 +259,7 @@ AmigaChipsCia *amigachips_cia_new_pins(void)
     if (!c) {
         return NULL;
     }
-    c->pins = new Vcia8520_pins_wrap;
+    c->pins = AC_NEW(Vcia8520_pins_wrap);
     Vcia8520_pins_wrap *t = c->pins;
 
     t->clk = 0;

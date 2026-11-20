@@ -708,7 +708,7 @@ SRC_dmac := $(RTL)/rtl/dmac/dmac.sv \
             $(RTL)/rtl/dmac/dmac_a3000.sv
 
 LIB     := $(BUILD)/libamigachips.a
-SHIMS   := $(foreach c,$(SHIMS_L),$(BUILD)/$(c)_shim.o)
+SHIMS   := $(foreach c,$(SHIMS_L),$(BUILD)/$(c)_shim.o) $(BUILD)/models.o
 
 # THE CLASS NAME, which is not always V<top module>: the same module
 # built with different parameters is a different model and goes in its
@@ -741,8 +741,17 @@ $(BUILD)/$(1)/$(call pfx,$(1)).h: $(SRC_$(1)) Makefile
 endef
 $(foreach m,$(MODELS_L),$(eval $(call MODEL_rule,$(m))))
 
+# THE CENSUS, which is not a chip: see amigachips_models.h. Every
+# shim notes the model it builds, and a host that sets
+# AMIGACHIPS_TRACE gets the list -- which is how `make census`
+# measures what qemu-amiga actually reaches.
+$(BUILD)/models.o: models.cpp amigachips_models.h
+	@mkdir -p $(BUILD)
+	$(CXX) $(CXXFLAGS) -I. -c $< -o $@
+
 define SHIM_rule
-$(BUILD)/$(1)_shim.o: $(1)_shim.cpp amigachips_$(1).h $(call modhdrs,$(1))
+$(BUILD)/$(1)_shim.o: $(1)_shim.cpp amigachips_$(1).h amigachips_models.h \
+		$(call modhdrs,$(1))
 	$(CXX) $(CXXFLAGS) -I. $(call modincs,$(1)) -I$(VINC) -I$(VINC)/vltstd \
 		-c $$< -o $$@
 endef
@@ -789,6 +798,13 @@ survey:
 # $(SRC_cia) and the generated pad wrapper are all expanded here.
 print-%:
 	@echo '$($*)'
+
+# THE CENSUS: how many of these models does the EMULATOR build? That
+# is not what `survey` counts -- see census.sh and
+# amigachips_models.h.
+.PHONY: census
+census:
+	@./census.sh
 
 # THE PAD LAYERS, all of them, driven from C: padcheck.sh generates a
 # host-side driver per layer and reports how many of each chip's pins

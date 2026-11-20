@@ -18,6 +18,7 @@
  * Copyright (C) 2026 amigachips contributors
  */
 #include "amigachips_desprites.h"
+#include "amigachips_models.h"
 
 #include "Vdenise_sprites.h"
 #include "Vdenise_priority.h"
@@ -158,13 +159,13 @@ AmigaChipsDeSprites *amigachips_desprites_new(int aga)
         return NULL;
     }
     if (aga) {
-        d->spr = new Vdenise_sprites;
-        d->pri = new Vdenise_priority;
+        d->spr = AC_NEW(Vdenise_sprites);
+        d->pri = AC_NEW(Vdenise_priority);
         init_spr(d->spr);
         init_pri(d->pri);
     } else {
-        d->spr6 = new Vdenise_sprites_ocs;
-        d->pri6 = new Vdenise_priority_ocs;
+        d->spr6 = AC_NEW(Vdenise_sprites_ocs);
+        d->pri6 = AC_NEW(Vdenise_priority_ocs);
         init_spr(d->spr6);
         init_pri(d->pri6);
     }

@@ -15,6 +15,7 @@
  * Copyright (C) 2026 amigachips contributors
  */
 #include "amigachips_buster.h"
+#include "amigachips_models.h"
 
 #include "Vbuster.h"
 #include "Vsuperbuster.h"
@@ -204,10 +205,10 @@ AmigaChipsBuster *amigachips_buster_new(int part)
         return NULL;
     }
     if (part == AC_BUSTER_Z3) {
-        b->z3 = new Vsuperbuster;
+        b->z3 = AC_NEW(Vsuperbuster);
         buster_init_z3(b->z3);
     } else {
-        b->z2 = new Vbuster;
+        b->z2 = AC_NEW(Vbuster);
         buster_init_z2(b->z2);
     }
     amigachips_buster_reset(b);
@@ -229,12 +230,12 @@ AmigaChipsBuster *amigachips_buster_new_pins(int part)
         return NULL;
     }
     if (part == AC_BUSTER_Z3) {
-        b->z3p = new Vsuperbuster_pins_wrap;
+        b->z3p = AC_NEW(Vsuperbuster_pins_wrap);
         b->z3p->host_drv = 0;
         b->z3p->host_oe = 0;
         buster_init_z3(b->z3p);
     } else {
-        b->z2p = new Vbuster_pins_wrap;
+        b->z2p = AC_NEW(Vbuster_pins_wrap);
         b->z2p->host_drv = 0;
         b->z2p->host_oe = 0;
         buster_init_z2(b->z2p);

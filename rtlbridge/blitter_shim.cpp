@@ -16,6 +16,7 @@
  * Copyright (C) 2026 amigachips contributors
  */
 #include "amigachips_blitter.h"
+#include "amigachips_models.h"
 
 #include "Vagnus_blitter.h"
 #include "verilated.h"
@@ -73,7 +74,7 @@ AmigaChipsBlitter *amigachips_blitter_new(const AmigaChipsBlitterOps *ops)
         return NULL;
     }
     b->ops = *ops;
-    b->top = new Vagnus_blitter;
+    b->top = AC_NEW(Vagnus_blitter);
     b->top->clk = 0;
     b->top->rst = 1;
     b->top->we = 0;

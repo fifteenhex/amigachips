@@ -21,6 +21,7 @@
  * Copyright (C) 2026 amigachips contributors
  */
 #include "amigachips_colortable.h"
+#include "amigachips_models.h"
 
 #include "Vdenise_colortable.h"
 #include "Vdenise_colortable_ocs.h"
@@ -109,10 +110,10 @@ AmigaChipsColorTable *amigachips_colortable_new(int aga)
         return NULL;
     }
     if (aga) {
-        c->top = new Vdenise_colortable;
+        c->top = AC_NEW(Vdenise_colortable);
         init(c->top);
     } else {
-        c->ocs = new Vdenise_colortable_ocs;
+        c->ocs = AC_NEW(Vdenise_colortable_ocs);
         init(c->ocs);
     }
     amigachips_colortable_reset(c);

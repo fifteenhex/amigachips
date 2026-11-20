@@ -10,6 +10,7 @@
  * Copyright (C) 2026 amigachips contributors
  */
 #include "amigachips_paulapots.h"
+#include "amigachips_models.h"
 
 #include "Vpaula_pots.h"
 #include "verilated.h"
@@ -38,7 +39,7 @@ AmigaChipsPaulaPots *amigachips_paulapots_new(void)
     if (!p) {
         return NULL;
     }
-    p->top = new Vpaula_pots;
+    p->top = AC_NEW(Vpaula_pots);
     p->top->clk = 0;
     p->top->rst = 1;
     p->top->we = 0;

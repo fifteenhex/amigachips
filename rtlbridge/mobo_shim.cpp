@@ -17,6 +17,7 @@
  * Copyright (C) 2026 amigachips contributors
  */
 #include "amigachips_mobo.h"
+#include "amigachips_models.h"
 
 #include "Vfatgary.h"
 #include "Vramsey.h"
@@ -236,8 +237,8 @@ AmigaChipsMobo *amigachips_mobo_new(void)
     if (!m) {
         return NULL;
     }
-    m->gary = new Vfatgary;
-    m->ramsey = new Vramsey;
+    m->gary = AC_NEW(Vfatgary);
+    m->ramsey = AC_NEW(Vramsey);
     gary_init1(m->gary);
     m->gary->din = 0;
     ramsey_init1(m->ramsey);
@@ -254,8 +255,8 @@ AmigaChipsMobo *amigachips_mobo_new_pins(void)
     if (!m) {
         return NULL;
     }
-    m->garyp = new Vfatgary_pins_wrap;
-    m->ramseyp = new Vramsey_pins_wrap;
+    m->garyp = AC_NEW(Vfatgary_pins_wrap);
+    m->ramseyp = AC_NEW(Vramsey_pins_wrap);
     m->garyp->host_drv = 0;
     m->garyp->host_oe = 0;
     m->ramseyp->host_drv = 0;

@@ -9,6 +9,7 @@
  * Copyright (C) 2026 amigachips contributors
  */
 #include "amigachips_budgie.h"
+#include "amigachips_models.h"
 
 #include "Vbudgie.h"
 #include "Vbudgie_xbus.h"
@@ -116,7 +117,7 @@ AmigaChipsBudgie *amigachips_budgie_new(void)
     if (!b) {
         return NULL;
     }
-    b->top = new Vbudgie;
+    b->top = AC_NEW(Vbudgie);
     b->top->a = 0;
     b->top->as_n = 1;
     b->top->bgack_n = 1;
@@ -134,7 +135,7 @@ AmigaChipsBudgie *amigachips_budgie_new(void)
     b->top->eval();
 
     /* The bus bridge has no state either: strobes in, strobes out. */
-    b->xbus = new Vbudgie_xbus;
+    b->xbus = AC_NEW(Vbudgie_xbus);
     b->xbus->as_n = 1;
     b->xbus->ds_n = 1;
     b->xbus->rw = 1;
@@ -147,7 +148,7 @@ AmigaChipsBudgie *amigachips_budgie_new(void)
     b->xbus->eval();
 
     /* The clock tree does, and its clock is OSC itself. */
-    b->clocks = new Vbudgie_clocks;
+    b->clocks = AC_NEW(Vbudgie_clocks);
     b->clocks->clk = 0;
     b->clocks->rst = 1;
     b->clocks->xclken_n = 1;
@@ -163,7 +164,7 @@ AmigaChipsBudgie *amigachips_budgie_new_pins(void)
     if (!b) {
         return NULL;
     }
-    b->pins = new Vbudgie_pins_wrap;
+    b->pins = AC_NEW(Vbudgie_pins_wrap);
     bg_put(b->pins->host_drv, 0, 80, 0);
     bg_put(b->pins->host_oe, 0, 80, 0);
     b->pins->osc = 0;

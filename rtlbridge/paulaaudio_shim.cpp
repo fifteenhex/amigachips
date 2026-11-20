@@ -20,6 +20,7 @@
  * Copyright (C) 2026 amigachips contributors
  */
 #include "amigachips_paulaaudio.h"
+#include "amigachips_models.h"
 
 #include "Vpaula_audio.h"
 #include "verilated.h"
@@ -66,7 +67,7 @@ AmigaChipsPaulaAudio *amigachips_paulaaudio_new(
         return NULL;
     }
     a->ops = *ops;
-    a->top = new Vpaula_audio;
+    a->top = AC_NEW(Vpaula_audio);
     a->top->clk = 0;
     a->top->rst = 1;
     a->top->cck = 0;

@@ -12,6 +12,7 @@
  * Copyright (C) 2026 amigachips contributors
  */
 #include "amigachips_debpl.h"
+#include "amigachips_models.h"
 
 #include "Vdenise_bitplanes.h"
 #include "Vdenise_bitplanes_aga.h"
@@ -75,10 +76,10 @@ AmigaChipsDeBpl *amigachips_debpl_new(int aga)
         return NULL;
     }
     if (aga) {
-        d->aga = new Vdenise_bitplanes_aga;
+        d->aga = AC_NEW(Vdenise_bitplanes_aga);
         init(d->aga);
     } else {
-        d->ocs = new Vdenise_bitplanes;
+        d->ocs = AC_NEW(Vdenise_bitplanes);
         init(d->ocs);
     }
     amigachips_debpl_reset(d);

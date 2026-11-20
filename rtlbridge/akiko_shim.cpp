@@ -16,6 +16,7 @@
  * Copyright (C) 2026 amigachips contributors
  */
 #include "amigachips_akiko.h"
+#include "amigachips_models.h"
 
 #include "Vakiko.h"
 #include "Vakiko_io.h"
@@ -174,7 +175,7 @@ AmigaChipsAkiko *amigachips_akiko_new(void)
     if (!a) {
         return NULL;
     }
-    a->top = new Vakiko;
+    a->top = AC_NEW(Vakiko);
     a->top->clk = 0;
     a->top->rst = 1;
     a->top->as_n = 1;
@@ -186,7 +187,7 @@ AmigaChipsAkiko *amigachips_akiko_new(void)
     a->top->scl_in = 1;
     a->top->eval();
 
-    a->io = new Vakiko_io;
+    a->io = AC_NEW(Vakiko_io);
     a->io->clk = 0;
     a->io->rst = 1;
     a->io->addr = 0;
@@ -202,7 +203,7 @@ AmigaChipsAkiko *amigachips_akiko_new(void)
     a->io->int_set = 0;
     a->io->eval();
 
-    a->cd = new Vakiko_cd;
+    a->cd = AC_NEW(Vakiko_cd);
     a->cd->clk = 0;
     a->cd->rst = 1;
     a->cd->addr = 0;
@@ -216,7 +217,7 @@ AmigaChipsAkiko *amigachips_akiko_new(void)
     a->cd->sub_scor = 0;
     a->cd->eval();
 
-    a->dec = new Vakiko_decode;
+    a->dec = AC_NEW(Vakiko_decode);
     a->dec->clk = 0;
     a->dec->rst = 1;
     a->dec->a = 0;
@@ -235,7 +236,7 @@ AmigaChipsAkiko *amigachips_akiko_new(void)
     /* the memory controller has no clock at all: it is strobes in and
      * strobes out, which is what a DRAM controller of this generation
      * is */
-    a->mem = new Vakiko_mem;
+    a->mem = AC_NEW(Vakiko_mem);
     a->mem->as_n = 1;
     a->mem->rw = 1;
     a->mem->siz = 0;
@@ -252,7 +253,7 @@ AmigaChipsAkiko *amigachips_akiko_new(void)
     a->mem->ram_din = 0;
     a->mem->eval();
 
-    a->i2s = new Vakiko_i2s;
+    a->i2s = AC_NEW(Vakiko_i2s);
     a->i2s->clk = 0;
     a->i2s->rst = 1;
     a->i2s->left = 0;
@@ -272,7 +273,7 @@ AmigaChipsAkiko *amigachips_akiko_new_pins(void)
     if (!a) {
         return NULL;
     }
-    a->pins = new Vakiko_pins_wrap;
+    a->pins = AC_NEW(Vakiko_pins_wrap);
     ak_put(a->pins->host_drv, 0, 85, 0);
     ak_put(a->pins->host_oe, 0, 85, 0);
     a->pins->clk = 0;

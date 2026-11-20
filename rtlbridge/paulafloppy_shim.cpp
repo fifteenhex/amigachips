@@ -18,6 +18,7 @@
  * Copyright (C) 2026 amigachips contributors
  */
 #include "amigachips_paulafloppy.h"
+#include "amigachips_models.h"
 
 #include "Vpaula_floppy.h"
 #include "verilated.h"
@@ -100,7 +101,7 @@ AmigaChipsPaulaFloppy *amigachips_paulafloppy_new(
         return NULL;
     }
     f->ops = *ops;
-    f->top = new Vpaula_floppy;
+    f->top = AC_NEW(Vpaula_floppy);
     f->top->clk = 0;
     f->top->rst = 1;
     f->top->cck = 0;

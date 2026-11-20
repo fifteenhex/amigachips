@@ -16,6 +16,7 @@
  * Copyright (C) 2026 amigachips contributors
  */
 #include "amigachips_paulaint.h"
+#include "amigachips_models.h"
 
 #include "Vpaula_int.h"
 #include "verilated.h"
@@ -44,7 +45,7 @@ AmigaChipsPaulaInt *amigachips_paulaint_new(void)
     if (!p) {
         return NULL;
     }
-    p->top = new Vpaula_int;
+    p->top = AC_NEW(Vpaula_int);
     p->top->clk = 0;
     p->top->rst = 1;
     p->top->we = 0;

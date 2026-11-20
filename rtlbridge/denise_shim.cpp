@@ -12,6 +12,7 @@
  * Copyright (C) 2026 amigachips contributors
  */
 #include "amigachips_denise.h"
+#include "amigachips_models.h"
 
 #include "Vdenise8362.h"
 #include "Vdenise8362_pins_wrap.h"
@@ -180,13 +181,13 @@ AmigaChipsDenise *amigachips_denise_new(int part)
     }
     switch (part) {
     case AC_DENISE_SUPER:
-        d->super = new Vdenise_super_chip;
+        d->super = AC_NEW(Vdenise_super_chip);
         d->super->din = 0;
         d->super->ext_blank = 0;
         init_common(d->super);
         break;
     case AC_DENISE_LISA:
-        d->lisa = new Vdenise_lisa_chip;
+        d->lisa = AC_NEW(Vdenise_lisa_chip);
         /* the 32-bit path and the option straps are Lisa's alone */
         d->lisa->din = 0;
         d->lisa->din_hi = 0;
@@ -196,7 +197,7 @@ AmigaChipsDenise *amigachips_denise_new(int part)
         init_common(d->lisa);
         break;
     default:
-        d->top = new Vdenise8362;
+        d->top = AC_NEW(Vdenise8362);
         d->top->din = 0;
         d->top->din_hi = 0;
         d->top->wide = 0;
@@ -217,14 +218,14 @@ AmigaChipsDenise *amigachips_denise_new_pins(int part)
     }
     switch (part) {
     case AC_DENISE_SUPER:
-        d->superp = new Vdenise_super_pins_wrap;
+        d->superp = AC_NEW(Vdenise_super_pins_wrap);
         d->superp->host_drv = 0;
         d->superp->host_oe = 0;
         d->superp->ext_blank = 0;
         init_common(d->superp);
         break;
     case AC_DENISE_LISA:
-        d->lisap = new Vdenise_lisa_pins_wrap;
+        d->lisap = AC_NEW(Vdenise_lisa_pins_wrap);
         d->lisap->host_drv = 0;
         d->lisap->host_oe = 0;
         d->lisap->d_hi = 0;
@@ -234,7 +235,7 @@ AmigaChipsDenise *amigachips_denise_new_pins(int part)
         init_common(d->lisap);
         break;
     default:
-        d->topp = new Vdenise8362_pins_wrap;
+        d->topp = AC_NEW(Vdenise8362_pins_wrap);
         d->topp->host_drv = 0;
         d->topp->host_oe = 0;
         init_common(d->topp);

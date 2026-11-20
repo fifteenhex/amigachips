@@ -15,6 +15,7 @@
  * Copyright (C) 2026 amigachips contributors
  */
 #include "amigachips_amber.h"
+#include "amigachips_models.h"
 
 #include "Vamber.h"
 #include "Vamber_pins_wrap.h"
@@ -118,7 +119,7 @@ AmigaChipsAmber *amigachips_amber_new(void)
     if (!a) {
         return NULL;
     }
-    a->top = new Vamber;
+    a->top = AC_NEW(Vamber);
     amber_init(a->top);
     amigachips_amber_reset(a);
     return a;
@@ -131,7 +132,7 @@ AmigaChipsAmber *amigachips_amber_new_pins(void)
     if (!a) {
         return NULL;
     }
-    a->pins = new Vamber_pins_wrap;
+    a->pins = AC_NEW(Vamber_pins_wrap);
     a->pins->host_drv = 0;
     a->pins->host_oe = 0;       /* no inout on this part */
     amber_init(a->pins);

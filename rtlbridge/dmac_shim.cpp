@@ -29,6 +29,7 @@
  * Copyright (C) 2026 amigachips contributors
  */
 #include "amigachips_dmac.h"
+#include "amigachips_models.h"
 
 #include "Vdmac_a3000.h"
 #include "verilated.h"
@@ -125,7 +126,7 @@ AmigaChipsDmac *amigachips_dmac_new(const AmigaChipsDmacOps *ops)
         return NULL;
     }
     d->ops = *ops;
-    d->top = new Vdmac_a3000;
+    d->top = AC_NEW(Vdmac_a3000);
     d->top->clk = 0;
     d->top->rst = 1;
     d->top->addr = 0;

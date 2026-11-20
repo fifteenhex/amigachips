@@ -53,11 +53,64 @@ at the host's link.
 | `amigachips_akiko.h`, `_decode()` | `rtl/akiko/akiko_decode.sv` | `hw/m68k/cd32_akiko.c` — the CD32's ROM overlay and address decode |
 | `amigachips_budgie.h`, `_xbus()` | `rtl/budgie/budgie_xbus.sv` | `hw/m68k/amiga_custom.c` with `BUDGIE_XBUS=1` — the byte lanes of every custom cycle |
 
+## Two counts, and only one of them is about qemu-amiga
+
+`make survey` reads this Makefile and reports what the LIBRARY
+compiles. That is worth knowing and it is **not** the question "how
+much of this is wired into the emulator" -- a model can be in
+libamigachips.a and be reachable from no device at all. Answering the
+second question with the first is how this README came to claim more
+than it had.
+
+So there are two:
+
+| | what it measures | how |
+| --- | --- | --- |
+| `make survey` | modules of `rtl/` this library compiles | reads the build |
+| `make census` | **models qemu-amiga actually builds** | RUNS it and asks |
+
+**The census is the one about the emulator.** Every shim notes the
+model it constructs (`amigachips_models.h`), a host that sets
+`AMIGACHIPS_TRACE` gets the list, and `census.sh` runs every Amiga
+machine in that tree -- A1000, A500, A500+, A600, A1200, A2000,
+A3000, A4000, A4000T, CD32 -- three times over: the default path, the
+whole-chip switches, and the parts in their sockets. The answer today:
+
+```
+models in the library:      77
+built by qemu-amiga:        77
+in the library, never built: 0
+```
+
+It has not always said that, and the gaps it found were real:
+
+* the A1000 was in no run, so the OCS beam, the OCS Denise and the
+  Fat Agnus looked unreachable when they were only unvisited;
+* **no machine had a Zorro II backplane**, so `buster.sv` -- the
+  A2000's bus controller -- was built by nothing. The A2000 has one
+  now, and the A2091 still autoconfigures beside it;
+* **the original 8367 was selected by nothing.** A Fat Agnus and an
+  8367 read the same in VPOSR, so no id distinguishes them: it is the
+  package that differs, and only the machine knows. The A1000 says so
+  now, and `AGNUS_PINS=1` on it draws Kickstart 1.3's hand through a
+  part that asks the board for every word with /MEMREQ;
+* **a Fat Agnus is in no machine class at all** -- the A1000 is the
+  8367 and everything later is ECS or Alice -- so an Amiga machine
+  now takes the part as an option: `-M a500,agnus-id=0` is a rev 5,
+  `-M a500,denise-id=0xff` an OCS Denise. Which part a board carries
+  is a fact about the board.
+
+And the census itself was wrong once, in the way that matters most:
+its first version wrote the list from an `atexit` handler, and an
+atexit handler does not run when the process is killed -- which is
+how every emulator run in it ends. It reported that qemu-amiga built
+no models at all. That was true of the measurement and of nothing
+else, which is the whole reason this section exists.
+
 ## The survey: every module in rtl/, and where it is
 
-83 modules. Not an assertion -- `make survey` in this directory reads
-the build and prints the table, naming for each module the models
-whose source list compiles it.
+83 modules. `make survey` reads the build and prints the table,
+naming for each module the models whose source list compiles it.
 
 | | count | |
 | --- | --- | --- |
@@ -185,8 +238,9 @@ been compiled into anything.
 
 ### What is still unwired, and why
 
-Nothing in `rtl/` is now compiled into nothing, and every pad layer
-is in the library. Three of the Akiko blocks are in qemu-amiga only
+Nothing in `rtl/` is compiled into nothing, every pad layer is in the
+library, and `make census` says every model in the library is built
+by qemu-amiga. Three of the Akiko blocks are in qemu-amiga only
 behind `AKIKO_BLOCKS=1`, and that switch changes what Kickstart sees
 -- deliberately:
 

@@ -23,6 +23,7 @@
  * Copyright (C) 2026 amigachips contributors
  */
 #include "amigachips_agnus.h"
+#include "amigachips_models.h"
 
 #include "Vagnus_alice.h"
 #include "Vagnus_alice_pins_wrap.h"
@@ -213,14 +214,39 @@ static void clk_8367(AmigaChipsAgnus *a, int cck)
 {
     Vagnus8367_pins_wrap *t = a->ocsp;
 
+    /*
+     * THE ACKNOWLEDGEMENT COSTS NO EXTRA CLOCKS. The first version
+     * of this serviced the request and then clocked the chip twice
+     * more to deliver /MEMACK -- which gave the 8367 more master
+     * clocks per colour clock than the host was counting, and a
+     * display drawn from DMA slots that had drifted. The picture was
+     * a smear of blue lines, and it is the reason this is written
+     * down: a board answers a request DURING the cycle, not by
+     * adding cycles to it.
+     *
+     * So: the acknowledgement is cleared here and raised at the end,
+     * which the next call's edge takes.
+     */
+    /*
+     * THE BOARD ANSWERS WITHIN THE CYCLE, which is what the core
+     * means by "if the memory answers in the same cycle there is
+     * nothing to carry" (agnus8367.sv, the slot carry): /MEMACK and
+     * the word have to be on the pins BEFORE the clock edge that
+     * consumes the request, not after it.
+     *
+     * Two wrong versions got here first, and both are worth the
+     * space. Clocking the chip twice more to deliver the
+     * acknowledgement gave it more master clocks per colour clock
+     * than the host was counting, and the display drifted into a
+     * smear of blue lines. Answering AFTER the edge instead left
+     * every fetch returning nothing, and the screen went white --
+     * the Amiga's colour 0, which is what a bitplane of zeroes is.
+     */
+    t->mem_ack = 0;
     t->cck = cck;
     t->eval();
-    t->clk = 0;
-    t->eval();
-    t->clk = 1;
-    t->eval();
 
-    if (t->mem_req && !t->mem_ack) {
+    if (t->mem_req) {
         uint32_t addr = (uint32_t)t->mem_addr;
 
         if (t->mem_wr) {
@@ -232,13 +258,12 @@ static void clk_8367(AmigaChipsAgnus *a, int cck)
         }
         t->mem_ack = 1;
         t->eval();
-        t->clk = 0;
-        t->eval();
-        t->clk = 1;
-        t->eval();
-        t->mem_ack = 0;
-        t->eval();
     }
+
+    t->clk = 0;
+    t->eval();
+    t->clk = 1;
+    t->eval();
 
     if (t->rga_we && a->ops.rga_write) {
         a->ops.rga_write(a->ops.opaque, (unsigned)t->rga_addr << 1,
@@ -333,15 +358,15 @@ AmigaChipsAgnus *amigachips_agnus_new(const AmigaChipsAgnusOps *ops,
     a->clks = CLKS_PER_CCK;
     switch (part) {
     case AC_AGNUS_FAT:
-        a->fat = new Vagnus_fat_chip;
+        a->fat = AC_NEW(Vagnus_fat_chip);
         init(a->fat);
         break;
     case AC_AGNUS_ECS:
-        a->ecs = new Vagnus_ecs_chip;
+        a->ecs = AC_NEW(Vagnus_ecs_chip);
         init(a->ecs);
         break;
     default:
-        a->top = new Vagnus_alice;
+        a->top = AC_NEW(Vagnus_alice);
         init(a->top);
         break;
     }
@@ -370,21 +395,21 @@ AmigaChipsAgnus *amigachips_agnus_new_pins(const AmigaChipsAgnusOps *ops,
     a->clks = CLKS_PER_CCK;
     switch (part) {
     case AC_AGNUS_FAT:
-        a->fatp = new Vagnus_fat_pins_wrap;
+        a->fatp = AC_NEW(Vagnus_fat_pins_wrap);
         init_pins(a->fatp);
         break;
     case AC_AGNUS_ECS:
-        a->ecsp = new Vagnus_ecs_pins_wrap;
+        a->ecsp = AC_NEW(Vagnus_ecs_pins_wrap);
         init_pins(a->ecsp);
         break;
     case AC_AGNUS_8367:
-        a->ocsp = new Vagnus8367_pins_wrap;
+        a->ocsp = AC_NEW(Vagnus8367_pins_wrap);
         a->ocsp->mem_din = 0;
         a->ocsp->mem_ack = 0;
         init_pins(a->ocsp);
         break;
     default:
-        a->alicep = new Vagnus_alice_pins_wrap;
+        a->alicep = AC_NEW(Vagnus_alice_pins_wrap);
         init_pins(a->alicep);
         break;
     }

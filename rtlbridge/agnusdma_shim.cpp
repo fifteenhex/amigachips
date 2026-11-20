@@ -19,6 +19,7 @@
  * Copyright (C) 2026 amigachips contributors
  */
 #include "amigachips_agnusdma.h"
+#include "amigachips_models.h"
 
 #include "Vagnus_bpldma.h"
 #include "Vagnus_bpldma_ocs.h"
@@ -240,13 +241,13 @@ AmigaChipsAgnusDma *amigachips_agnusdma_new(const AmigaChipsAgnusDmaOps *ops,
     }
     a->ops = *ops;
     if (aga) {
-        a->top = new Vagnus_bpldma;
+        a->top = AC_NEW(Vagnus_bpldma);
     } else {
-        a->top6 = new Vagnus_bpldma_ocs;
+        a->top6 = AC_NEW(Vagnus_bpldma_ocs);
     }
-    a->slots = new Vagnus_dma;
-    a->spr = new Vagnus_sprdma;
-    a->ptr = new Vagnus_ptrdma;
+    a->slots = AC_NEW(Vagnus_dma);
+    a->spr = AC_NEW(Vagnus_sprdma);
+    a->ptr = AC_NEW(Vagnus_ptrdma);
 
     a->slots->clk = 0;
     a->slots->rst = 1;

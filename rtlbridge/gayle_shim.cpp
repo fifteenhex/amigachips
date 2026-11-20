@@ -20,6 +20,7 @@
  * Copyright (C) 2026 amigachips contributors
  */
 #include "amigachips_gayle.h"
+#include "amigachips_models.h"
 
 #include "Vgayle.h"
 #include "Vgayle_a600.h"
@@ -196,11 +197,11 @@ AmigaChipsGayle *amigachips_gayle_new(int a600)
         return NULL;
     }
     if (a600) {
-        g->a600 = new Vgayle_a600;
+        g->a600 = AC_NEW(Vgayle_a600);
         init(g->a600);
         g->a600->din = 0;
     } else {
-        g->top = new Vgayle;
+        g->top = AC_NEW(Vgayle);
         init(g->top);
         g->top->din = 0;
         g->top->ds_n = 1;
@@ -223,7 +224,7 @@ AmigaChipsGayle *amigachips_gayle_new_pins(void)
     if (!g) {
         return NULL;
     }
-    g->pins = new Vgayle_pins_wrap;
+    g->pins = AC_NEW(Vgayle_pins_wrap);
     g->pins->host_drv = 0;
     g->pins->host_oe = 0;
     init(g->pins);

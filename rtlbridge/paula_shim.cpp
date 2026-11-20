@@ -20,6 +20,7 @@
  * Copyright (C) 2026 amigachips contributors
  */
 #include "amigachips_paula.h"
+#include "amigachips_models.h"
 
 #include "Vpaula8364.h"
 #include "Vpaula8364_pins_wrap.h"
@@ -136,7 +137,7 @@ AmigaChipsPaula *amigachips_paula_new(const AmigaChipsPaulaOps *ops)
         return NULL;
     }
     p->ops = *ops;
-    p->top = new Vpaula8364;
+    p->top = AC_NEW(Vpaula8364);
     p->top->din = 0;
     p->top->pot_in = 0xf;
     p->top->clk = 0;
@@ -170,7 +171,7 @@ AmigaChipsPaula *amigachips_paula_new_pins(const AmigaChipsPaulaOps *ops)
         return NULL;
     }
     p->ops = *ops;
-    p->pins = new Vpaula8364_pins_wrap;
+    p->pins = AC_NEW(Vpaula8364_pins_wrap);
     p->pins->host_drv = 0;
     /* released: the data bus is somebody else's until a cycle, and
      * the paddle pins are the capacitors' */

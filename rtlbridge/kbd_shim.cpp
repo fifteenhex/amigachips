@@ -28,6 +28,7 @@
  * Copyright (C) 2026 amigachips contributors
  */
 #include "amigachips_kbd.h"
+#include "amigachips_models.h"
 
 #include "Vkbd6570.h"
 #include "Vkbd6570_pins_wrap.h"
@@ -183,7 +184,7 @@ AmigaChipsKbd *amigachips_kbd_new(void)
     if (!k) {
         return NULL;
     }
-    k->top = new Vkbd6570;
+    k->top = AC_NEW(Vkbd6570);
     k->top->clk = 0;
     k->top->rst = 1;
     k->top->tick_us = 0;
@@ -212,7 +213,7 @@ AmigaChipsKbd *amigachips_kbd_new_pins(void)
     if (!k) {
         return NULL;
     }
-    k->pins = new Vkbd6570_pins_wrap;
+    k->pins = AC_NEW(Vkbd6570_pins_wrap);
     k->pins->clk = 0;
     k->pins->rst = 1;
     k->pins->tick_us = 0;
