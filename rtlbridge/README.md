@@ -154,6 +154,7 @@ opinion. Both tests print theirs:
 | the beam counters, a frame of colour clocks | **4 ms** — 20% of a core, and nothing while no software is looking |
 | the WHOLE of Denise, a frame of 640x256 pixels | **27.6 ms** — 138% of a core at 50 Hz |
 | the whole of Denise, 320x256 with five planes | **17.1 ms** — 86% of a core |
+| Denise's BITPLANE shifters alone, 640x312 with three planes | **15.0 ms** — 75% of a core, and not wired for that reason |
 
 The colour table's two rows are the same chip asked two different
 questions, which is the other half of the habit: **a normal or
@@ -201,7 +202,19 @@ quarter-millisecond slices, and only while something is reading
 VPOSR, boots in 39.7 s against 33.4 -- which is the cost, paid
 visibly.
 
-**And the last row is why the pixel pipeline is not the default.** A
+**The bitplane shifters are the one measurement that said no.**
+`denise_bitplanes.sv` is where BPLCON1's scroll and dual playfield
+live, and this emulator has neither -- it extracts the bits itself
+and ignores the scroll -- so wiring it would ADD behaviour rather
+than just move it. But every pixel of a screen is a bitplane pixel,
+there is no span to walk and no clock to skip, and 15 ms a frame on
+top of the display DMA's 10 and the beam's 4 is more than a frame is
+worth. The number is here so that the next person does not have to
+guess, and so that a faster host or a coarser interface can be
+measured against it.
+
+**And the Denise row is why the whole pixel pipeline is not the
+default either.** A
 whole-Denise bridge exists and works -- `test_denise.c` feeds it
 bitplane words the way Agnus does and takes pixels out, and the first
 sixteen come out right -- but a frame of them costs more than a frame
