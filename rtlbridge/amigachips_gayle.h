@@ -60,6 +60,13 @@ typedef struct {
 /* `a600` picks the part: an A600's Gayle terminates a 68000 cycle
  * with /DTACK, an A1200's terminates a 68020's with /DSACK. */
 AmigaChipsGayle *amigachips_gayle_new(int a600);
+
+/* ...or the A1200's part in its socket: rtl/gayle/gayle_pins.sv,
+ * where the sixteen data lines are one bidirectional bus and /DTACK
+ * and /INT2 are open-drain pins. There is no A600 pad layer in the
+ * repo, so that build stays the core. */
+AmigaChipsGayle *amigachips_gayle_new_pins(void);
+int amigachips_gayle_is_pins(const AmigaChipsGayle *g);
 void amigachips_gayle_free(AmigaChipsGayle *g);
 void amigachips_gayle_reset(AmigaChipsGayle *g);
 

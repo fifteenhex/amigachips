@@ -23,6 +23,7 @@
 
 #include "Vgayle.h"
 #include "Vgayle_a600.h"
+#include "Vgayle_pins_wrap.h"
 #include "verilated.h"
 
 #include <cstdlib>
@@ -34,12 +35,95 @@
  * windows, the interrupt latch, the ID sequence, the credit-card
  * slot -- is the same chip, and the machine says which it has.
  */
+/*
+ * ...OR THE A1200'S PART IN ITS SOCKET: gayle_pins.sv, where the
+ * sixteen data lines are one bidirectional bus and /DTACK and /INT2
+ * are open-drain pins rather than "pull" outputs. Everything else is
+ * named the same, so only the data path is written twice -- and the
+ * data path is exactly where a pad layer costs a host something: the
+ * chip's "I am answering" is not a signal on the package, so it has
+ * to be probed off the wire.
+ */
 struct AmigaChipsGayle {
     Vgayle *top;
     Vgayle_a600 *a600;
+    Vgayle_pins_wrap *pins;
 };
 
-#define ON(g, expr) ((g)->a600 ? ((g)->a600->expr) : ((g)->top->expr))
+#define ON(g, expr) ((g)->a600 ? ((g)->a600->expr) :    \
+                     (g)->pins ? ((g)->pins->expr) : ((g)->top->expr))
+
+/* What the chip alone is driving on a data pin: -1 if nothing.
+ * See mobo_shim.cpp, which has the same problem and the reasoning. */
+static int gayle_pin(Vgayle_pins_wrap *t, unsigned bit)
+{
+    uint32_t oe = t->host_oe, drv = t->host_drv;
+    int released, pulled;
+
+    t->host_oe = 0;
+    t->eval();
+    released = (t->pin_val >> bit) & 1;
+    t->host_oe = 1u << bit;
+    t->host_drv = 0;
+    t->eval();
+    pulled = (t->pin_val >> bit) & 1;
+    t->host_oe = oe;
+    t->host_drv = drv;
+    t->eval();
+    if (!released) {
+        return 0;
+    }
+    return pulled ? 1 : -1;
+}
+
+static void gayle_set_din(AmigaChipsGayle *g, uint16_t v, int rw)
+{
+    if (!g->pins) {
+        if (g->a600) {
+            g->a600->din = v;
+        } else {
+            g->top->din = v;
+        }
+        return;
+    }
+    /* the CPU holds the data on the bus for a write and is off it
+     * for a read, which is what the pads are there to arbitrate */
+    g->pins->host_drv = rw ? 0 : v;
+    g->pins->host_oe = rw ? 0 : 0xffffu;
+    g->pins->eval();
+}
+
+static uint16_t gayle_dout(AmigaChipsGayle *g, int *oe)
+{
+    uint16_t v = 0;
+    unsigned i;
+    int any = 0;
+
+    if (!g->pins) {
+        if (g->a600) {
+            if (oe) {
+                *oe = g->a600->dout_oe;
+            }
+            return g->a600->dout;
+        }
+        if (oe) {
+            *oe = g->top->dout_oe;
+        }
+        return g->top->dout;
+    }
+    for (i = 0; i < 16; i++) {
+        int b = gayle_pin(g->pins, i);
+
+        if (b >= 0) {
+            any = 1;
+            v = (uint16_t)(v | ((unsigned)b << i));
+        }
+    }
+    if (oe) {
+        *oe = any;
+    }
+    return v;
+}
 
 template <typename T> static void clk1(T *t)
 {
@@ -53,6 +137,8 @@ static void step(AmigaChipsGayle *g)
 {
     if (g->a600) {
         clk1(g->a600);
+    } else if (g->pins) {
+        clk1(g->pins);
     } else {
         clk1(g->top);
     }
@@ -71,6 +157,11 @@ static void idle(AmigaChipsGayle *g)
 {
     if (g->a600) {
         idle_pins(g->a600);
+    } else if (g->pins) {
+        idle_pins(g->pins);
+        g->pins->ds_n = 1;
+        g->pins->host_oe = 0;   /* off the bus between cycles */
+        g->pins->eval();
     } else {
         idle_pins(g->top);
         g->top->ds_n = 1;
@@ -83,7 +174,6 @@ template <typename T> static void init(T *t)
     t->clk = 0;
     t->rst = 1;
     t->addr = 0;
-    t->din = 0;
     t->ovl = 0;
     t->a0 = 0;
     t->ide_intrq = 0;
@@ -108,14 +198,44 @@ AmigaChipsGayle *amigachips_gayle_new(int a600)
     if (a600) {
         g->a600 = new Vgayle_a600;
         init(g->a600);
+        g->a600->din = 0;
     } else {
         g->top = new Vgayle;
         init(g->top);
+        g->top->din = 0;
         g->top->ds_n = 1;
     }
     idle(g);
     amigachips_gayle_reset(g);
     return g;
+}
+
+/*
+ * The A1200's part in its socket. There is no A600 variant of this:
+ * rtl/gayle has one pad layer, and which /DTACK-or-/DSACK pin the
+ * package carries is the difference between the two parts -- so the
+ * A600 build stays the core until that pad layer exists.
+ */
+AmigaChipsGayle *amigachips_gayle_new_pins(void)
+{
+    AmigaChipsGayle *g = (AmigaChipsGayle *)calloc(1, sizeof(*g));
+
+    if (!g) {
+        return NULL;
+    }
+    g->pins = new Vgayle_pins_wrap;
+    g->pins->host_drv = 0;
+    g->pins->host_oe = 0;
+    init(g->pins);
+    g->pins->ds_n = 1;
+    idle(g);
+    amigachips_gayle_reset(g);
+    return g;
+}
+
+int amigachips_gayle_is_pins(const AmigaChipsGayle *g)
+{
+    return g->pins != NULL;
 }
 
 void amigachips_gayle_free(AmigaChipsGayle *g)
@@ -125,6 +245,7 @@ void amigachips_gayle_free(AmigaChipsGayle *g)
     }
     delete g->top;
     delete g->a600;
+    delete g->pins;
     free(g);
 }
 
@@ -148,20 +269,26 @@ void amigachips_gayle_cycle(AmigaChipsGayle *g, uint32_t addr, int rw,
     ON(g, addr) = (addr >> 1) & 0x7fffff;
     ON(g, a0) = addr & 1;
     ON(g, rw) = rw ? 1 : 0;
-    ON(g, din) = din;
+    gayle_set_din(g, din, rw);
     ON(g, as_n) = 0;
     ON(g, uds_n) = uds ? 0 : 1;
     ON(g, lds_n) = lds ? 0 : 1;
     if (!g->a600) {
         /* the A1200's part has a separate data strobe; the A600's
          * 68000 bus has /UDS and /LDS and nothing else */
-        g->top->ds_n = 0;
+        if (g->pins) {
+            g->pins->ds_n = 0;
+        } else {
+            g->top->ds_n = 0;
+        }
     }
     ON(g, eval());
 
     if (out) {
-        out->dout     = ON(g, dout);
-        out->dout_oe  = ON(g, dout_oe);
+        int oe = 0;
+
+        out->dout     = gayle_dout(g, &oe);
+        out->dout_oe  = oe;
         out->ide_cs1  = !ON(g, ide_cs1_n);
         out->ide_cs2  = !ON(g, ide_cs2_n);
         out->ide_reg  = ON(g, ide_reg);
@@ -192,7 +319,11 @@ uint32_t amigachips_gayle_decode(AmigaChipsGayle *g, uint32_t addr, int rw)
     ON(g, uds_n) = 0;
     ON(g, lds_n) = 0;
     if (!g->a600) {
-        g->top->ds_n = 0;
+        if (g->pins) {
+            g->pins->ds_n = 0;
+        } else {
+            g->top->ds_n = 0;
+        }
     }
     ON(g, eval());
 
@@ -225,6 +356,10 @@ void amigachips_gayle_set_intrq(AmigaChipsGayle *g, int level)
 
 int amigachips_gayle_int2(const AmigaChipsGayle *g)
 {
+    if (g->pins) {
+        /* an open-drain pin on a pulled-up net: low means pulling */
+        return !g->pins->int2_n;
+    }
     return g->a600 ? g->a600->int2_pull : g->top->int2_pull;
 }
 

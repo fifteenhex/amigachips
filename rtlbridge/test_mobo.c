@@ -34,12 +34,12 @@ static unsigned who(AmigaChipsMobo *m, uint32_t addr)
     return amigachips_mobo_read(m, addr, NULL);
 }
 
-int main(void)
+static int run(const char *what, AmigaChipsMobo *m)
 {
-    AmigaChipsMobo *m = amigachips_mobo_new();
     uint8_t v;
+    int before = fails;
 
-    printf("fat gary and ramsey: two chips in one register page\n");
+    printf("\n==== %s ====\n", what);
 
     printf("\nexactly one chip answers each address\n");
     ck("$DE0001 is Fat Gary's TOENB", who(m, GARY_TOENB) == AC_MOBO_GARY);
@@ -88,6 +88,24 @@ int main(void)
        amigachips_mobo_decode(m, 0x00DE0001) == AC_MOBO_GARYREG);
 
     amigachips_mobo_free(m);
+    return fails - before;
+}
+
+int main(void)
+{
+    int core, pads;
+
+    printf("fat gary and ramsey: two chips in one register page\n");
+
+    /*
+     * BOTH WAYS ROUND, and this pair is the hardest case for a pad
+     * layer: with the data on a pin there is no enable to read, so
+     * "which chip answered" has to be probed off the wire -- which is
+     * all a board can do either.
+     */
+    core = run("the cores", amigachips_mobo_new());
+    pads = run("the parts, in their sockets", amigachips_mobo_new_pins());
+    printf("\ncore %d failure(s), pads %d failure(s)\n", core, pads);
     printf("\n%s: %d failure(s)\n", fails ? "FAILED" : "passed", fails);
     return fails ? 1 : 0;
 }

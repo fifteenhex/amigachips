@@ -69,6 +69,14 @@ typedef struct AmigaChipsMobo AmigaChipsMobo;
 #define AC_MOBO_FPU         (1u << 15)
 
 AmigaChipsMobo *amigachips_mobo_new(void);
+
+/* ...or both parts in their sockets: fatgary_pins.sv and
+ * ramsey_pins.sv. The register data is then on a PIN, so "who
+ * answered" has to be probed rather than read -- which is also true
+ * of the board, and is why the cores have an enable at all. Fat
+ * Gary's register is one pin wide: D31 and nothing else. */
+AmigaChipsMobo *amigachips_mobo_new_pins(void);
+int amigachips_mobo_is_pins(const AmigaChipsMobo *m);
 void amigachips_mobo_free(AmigaChipsMobo *m);
 void amigachips_mobo_reset(AmigaChipsMobo *m);
 

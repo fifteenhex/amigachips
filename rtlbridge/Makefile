@@ -58,10 +58,10 @@ MODELS_L := cia ciapins kbd kbdpins akiko akikoio akikocd akikodec \
             alice agnusecs agnusfat denisesuper deniselisa paulachip \
             beam beamecs desprites depri despritesocs depriocs \
             debpl debplaga demouse declx declxocs \
-            colortable colortableocs denise amber amberpins gayle \
+            colortable colortableocs denise amber amberpins gayle gaylepins \
             gary garypins \
             budgie budgiexbus budgieclk \
-            fatgary ramsey \
+            fatgary ramsey fatgarypins ramseypins \
             buster superbuster busterpins sbusterpins \
             bridgette bridgefn dmac2091 gayle600 \
             dmac paulaaudio
@@ -83,14 +83,14 @@ SHIMS_L := cia kbd akiko paulaint paulapots paulafloppy paulauart \
            buster bridgette \
            dmac dmac2091 \
            paulaaudio
-MOD_mobo := fatgary ramsey
+MOD_mobo := fatgary ramsey fatgarypins ramseypins
 MOD_agnusdma := bpldma bpldmaocs dmaslots sprdma ptrdma
 MOD_beam := beam beamecs
 MOD_agnus := alice agnusecs agnusfat
 MOD_denise := denise denisesuper deniselisa
 MOD_paula := paulachip
 MOD_buster := buster superbuster busterpins sbusterpins
-MOD_gayle := gayle gayle600
+MOD_gayle := gayle gayle600 gaylepins
 MOD_bridgette := bridgette bridgefn
 MOD_desprites := desprites depri despritesocs depriocs
 MOD_debpl := debpl debplaga
@@ -463,11 +463,42 @@ TOP_gayle := gayle
 SRC_gayle := $(RTL)/rtl/gayle/gayle.sv \
              $(RTL)/rtl/gayle/gayle_pcmcia.sv
 
+TOP_gaylepins := gayle_pins_wrap
+SRC_gaylepins := $(BUILD)/pinwrap/gayle_pins_wrap.sv \
+                 $(RTL)/rtl/gayle/gayle_pins.sv \
+                 $(RTL)/rtl/gayle/gayle.sv \
+                 $(RTL)/rtl/gayle/gayle_pcmcia.sv
+
+$(BUILD)/pinwrap/gayle_pins_wrap.sv: $(RTL)/rtl/gayle/gayle_pins.sv \
+                                     mkpinwrap.py
+	@mkdir -p $(dir $@)
+	python3 mkpinwrap.py --tri1 $< gayle_pins $@
+
 TOP_fatgary := fatgary
 SRC_fatgary := $(RTL)/rtl/fatgary/fatgary.sv
 
 TOP_ramsey := ramsey
 SRC_ramsey := $(RTL)/rtl/ramsey/ramsey.sv
+
+TOP_fatgarypins := fatgary_pins_wrap
+SRC_fatgarypins := $(BUILD)/pinwrap/fatgary_pins_wrap.sv \
+                   $(RTL)/rtl/fatgary/fatgary_pins.sv \
+                   $(RTL)/rtl/fatgary/fatgary.sv
+
+$(BUILD)/pinwrap/fatgary_pins_wrap.sv: \
+		$(RTL)/rtl/fatgary/fatgary_pins.sv mkpinwrap.py
+	@mkdir -p $(dir $@)
+	python3 mkpinwrap.py --tri1 $< fatgary_pins $@
+
+TOP_ramseypins := ramsey_pins_wrap
+SRC_ramseypins := $(BUILD)/pinwrap/ramsey_pins_wrap.sv \
+                  $(RTL)/rtl/ramsey/ramsey_pins.sv \
+                  $(RTL)/rtl/ramsey/ramsey.sv
+
+$(BUILD)/pinwrap/ramsey_pins_wrap.sv: \
+		$(RTL)/rtl/ramsey/ramsey_pins.sv mkpinwrap.py
+	@mkdir -p $(dir $@)
+	python3 mkpinwrap.py --tri1 $< ramsey_pins $@
 
 # The Zorro bus controllers: the A2000's Buster and the A3000 and
 # A4000's Super Buster. Same job, two generations of bus.

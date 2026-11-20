@@ -53,14 +53,14 @@ static void wrb(AmigaChipsGayle *g, uint32_t addr, unsigned val)
     amigachips_gayle_cycle(g, addr, 0, 1, 0, (val & 0xff) << 8, NULL);
 }
 
-int main(void)
+static int run(const char *what, AmigaChipsGayle *g)
 {
-    AmigaChipsGayle *g = amigachips_gayle_new(0);   /* an A1200's */
     AmigaChipsGayleCycle c;
     unsigned id = 0;
     int i;
+    int before = fails;
 
-    printf("gayle: the gate array that gave the Amiga a hard disk\n");
+    printf("\n==== %s ====\n", what);
 
     printf("\nthe ID register is a sequence, not a value\n");
     wrb(g, GAYLE_ID, 0);                /* a write restarts it */
@@ -151,6 +151,20 @@ int main(void)
     }
 
     amigachips_gayle_free(g);
+    return fails - before;
+}
+
+int main(void)
+{
+    int core, pads;
+
+    printf("gayle: the gate array that gave the Amiga a hard disk\n");
+
+    /* BOTH WAYS ROUND: the core, and the part in its socket, where
+     * the data is a bidirectional bus and /INT2 an open-drain pin. */
+    core = run("the core", amigachips_gayle_new(0));     /* an A1200's */
+    pads = run("the part, in its socket", amigachips_gayle_new_pins());
+    printf("\ncore %d failure(s), pads %d failure(s)\n", core, pads);
     printf("\n%s: %d failure(s)\n", fails ? "FAILED" : "passed", fails);
     return fails ? 1 : 0;
 }

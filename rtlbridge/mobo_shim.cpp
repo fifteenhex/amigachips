@@ -20,26 +20,168 @@
 
 #include "Vfatgary.h"
 #include "Vramsey.h"
+#include "Vfatgary_pins_wrap.h"
+#include "Vramsey_pins_wrap.h"
 #include "verilated.h"
 
 #include <cstdlib>
 
+/*
+ * ...OR BOTH PARTS IN THEIR SOCKETS: fatgary_pins.sv and
+ * ramsey_pins.sv. These two are where a pad layer changes what a host
+ * can KNOW, not just how it asks:
+ *
+ *   * the register data is on a PIN, so there is no dout_oe to read.
+ *     On the board nobody can tell who drove the bus either -- that
+ *     is the whole reason the cores have an enable -- so the answer
+ *     here is got by probing: release the pin and see what it reads,
+ *     then pull it low and see whether it still reads high. Verilator
+ *     resolves two enabled drivers as a wired OR (measured, not
+ *     assumed; see rtlbridge/README.md), so a 1 that survives a pull
+ *     is a chip driving a 1 and a 0 on a pulled-up net is a chip
+ *     driving a 0.
+ *   * FAT GARY'S REGISTER IS ONE PIN WIDE. D31 is the only data pin
+ *     on the package -- the byte is the top bit and seven zeroes --
+ *     which the core hides behind an 8-bit bus and the pad layer does
+ *     not.
+ */
 struct AmigaChipsMobo {
     Vfatgary *gary;
     Vramsey *ramsey;
+    Vfatgary_pins_wrap *garyp;
+    Vramsey_pins_wrap *ramseyp;
 };
+
+#define MOBO_GARY(m, f, ...)                                    \
+    ((m)->gary ? f((m)->gary, ##__VA_ARGS__) : f((m)->garyp, ##__VA_ARGS__))
+#define MOBO_RAMSEY(m, f, ...)                                  \
+    ((m)->ramsey ? f((m)->ramsey, ##__VA_ARGS__)                \
+                 : f((m)->ramseyp, ##__VA_ARGS__))
+
+/* What the chip alone is doing to a pin: -1 if it is not driving. */
+template <typename T> static int pin_drive(T *t, unsigned bit)
+{
+    unsigned oe = t->host_oe, drv = t->host_drv;
+    int released, pulled;
+
+    t->host_oe = 0;
+    t->eval();
+    released = (t->pin_val >> bit) & 1;
+    t->host_oe = 1u << bit;
+    t->host_drv = 0;
+    t->eval();
+    pulled = (t->pin_val >> bit) & 1;
+    t->host_oe = oe;
+    t->host_drv = drv;
+    t->eval();
+    if (!released) {
+        return 0;               /* a low on a pulled-up net */
+    }
+    return pulled ? 1 : -1;     /* a high that survives being pulled */
+}
 
 static void step(AmigaChipsMobo *m)
 {
-    m->gary->clk = 0;
-    m->ramsey->clk = 0;
-    m->ramsey->cpuclk = 0;
-    m->gary->eval();
-    m->ramsey->eval();
-    m->gary->clk = 1;
-    m->ramsey->clk = 1;
-    m->gary->eval();
-    m->ramsey->eval();
+    if (m->gary) {
+        m->gary->clk = 0;
+        m->gary->eval();
+        m->gary->clk = 1;
+        m->gary->eval();
+    } else {
+        m->garyp->clk = 0;
+        m->garyp->eval();
+        m->garyp->clk = 1;
+        m->garyp->eval();
+    }
+    if (m->ramsey) {
+        m->ramsey->clk = 0;
+        m->ramsey->cpuclk = 0;
+        m->ramsey->eval();
+        m->ramsey->clk = 1;
+        m->ramsey->eval();
+    } else {
+        m->ramseyp->clk = 0;
+        m->ramseyp->cpuclk = 0;
+        m->ramseyp->eval();
+        m->ramseyp->clk = 1;
+        m->ramseyp->eval();
+    }
+}
+
+template <typename T> static void gary_idle1(T *t)
+{
+    t->as_n = 1;
+    t->ds_n = 1;
+    t->rw = 1;
+    t->eval();
+}
+
+template <typename T> static void ramsey_idle1(T *t)
+{
+    t->as_n = 1;
+    t->rw = 1;
+    t->eval();
+}
+
+template <typename T> static void gary_init1(T *t)
+{
+    t->clk = 0;
+    t->rst = 1;
+    t->a = 0;
+    t->siz = 1;
+    t->fc = 1;
+    t->bgack_n = 1;
+    t->ovl = 0;
+    t->xclken_n = 1;
+    t->eval();
+}
+
+template <typename T> static void ramsey_init1(T *t)
+{
+    t->clk = 0;
+    t->rst = 1;
+    t->addr = 0;
+    t->mem_req = 0;
+    t->mem_wr = 0;
+    t->mem_addr = 0;
+    t->mem_be = 0xf;
+    t->cbreq_n = 1;
+    t->wait_n = 1;
+    t->cpuclk = 0;
+    t->rspeed = 1;
+    t->eval();
+}
+
+template <typename T> static void mobo_rst(T *t, int level)
+{
+    t->rst = level;
+    t->eval();
+}
+
+/* a cycle on each chip; the data is a pin on the parts and a port on
+ * the cores, which is the only thing that is written twice */
+template <typename T> static void gary_drive1(T *t, uint32_t addr, int rw,
+                                              uint8_t din)
+{
+    t->a = addr;
+    t->rw = rw;
+    t->siz = 1;                 /* one byte */
+    t->ds_n = 0;
+    t->as_n = 0;
+    t->bgack_n = 1;             /* the CPU has the bus */
+    t->fc = 1;                  /* user data space */
+    (void)din;
+    t->eval();
+}
+
+template <typename T> static void ramsey_drive1(T *t, uint32_t addr, int rw,
+                                                uint8_t din)
+{
+    t->addr = addr & 0xffffff;
+    t->rw = rw;
+    t->as_n = 0;
+    (void)din;
+    t->eval();
 }
 
 /*
@@ -49,33 +191,40 @@ static void step(AmigaChipsMobo *m)
  */
 static void idle(AmigaChipsMobo *m)
 {
-    m->gary->as_n = 1;
-    m->gary->ds_n = 1;
-    m->gary->rw = 1;
-    m->ramsey->as_n = 1;
-    m->ramsey->rw = 1;
-    m->gary->eval();
-    m->ramsey->eval();
+    MOBO_GARY(m, gary_idle1);
+    MOBO_RAMSEY(m, ramsey_idle1);
+    if (m->garyp) {
+        m->garyp->host_oe = 0;          /* off the bus between cycles */
+        m->garyp->eval();
+    }
+    if (m->ramseyp) {
+        m->ramseyp->host_oe = 0;
+        m->ramseyp->eval();
+    }
 }
 
 static void drive(AmigaChipsMobo *m, uint32_t addr, int rw, uint8_t din)
 {
-    m->gary->a = addr;
-    m->gary->rw = rw;
-    m->gary->din = din;
-    m->gary->siz = 1;           /* one byte */
-    m->gary->ds_n = 0;
-    m->gary->as_n = 0;
-    m->gary->bgack_n = 1;       /* the CPU has the bus */
-    m->gary->fc = 1;            /* user data space */
-
-    m->ramsey->addr = addr & 0xffffff;
-    m->ramsey->rw = rw;
-    m->ramsey->din = din;
-    m->ramsey->as_n = 0;
-
-    m->gary->eval();
-    m->ramsey->eval();
+    MOBO_GARY(m, gary_drive1, addr, rw, din);
+    MOBO_RAMSEY(m, ramsey_drive1, addr, rw, din);
+    if (m->gary) {
+        m->gary->din = din;
+        m->gary->eval();
+    } else {
+        /* D31 is the only data pin on the package: the register is
+         * the top bit of the byte and nothing else */
+        m->garyp->host_drv = rw ? 0 : ((din >> 7) & 1);
+        m->garyp->host_oe = rw ? 0 : 1;
+        m->garyp->eval();
+    }
+    if (m->ramsey) {
+        m->ramsey->din = din;
+        m->ramsey->eval();
+    } else {
+        m->ramseyp->host_drv = rw ? 0 : din;
+        m->ramseyp->host_oe = rw ? 0 : 0xff;
+        m->ramseyp->eval();
+    }
 }
 
 extern "C" {
@@ -89,33 +238,38 @@ AmigaChipsMobo *amigachips_mobo_new(void)
     }
     m->gary = new Vfatgary;
     m->ramsey = new Vramsey;
-
-    m->gary->clk = 0;
-    m->gary->rst = 1;
-    m->gary->a = 0;
+    gary_init1(m->gary);
     m->gary->din = 0;
-    m->gary->siz = 1;
-    m->gary->fc = 1;
-    m->gary->bgack_n = 1;
-    m->gary->ovl = 0;
-    m->gary->xclken_n = 1;
-
-    m->ramsey->clk = 0;
-    m->ramsey->rst = 1;
-    m->ramsey->addr = 0;
+    ramsey_init1(m->ramsey);
     m->ramsey->din = 0;
-    m->ramsey->mem_req = 0;
-    m->ramsey->mem_wr = 0;
-    m->ramsey->mem_addr = 0;
-    m->ramsey->mem_be = 0xf;
-    m->ramsey->cbreq_n = 1;
-    m->ramsey->wait_n = 1;
-    m->ramsey->cpuclk = 0;
-    m->ramsey->rspeed = 1;
-
     idle(m);
     amigachips_mobo_reset(m);
     return m;
+}
+
+AmigaChipsMobo *amigachips_mobo_new_pins(void)
+{
+    AmigaChipsMobo *m = (AmigaChipsMobo *)calloc(1, sizeof(*m));
+
+    if (!m) {
+        return NULL;
+    }
+    m->garyp = new Vfatgary_pins_wrap;
+    m->ramseyp = new Vramsey_pins_wrap;
+    m->garyp->host_drv = 0;
+    m->garyp->host_oe = 0;
+    m->ramseyp->host_drv = 0;
+    m->ramseyp->host_oe = 0;
+    gary_init1(m->garyp);
+    ramsey_init1(m->ramseyp);
+    idle(m);
+    amigachips_mobo_reset(m);
+    return m;
+}
+
+int amigachips_mobo_is_pins(const AmigaChipsMobo *m)
+{
+    return m->garyp != NULL;
 }
 
 void amigachips_mobo_free(AmigaChipsMobo *m)
@@ -125,6 +279,8 @@ void amigachips_mobo_free(AmigaChipsMobo *m)
     }
     delete m->gary;
     delete m->ramsey;
+    delete m->garyp;
+    delete m->ramseyp;
     free(m);
 }
 
@@ -132,16 +288,14 @@ void amigachips_mobo_reset(AmigaChipsMobo *m)
 {
     int i;
 
-    m->gary->rst = 1;
-    m->ramsey->rst = 1;
+    MOBO_GARY(m, mobo_rst, 1);
+    MOBO_RAMSEY(m, mobo_rst, 1);
     idle(m);
     for (i = 0; i < 2; i++) {
         step(m);
     }
-    m->gary->rst = 0;
-    m->ramsey->rst = 0;
-    m->gary->eval();
-    m->ramsey->eval();
+    MOBO_GARY(m, mobo_rst, 0);
+    MOBO_RAMSEY(m, mobo_rst, 0);
 }
 
 unsigned amigachips_mobo_read(AmigaChipsMobo *m, uint32_t addr,
@@ -151,13 +305,36 @@ unsigned amigachips_mobo_read(AmigaChipsMobo *m, uint32_t addr,
     uint8_t v = 0;
 
     drive(m, addr, 1, 0);
-    if (m->gary->dout_oe) {
-        who |= AC_MOBO_GARY;
-        v = m->gary->dout;
-    }
-    if (m->ramsey->dout_oe) {
-        who |= AC_MOBO_RAMSEY;
-        v = m->ramsey->dout;
+    if (m->gary) {
+        if (m->gary->dout_oe) {
+            who |= AC_MOBO_GARY;
+            v = m->gary->dout;
+        }
+        if (m->ramsey->dout_oe) {
+            who |= AC_MOBO_RAMSEY;
+            v = m->ramsey->dout;
+        }
+    } else {
+        int bit = pin_drive(m->garyp, 0);
+        unsigned i;
+        int any = 0;
+
+        /* Fat Gary: one pin, and it is the top bit of the byte */
+        if (bit >= 0) {
+            who |= AC_MOBO_GARY;
+            v = (uint8_t)(bit << 7);
+        }
+        for (i = 0; i < 8; i++) {
+            int b = pin_drive(m->ramseyp, i);
+
+            if (b >= 0) {
+                any = 1;
+                v = (uint8_t)((v & ~(1u << i)) | ((unsigned)b << i));
+            }
+        }
+        if (any) {
+            who |= AC_MOBO_RAMSEY;
+        }
     }
     step(m);
     idle(m);
@@ -180,7 +357,12 @@ uint32_t amigachips_mobo_decode(AmigaChipsMobo *m, uint32_t addr)
 
     drive(m, addr, 1, 0);
 
-#define PIN(bit, pin) do { if (!m->gary->pin) { sel |= (bit); } } while (0)
+#define PIN(bit, pin) do {                                      \
+        int lvl = m->gary ? m->gary->pin : m->garyp->pin;        \
+        if (!lvl) {                                              \
+            sel |= (bit);                                        \
+        }                                                        \
+    } while (0)
     PIN(AC_MOBO_CHIPRAM,  chipram_n);
     PIN(AC_MOBO_SLOWRAM,  slowram_n);
     PIN(AC_MOBO_MBRAM,    mbram_n);
@@ -205,8 +387,13 @@ uint32_t amigachips_mobo_decode(AmigaChipsMobo *m, uint32_t addr)
 
 void amigachips_mobo_set_ovl(AmigaChipsMobo *m, int ovl)
 {
-    m->gary->ovl = ovl ? 1 : 0;
-    m->gary->eval();
+    if (m->gary) {
+        m->gary->ovl = ovl ? 1 : 0;
+        m->gary->eval();
+        return;
+    }
+    m->garyp->ovl = ovl ? 1 : 0;
+    m->garyp->eval();
 }
 
 void amigachips_mobo_tick(AmigaChipsMobo *m, unsigned clocks)
