@@ -32,6 +32,17 @@ extern "C" {
 typedef struct AmigaChipsAkiko AmigaChipsAkiko;
 
 AmigaChipsAkiko *amigachips_akiko_new(void);
+
+/*
+ * ...or the WHOLE part in its socket: rtl/akiko/akiko_pins.sv, which
+ * is all six blocks on one package. Three differences a host feels:
+ * the chip DECODES /RAMEN rather than being told it, the I2C wires,
+ * the keyboard's two lines and the CD link's data line are
+ * open-drain inouts, and there are three data buses -- D to the
+ * chipset, D32 to the 68020 and DRD to the chip RAM.
+ */
+AmigaChipsAkiko *amigachips_akiko_new_pins(void);
+int amigachips_akiko_is_pins(const AmigaChipsAkiko *a);
 void amigachips_akiko_free(AmigaChipsAkiko *a);
 void amigachips_akiko_reset(AmigaChipsAkiko *a);
 

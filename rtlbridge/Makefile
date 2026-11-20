@@ -52,16 +52,17 @@ CXXFLAGS ?= -O2 -g -fPIC -std=c++17
 CFLAGS   ?= -O2 -g -Wall
 
 # THE VERILATED MODELS, one per top-level module...
-MODELS_L := cia ciapins kbd kbdpins akiko akikoio akikocd akikodec \
+MODELS_L := cia ciapins kbd kbdpins akiko akikoio akikocd akikodec akikopins \
             akikomem akikoi2s paulaint paulapots paulafloppy paulauart \
             blitter copper bpldma bpldmaocs dmaslots sprdma ptrdma \
             alice agnusecs agnusfat denisesuper deniselisa paulachip \
             paulapins denisepins dsuperpins dlisapins \
+            alicepins agnusecspins agnusfatpins agnusocspins \
             beam beamecs desprites depri despritesocs depriocs \
             debpl debplaga demouse declx declxocs \
             colortable colortableocs denise amber amberpins gayle gaylepins \
             gary garypins \
-            budgie budgiexbus budgieclk \
+            budgie budgiexbus budgieclk budgiepins \
             fatgary ramsey fatgarypins ramseypins \
             buster superbuster busterpins sbusterpins \
             bridgette bridgefn bridgettepins bridgefnpins \
@@ -88,7 +89,8 @@ SHIMS_L := cia kbd akiko paulaint paulapots paulafloppy paulauart \
 MOD_mobo := fatgary ramsey fatgarypins ramseypins
 MOD_agnusdma := bpldma bpldmaocs dmaslots sprdma ptrdma
 MOD_beam := beam beamecs
-MOD_agnus := alice agnusecs agnusfat
+MOD_agnus := alice agnusecs agnusfat \
+             alicepins agnusecspins agnusfatpins agnusocspins
 MOD_denise := denise denisesuper deniselisa \
               denisepins dsuperpins dlisapins
 MOD_paula := paulachip paulapins
@@ -104,8 +106,9 @@ MOD_cia := cia ciapins
 MOD_kbd := kbd kbdpins
 MOD_gary := gary garypins
 MOD_amber := amber amberpins
-MOD_akiko := akiko akikoio akikocd akikodec akikomem akikoi2s
-MOD_budgie := budgie budgiexbus budgieclk
+MOD_akiko := akiko akikoio akikocd akikodec akikomem akikoi2s \
+              akikopins
+MOD_budgie := budgie budgiexbus budgieclk budgiepins
 
 TOP_cia := cia8520
 SRC_cia := $(RTL)/rtl/common/ac_edge.sv \
@@ -164,6 +167,24 @@ SRC_akiko := $(RTL)/rtl/akiko/akiko.sv
 # instantiate any of them -- they are siblings, not submodules -- so a
 # survey that assumed otherwise counted them as built when nothing
 # compiled them at all. See amigachips_akiko.h.
+# ...and the whole part in its socket, which is all six blocks on one
+# package -- and where the chip DECODES /RAMEN rather than being told.
+TOP_akikopins := akiko_pins_wrap
+SRC_akikopins := $(BUILD)/pinwrap/akiko_pins_wrap.sv \
+                 $(RTL)/rtl/akiko/akiko_pins.sv \
+                 $(RTL)/rtl/akiko/akiko.sv \
+                 $(RTL)/rtl/akiko/akiko_io.sv \
+                 $(RTL)/rtl/akiko/akiko_cd.sv \
+                 $(RTL)/rtl/akiko/akiko_decode.sv \
+                 $(RTL)/rtl/akiko/akiko_mem.sv \
+                 $(RTL)/rtl/akiko/akiko_i2s.sv \
+                 $(RTL)/rtl/common/ac_edge.sv
+
+$(BUILD)/pinwrap/akiko_pins_wrap.sv: $(RTL)/rtl/akiko/akiko_pins.sv \
+                                     mkpinwrap.py
+	@mkdir -p $(dir $@)
+	python3 mkpinwrap.py --tri1 $< akiko_pins $@
+
 TOP_akikoio := akiko_io
 SRC_akikoio := $(RTL)/rtl/akiko/akiko_io.sv
 
@@ -233,6 +254,18 @@ SRC_budgie := $(RTL)/rtl/budgie/budgie.sv
 
 # ...and the other two jobs in the package, which budgie.sv does not
 # instantiate: they are siblings of the decode, not submodules of it.
+TOP_budgiepins := budgie_pins_wrap
+SRC_budgiepins := $(BUILD)/pinwrap/budgie_pins_wrap.sv \
+                  $(RTL)/rtl/budgie/budgie_pins.sv \
+                  $(RTL)/rtl/budgie/budgie.sv \
+                  $(RTL)/rtl/budgie/budgie_xbus.sv \
+                  $(RTL)/rtl/budgie/budgie_clocks.sv
+
+$(BUILD)/pinwrap/budgie_pins_wrap.sv: $(RTL)/rtl/budgie/budgie_pins.sv \
+                                      mkpinwrap.py
+	@mkdir -p $(dir $@)
+	python3 mkpinwrap.py --tri1 $< budgie_pins $@
+
 TOP_budgiexbus := budgie_xbus
 SRC_budgiexbus := $(RTL)/rtl/budgie/budgie_xbus.sv
 
@@ -484,6 +517,56 @@ SRC_agnusecs := $(RTL)/rtl/agnus8367/agnus_ecs.sv \
              $(RTL)/rtl/agnus8367/agnus_ptrdma.sv \
              $(RTL)/rtl/agnus8367/agnus_sprdma.sv
 PFX_agnusecs := Vagnus_ecs_chip
+
+# ...and all four pad layers, which is one more than there are cores:
+# agnus8367_pins.sv is the original 8367, the part an A1000 has.
+AGNUS_SUB := $(RTL)/rtl/agnus8367/agnus_fat.sv \
+             $(RTL)/rtl/agnus8367/agnus8367.sv \
+             $(RTL)/rtl/agnus8367/agnus_beam.sv \
+             $(RTL)/rtl/agnus8367/agnus_copper.sv \
+             $(RTL)/rtl/agnus8367/agnus_blitter.sv \
+             $(RTL)/rtl/agnus8367/agnus_dma.sv \
+             $(RTL)/rtl/agnus8367/agnus_bpldma.sv \
+             $(RTL)/rtl/agnus8367/agnus_ptrdma.sv \
+             $(RTL)/rtl/agnus8367/agnus_sprdma.sv
+
+TOP_alicepins := agnus_alice_pins_wrap
+SRC_alicepins := $(BUILD)/pinwrap/agnus_alice_pins_wrap.sv \
+                 $(RTL)/rtl/agnus8367/agnus_alice_pins.sv \
+                 $(RTL)/rtl/agnus8367/agnus_alice.sv $(AGNUS_SUB)
+
+$(BUILD)/pinwrap/agnus_alice_pins_wrap.sv: \
+		$(RTL)/rtl/agnus8367/agnus_alice_pins.sv mkpinwrap.py
+	@mkdir -p $(dir $@)
+	python3 mkpinwrap.py --tri1 $< agnus_alice_pins $@
+
+TOP_agnusecspins := agnus_ecs_pins_wrap
+SRC_agnusecspins := $(BUILD)/pinwrap/agnus_ecs_pins_wrap.sv \
+                    $(RTL)/rtl/agnus8367/agnus_ecs_pins.sv \
+                    $(RTL)/rtl/agnus8367/agnus_ecs.sv $(AGNUS_SUB)
+
+$(BUILD)/pinwrap/agnus_ecs_pins_wrap.sv: \
+		$(RTL)/rtl/agnus8367/agnus_ecs_pins.sv mkpinwrap.py
+	@mkdir -p $(dir $@)
+	python3 mkpinwrap.py --tri1 $< agnus_ecs_pins $@
+
+TOP_agnusfatpins := agnus_fat_pins_wrap
+SRC_agnusfatpins := $(BUILD)/pinwrap/agnus_fat_pins_wrap.sv \
+                    $(RTL)/rtl/agnus8367/agnus_fat_pins.sv $(AGNUS_SUB)
+
+$(BUILD)/pinwrap/agnus_fat_pins_wrap.sv: \
+		$(RTL)/rtl/agnus8367/agnus_fat_pins.sv mkpinwrap.py
+	@mkdir -p $(dir $@)
+	python3 mkpinwrap.py --tri1 $< agnus_fat_pins $@
+
+TOP_agnusocspins := agnus8367_pins_wrap
+SRC_agnusocspins := $(BUILD)/pinwrap/agnus8367_pins_wrap.sv \
+                    $(RTL)/rtl/agnus8367/agnus8367_pins.sv $(AGNUS_SUB)
+
+$(BUILD)/pinwrap/agnus8367_pins_wrap.sv: \
+		$(RTL)/rtl/agnus8367/agnus8367_pins.sv mkpinwrap.py
+	@mkdir -p $(dir $@)
+	python3 mkpinwrap.py --tri1 $< agnus8367_pins $@
 
 TOP_sprdma := agnus_sprdma
 SRC_sprdma := $(RTL)/rtl/agnus8367/agnus_sprdma.sv

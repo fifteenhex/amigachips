@@ -45,6 +45,12 @@ typedef struct AmigaChipsBudgie AmigaChipsBudgie;
 #define AC_BUDGIE_CLOCKPORT (1u << 10)
 
 AmigaChipsBudgie *amigachips_budgie_new(void);
+
+/* ...or the WHOLE part in its socket: budgie_pins.sv has all three
+ * jobs on one package, and /RGA is an output there -- so the bus
+ * bridge is fed by the chip's own decode rather than by the host. */
+AmigaChipsBudgie *amigachips_budgie_new_pins(void);
+int amigachips_budgie_is_pins(const AmigaChipsBudgie *b);
 void amigachips_budgie_free(AmigaChipsBudgie *b);
 
 /* The ROM overlay, which comes from CIA-A port A bit 0. */

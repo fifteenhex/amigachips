@@ -169,8 +169,16 @@
 
 module akiko_pins #(
     parameter logic [15:0] I2C_OFFSET  = 16'h0030,
-    parameter int          I2C_SDA_BIT = 7,
-    parameter int          I2C_SCL_BIT = 6
+    // THESE ARE BIT NUMBERS IN THE WORD, not in the byte, because
+    // that is what akiko.sv indexes its 16-bit `din` with. They said
+    // 7 and 6 here and were passed straight down, which put the
+    // NVRAM's two wires eight bits below where the chip has them --
+    // the same place in the BYTE a 68000 reads at $B80030 and the
+    // wrong place in the word. Nothing caught it because no pad
+    // layer in this repo had ever been compiled into anything; it
+    // turned up the first time one was driven from C.
+    parameter int          I2C_SCL_BIT = 15,
+    parameter int          I2C_SDA_BIT = 14
 ) (
     input  var  logic         clk,
     input  var  logic         rst,
@@ -399,9 +407,21 @@ module akiko_pins #(
     // parameters that place them are what keeps them apart, which is
     // why the defaults are stated in doc/akiko.md as choices rather
     // than facts.
-    assign d = dout_oe    ? dout    :
-               io_dout_oe ? io_dout :
-               cd_dout_oe ? cd_dout : 16'bz;
+    // THE CORE'S CATCH-ALL ANSWERS FOR THE WHOLE WINDOW, so it has to
+    // be LAST. akiko.sv decodes every offset in its range and reads
+    // zero for the ones it does not implement -- deliberately, so a
+    // probe sees a chip with nothing attached rather than a bus
+    // timeout -- which means it overlaps both blocks here and wins
+    // every priority it is given. With it first, the I/O block's
+    // registers read zero for ever: a joypad button that is pressed
+    // and a joypad button that is released look the same.
+    //
+    // Nothing caught this because no pad layer in this repo had ever
+    // been compiled into anything. It turned up the first time one
+    // was driven from C.
+    assign d = io_dout_oe ? io_dout :
+               cd_dout_oe ? cd_dout :
+               dout_oe    ? dout    : 16'bz;
 
     assign d32 = mem_cpu_doe ? mem_cpu_dout : 32'bz;
     assign drd[31:16] = mem_ram_doe[1] ? mem_ram_dout[31:16] : 16'bz;

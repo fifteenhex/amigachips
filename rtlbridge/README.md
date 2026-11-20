@@ -61,9 +61,9 @@ whose source list compiles it.
 
 | | count | |
 | --- | --- | --- |
-| built as a bridge model | **50** | a top this library verilates |
-| inside one of those | **15** | and `make survey` names which model, per module |
-| pad layers (`*_pins`) | **22** | all driven from C by `make pads`; two of them in the library |
+| built as a bridge model | **70** | a top this library verilates |
+| inside one of those | **35** | and `make survey` names which model, per module |
+| pad layers (`*_pins`) | **22** | all 22 driven from C, in the library and in qemu-amiga |
 | reached by nothing | **0** | |
 
 **The earlier version of this table was wrong, and wrong in the
@@ -95,97 +95,118 @@ assign pin[i] = host_oe[i] ? host_drv[i] : 1'bz;
 ```
 
 and `--tri1` makes every pin a pulled-up net, so a RELEASED pin reads
-high the way a board's would rather than collapsing to zero. The same
-chip then answers:
+high the way a board's would rather than collapsing to zero.
 
-```
-DDRA reads 5a (want 5a)
-PA ff PB ff (the host drives both high)
-```
+`make pads` drives all 22 and reports, per chip, how many of its pins
+carried the host's value: **22 of 22 drivable, 0 failed**. A pin that
+does NOT carry it is not a failure -- a chip driving its own output
+pin is doing its job, which is what Agnus's eighteenth pin is.
 
-`make pads` does this for all 22 and reports, per chip, how many of
-its pins carried the host's value:
+**ALL TWENTY-TWO ARE IN THE LIBRARY AND IN qemu-amiga**, each behind
+a second constructor with the same C interface and a switch in the
+emulator:
 
-```
-  agnus8367_pins            17 of  18 pins carried the host's value
-  akiko_pins                85 of  85 pins carried the host's value
-  cia8520_pins              26 of  26 pins carried the host's value
-  ...
-pad layers: 22 of 22 drivable from C, 0 failed
-```
+| switch | the part | where |
+| --- | --- | --- |
+| `CIA_PINS` | `cia8520_pins` + `cia8520_bus` | `hw/m68k/mos8520.c` |
+| `KBD_PINS` | `kbd6570_pins` | `hw/m68k/amiga_kbd.c` |
+| `GARY_PINS` | `gary5719_pins` | `hw/m68k/amiga.c` |
+| `MOBO_PINS` | `fatgary_pins`, `ramsey_pins` | `hw/m68k/amiga_mobo.c` |
+| `BRIDGETTE_PINS` | `bridgette_pins`, `bridgette_8242_pins` | `hw/m68k/amiga_mobo.c` |
+| `AMBER_PINS` | `amber_pins` | `hw/m68k/amiga_custom.c` |
+| `BUSTER_PINS` | `buster_pins`, `superbuster_pins` | `hw/m68k/zorro3.c` |
+| `GAYLE_PINS` | `gayle_pins` | `hw/ide/gayle.c` |
+| `DMAC_PINS` | `dmac_pins` | `hw/m68k/a2091.c` |
+| `BUDGIE_PINS` | `budgie_pins` | `hw/m68k/amiga.c`, `amiga_custom.c` |
+| `PAULA_PINS` | `paula8364_pins` | `hw/m68k/amiga_custom.c` |
+| `DENISE_PINS` | `denise8362_pins`, `denise_super_pins`, `denise_lisa_pins` | `hw/m68k/amiga_custom.c` |
+| `AGNUS_PINS` | `agnus_alice_pins`, `agnus_ecs_pins`, `agnus_fat_pins`, `agnus8367_pins` | `hw/m68k/amiga_custom.c` |
+| `AKIKO_PINS` | `akiko_pins` | `hw/m68k/cd32_akiko.c` |
 
-A pin that does NOT carry it is not a failure -- a chip driving its
-own output pin is doing its job, which is what Agnus's eighteenth pin
-is. Nothing carrying would be the failure, and that is what driving
-the `inout` directly gives.
+Workbench 3.1 boots with the CIAs, the keyboard, Paula, Denise and
+Agnus each running through its package; the A3000 and A4000 boot with
+Fat Gary, Ramsey, Bridgette, Amber and Super Buster through theirs;
+the CD32 boots with the whole of Akiko through its.
 
-**Two of them are in the library and in qemu-amiga.** `KBD_PINS=1`
-puts the keyboard MCU on the end of a cable -- `kbd6570_pins.sv`,
-where KCLK and KDAT are open-drain pads and KDAT is bidirectional,
-because the machine's acknowledge comes back on the wire the byte
-went out on. Right-Amiga+E opens Workbench's Execute requester and
-the typed text arrives, which is the whole path: the MCU's wire
-format, the pads, CIA-A's shift register and the handshake that turns
-the serial port round.
+**`agnus8367_pins` has no core to match it** -- there are four Agnus
+pad layers and three cores, because the original 8367 (the part an
+A1000 has) exists in this repo only as a package. It asks the board
+for a word with /MEMREQ and waits for /MEMACK where every later part
+drives DRAM directly, so it has its own cycle in the shim.
 
-And `CIA_PINS=1`
-builds `hw/m68k/mos8520.c` on `cia8520_pins.sv` instead of the core,
-so every CIA access in the machine becomes a 6800-style bus cycle --
-/CS low across an E high phase, the write taken at the fall --
-through the chip's real bidirectional pads. Workbench 3.1 boots that
-way, floppy and all. It is a switch and not the default because it
-costs about twice the clocks per E period for behaviour that is
-identical, and because an emulated CIA that cannot keep up with the
-wall clock has to be allowed to fall behind (see
-`MOS8520_MAX_ARREARS_NS`).
+### What a package tells you that a core does not
 
-Two things that path found, neither of which any testbench here
-could:
+Every one of these was found by wiring the pad layer, and none of
+them is visible from the core:
 
-* **`sp_pull` has to be a fact about the CHIP, not about the wire.**
-  A pad layer's pin reads the whole wire and the host is on it too;
-  reporting the wire made KDAT's wired-AND feed itself and qemu-amiga
-  recursed 167,000 frames deep into a segfault. The shim now releases
-  the pin for one evaluation to see what the chip alone is doing.
-* **A model that cannot keep up must fall behind, not spiral.** The
-  catch-up in `mos8520.c` was an open loop: ask the clock how many
-  ticks are owed, run them. Once a tick costs more than a tick's
-  worth of wall time, the debt grows without limit and the BQL is
-  held for all of it, which looks like a hang and is a feedback loop.
+* **A shared open-collector pin's "who is pulling" must be a fact
+  about the CHIP, not about the wire.** The pin reads the whole wire
+  and the host is on it too; reporting the wire made KDAT's wired-AND
+  feed itself and qemu-amiga recursed 167,000 frames into a segfault.
+  Every pad path in this library now releases the pin for one
+  evaluation to see what the chip alone is doing.
+* **Fat Gary's register is ONE PIN WIDE.** D31 is the only data pin
+  on the package, so the byte is its top bit and seven zeroes.
+* **On the A2091 the memory data and the register data are the same
+  sixteen pins.** The core has `mem_din`/`mem_dout` beside
+  `din`/`dout` as though there were two buses; the card has one.
+* **An undriven half of a bus reads $FFFF, not zero.** Bridgette's
+  core reports zero for a half it is not driving; the part leaves it
+  to the board's pull-ups.
+* **Agnus has ONE data bus** carrying the register writes, the DRAM
+  words and what she hands to Denise -- and **the memory must hold
+  its word until /CAS goes away**, as a DRAM does. Releasing it at
+  the end of the master clock that answered the read takes the word
+  away before she has latched it, and the copper then fetches
+  nothing.
+* **An OCS or ECS Denise has four bits a channel on the package** and
+  a Lisa has eight. For everything but EHB that agrees with the
+  core's 24-bit value exactly; for EHB the chip halves the value and
+  only the top nibble reaches the pins, which is what a real machine
+  shows.
+* **There is no "I am answering" pin.** Where the core has a
+  `dout_oe` the package has nothing, so a host that needs to know who
+  drove the bus has to probe it -- release the pin and look, then
+  pull it low and see whether it still reads high. A board cannot ask
+  that question either, which is why the cores have an enable at all.
 
-The other 20 have no host that needs them yet: an emulator asks "is
-this chip answering", and that question is in the CORES as `dout_oe`,
-`int2_pull`, `pa_oe` and the rest -- which is why Agnus, Denise and
-Paula grew a `dout_oe` when the pad layers were built.
+And two faults IN THE RTL, in the last pad layer wired:
+
+* `akiko_pins` passed **byte-numbered** I2C bit indices into a core
+  that indexes a 16-bit word, putting the NVRAM's two wires eight
+  bits below where the chip has them.
+* its read mux put **akiko.sv's catch-all first**, and that catch-all
+  answers for the whole window by design -- so the I/O and CD blocks
+  behind it read zero for ever. A joypad button pressed and a joypad
+  button released looked the same.
+
+Neither had a testbench, because no pad layer in this repo had ever
+been compiled into anything.
 
 ### What is still unwired, and why
 
-Three of the seven modules found above are in the library with tests
-and are not in qemu-amiga, and the reasons are different kinds of
-thing -- which is worth keeping apart:
+Nothing in `rtl/` is now compiled into nothing, and every pad layer
+is in the library. Three of the Akiko blocks are in qemu-amiga only
+behind `AKIKO_BLOCKS=1`, and that switch changes what Kickstart sees
+-- deliberately:
 
-* **`akiko_mem`** needs a cycle with SIZ1/SIZ0 and A1/A0 to turn into
-  four CAS strobes. QEMU resolves a RAM access in the TLB and never
-  dispatches it to a device, so there is no cycle to hand it. A
-  property of the emulator, not a cost.
-* **`akiko_io` and `akiko_cd`** answer at offsets this project
-  GUESSED -- Akiko's register map has never been published -- and
+* **`akiko_io` and `akiko_cd` answer at offsets this project
+  GUESSED.** Akiko's register map has never been published, and
   qemu-amiga's own CD32 device uses the map the emulator community
-  reverse engineered, which disagrees (INTREQ at $04 and INTENA at
-  $08, against this project's $26 and $24). Fitting the RTL to the
-  emulator would be inventing agreement. The disagreement is a real
-  finding about the RTL's parameters and is recorded in doc/akiko.md.
-  `akiko_cd` also has nothing to talk to: qemu-amiga models no CD
-  drive.
-* **`akiko_i2s`** is the DAC's serialiser, and qemu-amiga has no CD
-  audio path to feed it.
-
-`akiko_decode` IS wired: the CD32's ROM overlay decision is now made
-by the chip (`hw/m68k/cd32_akiko.c`), which is this project's own
-conclusion in code -- a CD32 has no CIA, so the overlay bit cannot be
-CIA-A's. `budgie_xbus` is wired as a check on every custom-chip cycle
-of an A1200 (`BUDGIE_XBUS=1`): 100,000 cycles of a Kickstart boot, 0
-disagreements about which byte lanes to strike.
+  reverse engineered: INTREQ at $04 and INTENA at $08, against the
+  RTL's $26 and $24. Turning the switch on moves $20..$27 and
+  $40..$47 to the chip and therefore changes what the ROM reads at
+  PBX. The console still boots to its CD screen that way, which is
+  the measurement; what it cannot do is prove the guess right.
+  `doc/akiko.md` now carries the table.
+* **There is no CD drive in qemu-amiga**, so what is on the other end
+  of the serial link is a loopback stub -- it hands back the last
+  byte Akiko sent -- and the subcode receiver is fed a counter. Both
+  exercise the framing; neither pretends to be a drive.
+* **`akiko_i2s` carries Paula's samples** (`AKIKO_I2S=1`), because
+  Paula's is the only stereo stream in the tree. A real console sends
+  the CD's audio down those wires. The serialiser does not care whose
+  samples they are: 10,000 frames, 0 wrong.
 
 ## Two ways to cut a chip, and what each costs
 

@@ -32,11 +32,11 @@ static void ckx(const char *w, unsigned got, unsigned want)
     }
 }
 
-int main(void)
+static int run(const char *what, AmigaChipsBudgie *b)
 {
-    AmigaChipsBudgie *b = amigachips_budgie_new();
+    int before = fails;
 
-    printf("budgie: an A1200's idea of what an address is\n");
+    printf("\n==== %s ====\n", what);
 
     printf("\nthe overlay is a decision, and it is Budgie's here\n");
     amigachips_budgie_set_ovl(b, 1);
@@ -135,6 +135,24 @@ int main(void)
     }
 
     amigachips_budgie_free(b);
+    return fails - before;
+}
+
+int main(void)
+{
+    int core, pads;
+
+    printf("budgie: an A1200's idea of what an address is\n");
+
+    /*
+     * BOTH WAYS ROUND, and the part is one chip where the cores are
+     * three: on the package /RGA is an output, so the bus bridge is
+     * fed by the chip's own decode and the host supplies an address
+     * rather than a verdict.
+     */
+    core = run("the cores", amigachips_budgie_new());
+    pads = run("the part, in its socket", amigachips_budgie_new_pins());
+    printf("\ncore %d failure(s), pads %d failure(s)\n", core, pads);
     printf("\n%s: %d failure(s)\n", fails ? "FAILED" : "passed", fails);
     return fails ? 1 : 0;
 }

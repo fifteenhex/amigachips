@@ -78,22 +78,33 @@ static void rga_write(void *o, unsigned reg, uint16_t val)
     }
 }
 
-int main(void)
+static int use_pins;
+
+static AmigaChipsAgnus *make(const AmigaChipsAgnusOps *ops, int part)
+{
+    return use_pins ? amigachips_agnus_new_pins(ops, part)
+                    : amigachips_agnus_new(ops, part);
+}
+
+static int run(const char *what)
 {
     AmigaChipsAgnusOps ops = { mem_read, mem_write, rga_write, NULL };
     AmigaChipsAgnus *a;
     struct timespec t0, t1;
     double ms;
     int p, oe;
+    int before = fails;
 
-    ram = (uint16_t *)calloc(1u << 20, sizeof(uint16_t));
-    a = amigachips_agnus_new(&ops, AC_AGNUS_ALICE);
+    if (!ram) {
+        ram = (uint16_t *)calloc(1u << 20, sizeof(uint16_t));
+    }
+    a = make(&ops, AC_AGNUS_ALICE);
     if (!a || !ram) {
         printf("FAILED: no model\n");
         return 1;
     }
 
-    printf("the whole of Alice, through her pins\n");
+    printf("\n==== %s ====\n", what);
 
     printf("\nthe beam counts, and VHPOSR says so\n");
     amigachips_agnus_run(a, 100);
@@ -211,7 +222,7 @@ int main(void)
 
     printf("\nand an ECS one says so in VPOSR\n");
     {
-        AmigaChipsAgnus *e = amigachips_agnus_new(&ops, AC_AGNUS_ECS);
+        AmigaChipsAgnus *e = make(&ops, AC_AGNUS_ECS);
         uint16_t v = amigachips_agnus_read(e, R_VPOSR, &oe);
 
         printf("       VPOSR reads %04x\n", v);
@@ -220,7 +231,27 @@ int main(void)
     }
 
     amigachips_agnus_free(a);
+    return fails - before;
+}
+
+int main(void)
+{
+    int core, pads;
+
+    printf("the whole of Alice, through her pins\n");
+
+    /*
+     * BOTH WAYS ROUND, and for this chip the second really is through
+     * the pins: ONE data bus carries the register writes, the DRAM
+     * words and what Agnus hands to Denise, so the host has to know
+     * from the strobes which it is looking at.
+     */
+    use_pins = 0;
+    core = run("the cores");
+    use_pins = 1;
+    pads = run("the parts, in their sockets");
     free(ram);
+    printf("\ncore %d failure(s), pads %d failure(s)\n", core, pads);
     printf("\n%s: %d failure(s)\n", fails ? "FAILED" : "passed", fails);
     return fails ? 1 : 0;
 }

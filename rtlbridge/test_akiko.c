@@ -50,9 +50,13 @@ static void wr32(AmigaChipsAkiko *a, uint32_t addr, uint32_t val)
     amigachips_akiko_write(a, addr + 2, val & 0xffff);
 }
 
-int main(void)
+static int use_pins;
+
+static int run(const char *what)
 {
-    AmigaChipsAkiko *a = amigachips_akiko_new();
+    AmigaChipsAkiko *a = use_pins ? amigachips_akiko_new_pins()
+                                  : amigachips_akiko_new();
+    int before = fails;
     uint32_t planes[8];
     int i, ok;
 
@@ -229,6 +233,24 @@ int main(void)
     }
 
     amigachips_akiko_free(a);
+    return fails - before;
+}
+
+int main(void)
+{
+    int core, pads;
+
+    /*
+     * BOTH WAYS ROUND. The part is all six blocks on one package,
+     * which is a different thing from six models wired together by
+     * this file: /RAMEN is decoded rather than supplied, and the
+     * open-drain lines are levels on pulled-up nets.
+     */
+    use_pins = 0;
+    core = run("the blocks");
+    use_pins = 1;
+    pads = run("the whole part, in its socket");
+    printf("\ncore %d failure(s), pads %d failure(s)\n", core, pads);
     printf("\n%s: %d failure(s)\n", fails ? "FAILED" : "passed", fails);
     return fails ? 1 : 0;
 }

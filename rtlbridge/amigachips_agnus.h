@@ -67,9 +67,25 @@ typedef struct {
 #define AC_AGNUS_FAT    0
 #define AC_AGNUS_ECS    1
 #define AC_AGNUS_ALICE  2
+/* ...and the original 8367, which exists only as a pad layer in this
+ * repo: the part an A1000 has, beside the Fat, the Fatter and Alice.
+ * Only amigachips_agnus_new_pins() accepts it. */
+#define AC_AGNUS_8367   3
 
 AmigaChipsAgnus *amigachips_agnus_new(const AmigaChipsAgnusOps *ops,
                                       int part);
+
+/*
+ * ...or the part in its socket. AGNUS HAS ONE DATA BUS: the core has
+ * cpu_din, dout, mem_din, mem_dout and rga_data, and the package has
+ * D(0:15) carrying every one of them in turn -- which is why the
+ * register read below cannot report an enable the way the core's can.
+ * The sync pins are bidirectional as well, because a genlocked
+ * machine takes its sync from outside.
+ */
+AmigaChipsAgnus *amigachips_agnus_new_pins(const AmigaChipsAgnusOps *ops,
+                                           int part);
+int amigachips_agnus_is_pins(const AmigaChipsAgnus *a);
 void amigachips_agnus_free(AmigaChipsAgnus *a);
 void amigachips_agnus_reset(AmigaChipsAgnus *a);
 

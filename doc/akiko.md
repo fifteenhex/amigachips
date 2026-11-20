@@ -294,7 +294,24 @@ The interface is modelled (above); where it answers is a set of
 parameters. That is the one gap in this project where the information
 is known to exist and to be unpublished.
 
-**And two of those parameters are now known to be WRONG**, which is a
+**Two faults in akiko_pins.sv, found by compiling it.** The pad
+layer had never been built into anything -- no pad layer in this repo
+had -- and the first time it was driven from C it showed two:
+
+* it passed **byte-numbered** I2C bit indices (7 and 6) into a core
+  that indexes a 16-bit word, which put the NVRAM's two wires eight
+  bits below where the chip has them. They are the same bits of the
+  BYTE a 68000 reads at $B80030 and the wrong bits of the word.
+* its read mux put **akiko.sv's catch-all first**, and that catch-all
+  answers for the whole window by design (so a probe sees zero rather
+  than a bus timeout) -- so `akiko_io` and `akiko_cd` behind it read
+  zero for ever. A joypad button pressed and a joypad button released
+  looked identical.
+
+Both are fixed, and both say the same thing about this project: a
+module nothing compiles is a module nothing checks.
+
+**And two parameters are now known to be WRONG**, which is a
 better state than unknown. Wiring these blocks into qemu-amiga put
 them beside that emulator's own CD32 device, whose register map comes
 from the Amiga emulator community's reverse engineering and is the
