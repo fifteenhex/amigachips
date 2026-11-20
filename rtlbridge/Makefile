@@ -52,7 +52,7 @@ CXXFLAGS ?= -O2 -g -fPIC -std=c++17
 CFLAGS   ?= -O2 -g -Wall
 
 # THE VERILATED MODELS, one per top-level module...
-MODELS_L := cia ciapins kbd akiko akikoio akikocd akikodec \
+MODELS_L := cia ciapins kbd kbdpins akiko akikoio akikocd akikodec \
             akikomem akikoi2s paulaint paulapots paulafloppy paulauart \
             blitter copper bpldma bpldmaocs dmaslots sprdma ptrdma \
             alice agnusecs agnusfat denisesuper deniselisa paulachip \
@@ -96,6 +96,7 @@ MOD_debpl := debpl debplaga
 MOD_deniseio := demouse declx declxocs
 MOD_colortable := colortable colortableocs
 MOD_cia := cia ciapins
+MOD_kbd := kbd kbdpins
 MOD_akiko := akiko akikoio akikocd akikodec akikomem akikoi2s
 MOD_budgie := budgie budgiexbus budgieclk
 
@@ -133,6 +134,19 @@ $(BUILD)/pinwrap/cia8520_pins_wrap.sv: $(RTL)/rtl/cia8520/cia8520_pins.sv \
 
 TOP_kbd := kbd6570
 SRC_kbd := $(RTL)/rtl/kbd6570/kbd6570.sv
+
+# ...and the keyboard MCU through ITS pads, which is the second pad
+# layer in this library: one inout (KDAT, open drain both ways) and
+# two open-drain outputs, which is the whole connector.
+TOP_kbdpins := kbd6570_pins_wrap
+SRC_kbdpins := $(BUILD)/pinwrap/kbd6570_pins_wrap.sv \
+               $(RTL)/rtl/kbd6570/kbd6570_pins.sv \
+               $(RTL)/rtl/kbd6570/kbd6570.sv
+
+$(BUILD)/pinwrap/kbd6570_pins_wrap.sv: $(RTL)/rtl/kbd6570/kbd6570_pins.sv \
+                                       mkpinwrap.py
+	@mkdir -p $(dir $@)
+	python3 mkpinwrap.py --tri1 $< kbd6570_pins $@
 
 TOP_akiko := akiko
 SRC_akiko := $(RTL)/rtl/akiko/akiko.sv

@@ -39,6 +39,19 @@ extern "C" {
 typedef struct AmigaChipsKbd AmigaChipsKbd;
 
 AmigaChipsKbd *amigachips_kbd_new(void);
+
+/*
+ * ...or the same MCU through its CONNECTOR: rtl/kbd6570/kbd6570_pins.sv,
+ * where KCLK and KDAT are open-drain pads and KDAT is bidirectional,
+ * because the computer answers a byte on the same wire the keyboard
+ * sent it on. Every function below behaves the same way, so a host
+ * swaps one call -- what changes is that the wire's resolution happens
+ * in the pads rather than in the shim, and that "what is this chip
+ * pulling" is then a question the shim has to ask the chip rather than
+ * read off an output.
+ */
+AmigaChipsKbd *amigachips_kbd_new_pins(void);
+int amigachips_kbd_is_pins(const AmigaChipsKbd *k);
 void amigachips_kbd_free(AmigaChipsKbd *k);
 void amigachips_kbd_reset(AmigaChipsKbd *k);
 

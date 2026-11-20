@@ -86,12 +86,12 @@ static void pump(AmigaChipsKbd *k, struct Machine *m, unsigned us)
     }
 }
 
-int main(void)
+static int run(const char *what, AmigaChipsKbd *k)
 {
-    AmigaChipsKbd *k = amigachips_kbd_new();
     struct Machine m = { .prev = 0 };
+    int before = fails;
 
-    printf("the keyboard library: what a host has to get right\n");
+    printf("\n==== %s ====\n", what);
 
     printf("\nit talks before it is spoken to: the power-up stream\n");
     pump(k, &m, 2000);
@@ -168,6 +168,26 @@ int main(void)
        amigachips_kbd_idle(k) == 0);
 
     amigachips_kbd_free(k);
+    return fails - before;
+}
+
+int main(void)
+{
+    int core, pads;
+
+    printf("the keyboard library: what a host has to get right\n");
+
+    /*
+     * BOTH WAYS ROUND, as test_cia.c does: the core with its two
+     * "pull" outputs, and the MCU through its connector, where KDAT
+     * is one wire with an open-drain end on each side of it. The
+     * machine at the other end below is the same either way, which is
+     * the point -- if the pads are right, a host cannot tell.
+     */
+    core = run("the core, with pull outputs", amigachips_kbd_new());
+    pads = run("the MCU, through its connector",
+               amigachips_kbd_new_pins());
+    printf("\ncore %d failure(s), pads %d failure(s)\n", core, pads);
     printf("\n%s: %d failure(s)\n", fails ? "FAILED" : "passed", fails);
     return fails ? 1 : 0;
 }

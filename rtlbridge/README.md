@@ -49,6 +49,7 @@ at the host's link.
 | `amigachips_buster.h` | `rtl/buster/buster.sv`, `rtl/superbuster/superbuster.sv` | `hw/m68k/zorro3.c` — who answers an address, and who gets the bus |
 | `amigachips_bridgette.h` | `rtl/bridgette/bridgette_8242.sv` | `hw/m68k/amiga_mobo.c` — the A3000's $DE0000 page crosses it |
 | `amigachips_cia.h`, `_new_pins()` | `rtl/cia8520/cia8520_pins.sv` + `cia8520_bus.sv` | `hw/m68k/mos8520.c` with `CIA_PINS=1` — the DIP-40 part, E clock and pads |
+| `amigachips_kbd.h`, `_new_pins()` | `rtl/kbd6570/kbd6570_pins.sv` | `hw/m68k/amiga_kbd.c` with `KBD_PINS=1` — the MCU on the end of a cable |
 | `amigachips_akiko.h`, `_decode()` | `rtl/akiko/akiko_decode.sv` | `hw/m68k/cd32_akiko.c` — the CD32's ROM overlay and address decode |
 | `amigachips_budgie.h`, `_xbus()` | `rtl/budgie/budgie_xbus.sv` | `hw/m68k/amiga_custom.c` with `BUDGIE_XBUS=1` — the byte lanes of every custom cycle |
 
@@ -60,9 +61,9 @@ whose source list compiles it.
 
 | | count | |
 | --- | --- | --- |
-| built as a bridge model | **49** | a top this library verilates |
-| inside one of those | **14** | and `make survey` names which model, per module |
-| pad layers (`*_pins`) | **22** | all driven from C by `make pads`; one of them in the library |
+| built as a bridge model | **50** | a top this library verilates |
+| inside one of those | **15** | and `make survey` names which model, per module |
+| pad layers (`*_pins`) | **22** | all driven from C by `make pads`; two of them in the library |
 | reached by nothing | **0** | |
 
 **The earlier version of this table was wrong, and wrong in the
@@ -118,7 +119,16 @@ own output pin is doing its job, which is what Agnus's eighteenth pin
 is. Nothing carrying would be the failure, and that is what driving
 the `inout` directly gives.
 
-**One of them is in the library and in qemu-amiga**: `CIA_PINS=1`
+**Two of them are in the library and in qemu-amiga.** `KBD_PINS=1`
+puts the keyboard MCU on the end of a cable -- `kbd6570_pins.sv`,
+where KCLK and KDAT are open-drain pads and KDAT is bidirectional,
+because the machine's acknowledge comes back on the wire the byte
+went out on. Right-Amiga+E opens Workbench's Execute requester and
+the typed text arrives, which is the whole path: the MCU's wire
+format, the pads, CIA-A's shift register and the handshake that turns
+the serial port round.
+
+And `CIA_PINS=1`
 builds `hw/m68k/mos8520.c` on `cia8520_pins.sv` instead of the core,
 so every CIA access in the machine becomes a 6800-style bus cycle --
 /CS low across an E high phase, the write taken at the fall --
@@ -143,7 +153,7 @@ could:
   worth of wall time, the debt grows without limit and the BQL is
   held for all of it, which looks like a hang and is a feedback loop.
 
-The other 21 have no host that needs them yet: an emulator asks "is
+The other 20 have no host that needs them yet: an emulator asks "is
 this chip answering", and that question is in the CORES as `dout_oe`,
 `int2_pull`, `pa_oe` and the rest -- which is why Agnus, Denise and
 Paula grew a `dout_oe` when the pad layers were built.
