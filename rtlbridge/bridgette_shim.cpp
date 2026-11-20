@@ -19,12 +19,20 @@
 #include "amigachips_bridgette.h"
 
 #include "Vbridgette_8242.h"
+#include "Vbridgette.h"
 #include "verilated.h"
 
 #include <cstdlib>
 
+/*
+ * TWO MODULES, ONE CHIP'S WORTH OF WORK: the 8242 transceiver and
+ * the A3000's strobe-making function, which is what turns a 68030's
+ * SIZ and A0 into the /UDS and /LDS every custom chip was designed
+ * around.
+ */
 struct AmigaChipsBridgette {
     Vbridgette_8242 *top;
+    Vbridgette *fn;
 };
 
 static void idle(Vbridgette_8242 *t)
@@ -52,6 +60,16 @@ AmigaChipsBridgette *amigachips_bridgette_new(void)
     if (!b) {
         return NULL;
     }
+    b->fn = new Vbridgette;
+    b->fn->as_n = 1;
+    b->fn->rw = 1;
+    b->fn->siz = 0;
+    b->fn->a0 = 0;
+    b->fn->cpu_din = 0;
+    b->fn->chip_sel = 0;
+    b->fn->chip_din = 0;
+    b->fn->eval();
+
     b->top = new Vbridgette_8242;
     b->top->pd_in = 0;
     b->top->cd_in = 0;
@@ -66,6 +84,7 @@ void amigachips_bridgette_free(AmigaChipsBridgette *b)
         return;
     }
     delete b->top;
+    delete b->fn;
     free(b);
 }
 
@@ -115,6 +134,34 @@ uint16_t amigachips_bridgette_pd_to_xd(AmigaChipsBridgette *b,
     }
     idle(t);
     return xd;
+}
+
+void amigachips_bridgette_cycle(AmigaChipsBridgette *b, int rw,
+                                unsigned siz, int a0, uint32_t cpu_din,
+                                uint16_t chip_din, int chip_sel,
+                                AmigaChipsBridgeCycle *out)
+{
+    Vbridgette *f = b->fn;
+
+    f->as_n = 0;
+    f->rw = rw ? 1 : 0;
+    f->siz = siz & 3;
+    f->a0 = a0 ? 1 : 0;
+    f->cpu_din = cpu_din;
+    f->chip_din = chip_din;
+    f->chip_sel = chip_sel ? 1 : 0;
+    f->eval();
+    if (out) {
+        out->uds = !f->uds_n;
+        out->lds = !f->lds_n;
+        out->buf_en = f->buf_en;
+        out->buf_dir = f->buf_dir;
+        out->cpu_dout = f->cpu_dout;
+        out->chip_dout = f->chip_dout;
+    }
+    f->as_n = 1;
+    f->chip_sel = 0;
+    f->eval();
 }
 
 uint32_t amigachips_bridgette_chip(AmigaChipsBridgette *b, uint32_t pd,

@@ -50,12 +50,12 @@ MODELS_L := cia kbd akiko paulaint paulapots paulafloppy paulauart \
             blitter copper bpldma bpldmaocs dmaslots sprdma ptrdma \
             alice agnusecs agnusfat denisesuper deniselisa paulachip \
             beam beamecs desprites depri despritesocs depriocs \
-            debpl debplaga \
+            debpl debplaga demouse declx declxocs \
             colortable colortableocs denise amber gayle \
             gary \
             budgie \
             fatgary ramsey \
-            buster superbuster bridgette dmac2091 \
+            buster superbuster bridgette bridgefn dmac2091 gayle600 \
             dmac paulaaudio
 
 # ...and the SHIMS, which are usually one per model and are not always:
@@ -65,6 +65,7 @@ MODELS_L := cia kbd akiko paulaint paulapots paulafloppy paulauart \
 # needs headers for; it defaults to the shim's own name.
 SHIMS_L := cia kbd akiko paulaint paulapots paulafloppy paulauart \
            blitter copper agnusdma agnus paula beam desprites debpl \
+           deniseio \
            colortable \
            denise \
            amber \
@@ -81,8 +82,11 @@ MOD_agnus := alice agnusecs agnusfat
 MOD_denise := denise denisesuper deniselisa
 MOD_paula := paulachip
 MOD_buster := buster superbuster
+MOD_gayle := gayle gayle600
+MOD_bridgette := bridgette bridgefn
 MOD_desprites := desprites depri despritesocs depriocs
 MOD_debpl := debpl debplaga
+MOD_deniseio := demouse declx declxocs
 MOD_colortable := colortable colortableocs
 
 TOP_cia := cia8520
@@ -212,6 +216,20 @@ PFX_depriocs := Vdenise_priority_ocs
 # dual-playfield split live -- six planes on a Denise or Super Denise
 # and eight on a Lisa, which is a different part and a different
 # build.
+# Denise's other two blocks: the mouse counters (a quadrature
+# decoder, not a pair of registers) and the collision detector.
+TOP_demouse := denise_mouse
+SRC_demouse := $(RTL)/rtl/denise8362/denise_mouse.sv
+
+TOP_declx := denise_collision
+SRC_declx := $(RTL)/rtl/denise8362/denise_collision.sv
+GEN_declx := -GPLANES=8
+
+TOP_declxocs := denise_collision
+SRC_declxocs := $(RTL)/rtl/denise8362/denise_collision.sv
+GEN_declxocs := -GPLANES=6
+PFX_declxocs := Vdenise_collision_ocs
+
 TOP_debpl := denise_bitplanes
 SRC_debpl := $(RTL)/rtl/denise8362/denise_bitplanes.sv
 GEN_debpl := -GPLANES=6
@@ -332,6 +350,12 @@ SRC_copper := $(RTL)/rtl/agnus8367/agnus_copper.sv
 TOP_blitter := agnus_blitter
 SRC_blitter := $(RTL)/rtl/agnus8367/agnus_blitter.sv
 
+# ...and the A600's part, which answers /DTACK where the A1200's
+# answers /DSACK: a 68000 bus and a 68020 one.
+TOP_gayle600 := gayle_a600
+SRC_gayle600 := $(RTL)/rtl/gayle/gayle_a600.sv \
+                $(RTL)/rtl/gayle/gayle_pcmcia.sv
+
 TOP_gayle := gayle
 SRC_gayle := $(RTL)/rtl/gayle/gayle.sv \
              $(RTL)/rtl/gayle/gayle_pcmcia.sv
@@ -347,6 +371,11 @@ SRC_ramsey := $(RTL)/rtl/ramsey/ramsey.sv
 # The A3000's bus transceiver: three buses, no registers.
 TOP_bridgette := bridgette_8242
 SRC_bridgette := $(RTL)/rtl/bridgette/bridgette_8242.sv
+
+# ...and the A3000's FUNCTION, which is the other thing the name
+# means: making /UDS and /LDS out of a 68030's SIZ and A0.
+TOP_bridgefn := bridgette
+SRC_bridgefn := $(RTL)/rtl/bridgette/bridgette.sv
 
 TOP_buster := buster
 SRC_buster := $(RTL)/rtl/buster/buster.sv
@@ -435,6 +464,24 @@ $(LIB): $(SHIMS) $(MODELS)
 # "the chip is dead" from inside an emulator.
 
 TESTS := $(foreach c,$(SHIMS_L),$(BUILD)/test_$(c))
+
+# THE SURVEY, counted rather than claimed: every module in rtl/
+# against the models built here. See README.md.
+.PHONY: survey
+survey:
+	@python3 -c 'import os,re;\
+mods={};\
+[mods.update({re.search(r"^module\s+(\w+)",open(os.path.join("$(RTL)/rtl",d,f)).read(),re.M).group(1):f}) \
+  for d in sorted(os.listdir("$(RTL)/rtl")) if os.path.isdir(os.path.join("$(RTL)/rtl",d)) \
+  for f in sorted(os.listdir(os.path.join("$(RTL)/rtl",d))) if f.endswith(".sv") \
+  and re.search(r"^module\s+(\w+)",open(os.path.join("$(RTL)/rtl",d,f)).read(),re.M)];\
+mk=open("Makefile").read();\
+built=set(re.findall(r"^TOP_\w+\s*:=\s*(\w+)",mk,re.M));\
+pins=[m for m in mods if m.endswith("_pins")];\
+wired=[m for m in mods if m in built];\
+rest=[m for m in mods if m not in built and not m.endswith("_pins")];\
+print("modules %d: %d built as bridge models, %d inside one, %d pad layers"%(len(mods),len(wired),len(rest),len(pins)));\
+print("inside:"," ".join(sorted(rest)))'
 
 check: $(TESTS)
 	@set -e; for t in $(TESTS); do $$t; done

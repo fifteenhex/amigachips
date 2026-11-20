@@ -55,7 +55,7 @@ static void wrb(AmigaChipsGayle *g, uint32_t addr, unsigned val)
 
 int main(void)
 {
-    AmigaChipsGayle *g = amigachips_gayle_new();
+    AmigaChipsGayle *g = amigachips_gayle_new(0);   /* an A1200's */
     AmigaChipsGayleCycle c;
     unsigned id = 0;
     int i;
@@ -130,6 +130,25 @@ int main(void)
     printf("\nand the configuration register stores its top nibble\n");
     wrb(g, GAYLE_CFG, 0xa0);
     ck("read back", (rdb(g, GAYLE_CFG) & 0xf0) == 0xa0);
+
+    /*
+     * AND THE A600's PART IS A DIFFERENT CHIP. Same windows, same
+     * interrupt, same identification -- and a 68000 bus behind it,
+     * so it terminates a cycle with /DTACK where the A1200's uses
+     * /DSACK. What a host sees of that is the decode, which has to
+     * be the same for both or one of the two machines is wrong.
+     */
+    printf("\nthe A600's part decodes the same windows\n");
+    {
+        AmigaChipsGayle *a = amigachips_gayle_new(1);
+        uint32_t ide = amigachips_gayle_decode(a, 0xda0000, 1);
+        uint32_t rom = amigachips_gayle_decode(a, 0xf80000, 1);
+
+        printf("       $DA0000 -> %02x, $F80000 -> %02x\n", ide, rom);
+        ck("the IDE window is the IDE window", (ide & AC_GAYLE_IDE) != 0);
+        ck("and the ROM is the ROM", (rom & AC_GAYLE_ROM) != 0);
+        amigachips_gayle_free(a);
+    }
 
     amigachips_gayle_free(g);
     printf("\n%s: %d failure(s)\n", fails ? "FAILED" : "passed", fails);

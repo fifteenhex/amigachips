@@ -138,7 +138,7 @@ names positions. See
 simulation. That is the largest gap in the project and the only one no
 amount of RTL can close.
 
-**But TWENTY-SEVEN of these blocks and chips are now driven by software
+**But TWENTY-NINE of these blocks and chips are now driven by software
 that did not
 come from this project.** `rtlbridge/` builds them, verilated, as one
 static library with a plain C header each, and a local qemu-amiga tree
@@ -175,6 +175,13 @@ calls it from its devices — so in those emulated Amigas:
   `rtl/denise8362/denise_bitplanes.sv` -- the shifters, BPLCON1's
   scroll and the dual-playfield split, which an emulator that pulls
   the bits out of the fetched words itself cannot do;
+* **the mouse is counted by `rtl/denise8362/denise_mouse.sv`**, which
+  is a quadrature decoder and not a pair of registers -- a real mouse
+  has no counter in it, it closes two switches a quarter-cycle apart,
+  and that is why a joystick works on the same pins;
+* **collisions are `rtl/denise8362/denise_collision.sv`**, which the
+  emulator did not have at all: CLXDAT, cleared by reading, fed the
+  pixels only while software is looking at it;
 * **every sprite pixel** is `rtl/denise8362/denise_sprites.sv` with
   `denise_priority.sv` behind it -- the shift registers, ATTACH, the
   AGA widths, and BPLCON2 deciding whether a sprite is in front of

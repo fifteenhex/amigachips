@@ -57,7 +57,9 @@ typedef struct {
     uint8_t  iowr;
 } AmigaChipsGayleCycle;
 
-AmigaChipsGayle *amigachips_gayle_new(void);
+/* `a600` picks the part: an A600's Gayle terminates a 68000 cycle
+ * with /DTACK, an A1200's terminates a 68020's with /DSACK. */
+AmigaChipsGayle *amigachips_gayle_new(int a600);
 void amigachips_gayle_free(AmigaChipsGayle *g);
 void amigachips_gayle_reset(AmigaChipsGayle *g);
 

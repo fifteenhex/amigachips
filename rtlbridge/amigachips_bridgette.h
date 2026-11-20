@@ -69,6 +69,35 @@ uint32_t amigachips_bridgette_chip(AmigaChipsBridgette *b, uint32_t pd,
                                    uint32_t cd, int chip_is_source,
                                    int *pd_oe, int *cd_oe);
 
+/*
+ * ---- AND THE OTHER HALF OF THE SAME JOB -------------------------
+ *
+ * rtl/bridgette/bridgette.sv is the A3000's FUNCTION rather than its
+ * transceiver: a 68030 has no data strobes at all -- it has SIZ1,
+ * SIZ0 and A0 -- and every Amiga custom chip was designed around a
+ * 68000's /UDS and /LDS. Somebody has to make them, and the rule is
+ * the MC68030 User's Manual's dynamic bus sizing for a 16-bit port:
+ *
+ *     /UDS is active when A0 is 0
+ *     /LDS when A0 is 1, or when the transfer is longer than a byte
+ *
+ * A host that places a byte in the wrong lane of a 16-bit port gets
+ * a register that reads back what the other half of the bus had.
+ */
+typedef struct {
+    int uds;                    /* the strobes, as levels */
+    int lds;
+    int buf_en;
+    int buf_dir;                /* 1 = the chipset is driving */
+    uint32_t cpu_dout;          /* what the 68030 reads */
+    uint16_t chip_dout;         /* ...and what the chipset is given */
+} AmigaChipsBridgeCycle;
+
+void amigachips_bridgette_cycle(AmigaChipsBridgette *b, int rw,
+                                unsigned siz, int a0, uint32_t cpu_din,
+                                uint16_t chip_din, int chip_sel,
+                                AmigaChipsBridgeCycle *out);
+
 #ifdef __cplusplus
 }
 #endif

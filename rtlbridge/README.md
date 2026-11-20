@@ -49,6 +49,40 @@ at the host's link.
 | `amigachips_buster.h` | `rtl/buster/buster.sv`, `rtl/superbuster/superbuster.sv` | `hw/m68k/zorro3.c` — who answers an address, and who gets the bus |
 | `amigachips_bridgette.h` | `rtl/bridgette/bridgette_8242.sv` | `hw/m68k/amiga_mobo.c` — the A3000's $DE0000 page crosses it |
 
+## The survey: every module in rtl/, and where it is
+
+83 modules. Not an assertion -- `make survey` in this directory
+counts them against the models this Makefile builds.
+
+| | count | |
+| --- | --- | --- |
+| built as a bridge model | **41** | a top this library verilates |
+| inside one of those | **20** | submodules: `cia8520_*`, `akiko_*`, `paula_audio_channel`, `paula_dmal`, `paula_precomp`, `budgie_clocks`, `budgie_xbus`, `denise_burst`, `denise_opts`, `gayle_pcmcia`, `agnus8367`, `ac_edge` |
+| pad layers (`*_pins`) | **22** | see below |
+
+So every BEHAVIOURAL module is either a bridge top or inside one.
+
+**And the pad layers are not a cost judgement, they are a limit that
+can be shown.** A pad layer's whole content is what happens when two
+drivers share a wire: it is the chip's output stage, with an enable.
+Verilate one and the top-level `inout` becomes a single variable --
+one value, no enable -- so the host's own drive is lost. Driving
+`cia8520_pins` from C and writing $5A to DDRA:
+
+```
+after the write, d reads 00
+the read gives d = 00 (want 5a if the host's drive got in)
+pa = 00, pb = 00         (the host drove $FF on both)
+```
+
+The chip's `'z` resolves to zero and overwrites what the host put
+there. A C host has no wire for two drivers to fight on, which is
+what a pad is for. The part of it an emulator CAN use -- "is this
+chip answering?" -- is in the CORES, as `dout_oe`, `int2_pull`,
+`pa_oe` and the rest, and every bridge here already uses those: it
+is why Agnus, Denise and Paula grew a `dout_oe` when the pad layers
+were built.
+
 ## Two ways to cut a chip, and what each costs
 
 Most of the headers above take a BLOCK and give the host a

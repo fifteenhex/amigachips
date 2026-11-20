@@ -22,15 +22,26 @@
 #include "amigachips_gayle.h"
 
 #include "Vgayle.h"
+#include "Vgayle_a600.h"
 #include "verilated.h"
 
 #include <cstdlib>
 
+/*
+ * TWO PARTS, and the difference is the BUS they answer on: an
+ * A1200's Gayle terminates a 68020 cycle with /DSACK and an A600's
+ * terminates a 68000 one with /DTACK. Everything else -- the IDE
+ * windows, the interrupt latch, the ID sequence, the credit-card
+ * slot -- is the same chip, and the machine says which it has.
+ */
 struct AmigaChipsGayle {
     Vgayle *top;
+    Vgayle_a600 *a600;
 };
 
-static void step(Vgayle *t)
+#define ON(g, expr) ((g)->a600 ? ((g)->a600->expr) : ((g)->top->expr))
+
+template <typename T> static void clk1(T *t)
 {
     t->clk = 0;
     t->eval();
@@ -38,41 +49,71 @@ static void step(Vgayle *t)
     t->eval();
 }
 
-static void idle(Vgayle *t)
+static void step(AmigaChipsGayle *g)
+{
+    if (g->a600) {
+        clk1(g->a600);
+    } else {
+        clk1(g->top);
+    }
+}
+
+template <typename T> static void idle_pins(T *t)
 {
     t->as_n = 1;
     t->uds_n = 1;
     t->lds_n = 1;
-    t->ds_n = 1;
     t->rw = 1;
     t->eval();
 }
 
+static void idle(AmigaChipsGayle *g)
+{
+    if (g->a600) {
+        idle_pins(g->a600);
+    } else {
+        idle_pins(g->top);
+        g->top->ds_n = 1;
+        g->top->eval();
+    }
+}
+
+template <typename T> static void init(T *t)
+{
+    t->clk = 0;
+    t->rst = 1;
+    t->addr = 0;
+    t->din = 0;
+    t->ovl = 0;
+    t->a0 = 0;
+    t->ide_intrq = 0;
+    /* an empty slot: every status pin is active low and released */
+    t->cc_cd1_n = 1;
+    t->cc_cd2_n = 1;
+    t->cc_bvd1_n = 1;
+    t->cc_bvd2_n = 1;
+    t->cc_wp_n = 1;
+    t->cc_busy_n = 1;
+}
+
 extern "C" {
 
-AmigaChipsGayle *amigachips_gayle_new(void)
+AmigaChipsGayle *amigachips_gayle_new(int a600)
 {
     AmigaChipsGayle *g = (AmigaChipsGayle *)calloc(1, sizeof(*g));
 
     if (!g) {
         return NULL;
     }
-    g->top = new Vgayle;
-    g->top->clk = 0;
-    g->top->rst = 1;
-    g->top->addr = 0;
-    g->top->din = 0;
-    g->top->ovl = 0;
-    g->top->a0 = 0;
-    g->top->ide_intrq = 0;
-    /* an empty slot: every status pin is active low and released */
-    g->top->cc_cd1_n = 1;
-    g->top->cc_cd2_n = 1;
-    g->top->cc_bvd1_n = 1;
-    g->top->cc_bvd2_n = 1;
-    g->top->cc_wp_n = 1;
-    g->top->cc_busy_n = 1;
-    idle(g->top);
+    if (a600) {
+        g->a600 = new Vgayle_a600;
+        init(g->a600);
+    } else {
+        g->top = new Vgayle;
+        init(g->top);
+        g->top->ds_n = 1;
+    }
+    idle(g);
     amigachips_gayle_reset(g);
     return g;
 }
@@ -83,122 +124,121 @@ void amigachips_gayle_free(AmigaChipsGayle *g)
         return;
     }
     delete g->top;
+    delete g->a600;
     free(g);
 }
 
 void amigachips_gayle_reset(AmigaChipsGayle *g)
 {
-    Vgayle *t = g->top;
     int i;
 
-    t->rst = 1;
-    idle(t);
+    ON(g, rst) = 1;
+    idle(g);
     for (i = 0; i < 2; i++) {
-        step(t);
+        step(g);
     }
-    t->rst = 0;
-    t->eval();
+    ON(g, rst) = 0;
+    ON(g, eval());
 }
 
 void amigachips_gayle_cycle(AmigaChipsGayle *g, uint32_t addr, int rw,
                             int uds, int lds, uint16_t din,
                             AmigaChipsGayleCycle *out)
 {
-    Vgayle *t = g->top;
-
-    t->addr = (addr >> 1) & 0x7fffff;
-    t->a0 = addr & 1;
-    t->rw = rw ? 1 : 0;
-    t->din = din;
-    t->as_n = 0;
-    t->uds_n = uds ? 0 : 1;
-    t->lds_n = lds ? 0 : 1;
-    t->ds_n = 0;                /* the data phase: the strobes need it */
-    t->eval();
+    ON(g, addr) = (addr >> 1) & 0x7fffff;
+    ON(g, a0) = addr & 1;
+    ON(g, rw) = rw ? 1 : 0;
+    ON(g, din) = din;
+    ON(g, as_n) = 0;
+    ON(g, uds_n) = uds ? 0 : 1;
+    ON(g, lds_n) = lds ? 0 : 1;
+    if (!g->a600) {
+        /* the A1200's part has a separate data strobe; the A600's
+         * 68000 bus has /UDS and /LDS and nothing else */
+        g->top->ds_n = 0;
+    }
+    ON(g, eval());
 
     if (out) {
-        out->dout     = t->dout;
-        out->dout_oe  = t->dout_oe;
-        out->ide_cs1  = !t->ide_cs1_n;
-        out->ide_cs2  = !t->ide_cs2_n;
-        out->ide_reg  = t->ide_reg;
-        out->ide_slow = t->ide_slow;
-        out->iord     = !t->iord_n;
-        out->iowr     = !t->iowr_n;
+        out->dout     = ON(g, dout);
+        out->dout_oe  = ON(g, dout_oe);
+        out->ide_cs1  = !ON(g, ide_cs1_n);
+        out->ide_cs2  = !ON(g, ide_cs2_n);
+        out->ide_reg  = ON(g, ide_reg);
+        out->ide_slow = ON(g, ide_slow);
+        out->iord     = !ON(g, iord_n);
+        out->iowr     = !ON(g, iowr_n);
     }
 
-    step(t);
-    idle(t);
-    step(t);                    /* ...and a latch that must re-arm does */
+    step(g);
+    idle(g);
+    step(g);                    /* ...and a latch that must re-arm does */
 }
 
 void amigachips_gayle_set_ovl(AmigaChipsGayle *g, int ovl)
 {
-    g->top->ovl = ovl ? 1 : 0;
-    g->top->eval();
+    ON(g, ovl) = ovl ? 1 : 0;
+    ON(g, eval());
 }
 
 uint32_t amigachips_gayle_decode(AmigaChipsGayle *g, uint32_t addr, int rw)
 {
-    Vgayle *t = g->top;
     uint32_t sel = 0;
 
-    t->addr = (addr >> 1) & 0x7fffff;
-    t->a0 = addr & 1;
-    t->rw = rw ? 1 : 0;
-    t->as_n = 0;
-    t->uds_n = 0;
-    t->lds_n = 0;
-    t->ds_n = 0;
-    t->eval();
+    ON(g, addr) = (addr >> 1) & 0x7fffff;
+    ON(g, a0) = addr & 1;
+    ON(g, rw) = rw ? 1 : 0;
+    ON(g, as_n) = 0;
+    ON(g, uds_n) = 0;
+    ON(g, lds_n) = 0;
+    if (!g->a600) {
+        g->top->ds_n = 0;
+    }
+    ON(g, eval());
 
-    if (!t->rame_n) {
+    if (!ON(g, rame_n)) {
         sel |= AC_GAYLE_RAM;
     }
-    if (!t->rome_n) {
+    if (!ON(g, rome_n)) {
         sel |= AC_GAYLE_ROM;
     }
-    if (!t->rgae_n) {
+    if (!ON(g, rgae_n)) {
         sel |= AC_GAYLE_RGA;
     }
-    if (!t->vpa_n) {
+    if (!ON(g, vpa_n)) {
         sel |= AC_GAYLE_CIA;
     }
-    if (!t->ide_cs1_n || !t->ide_cs2_n) {
+    if (!ON(g, ide_cs1_n) || !ON(g, ide_cs2_n)) {
         sel |= AC_GAYLE_IDE;
     }
 
-    idle(t);
+    idle(g);
     return sel;
 }
 
 void amigachips_gayle_set_intrq(AmigaChipsGayle *g, int level)
 {
-    Vgayle *t = g->top;
-
-    t->ide_intrq = level ? 1 : 0;
-    t->eval();
-    step(t);
+    ON(g, ide_intrq) = level ? 1 : 0;
+    ON(g, eval());
+    step(g);
 }
 
 int amigachips_gayle_int2(const AmigaChipsGayle *g)
 {
-    return g->top->int2_pull;
+    return g->a600 ? g->a600->int2_pull : g->top->int2_pull;
 }
 
 void amigachips_gayle_set_card(AmigaChipsGayle *g, int cd1_n, int cd2_n,
                                int bvd1_n, int bvd2_n, int wp_n,
                                int busy_n)
 {
-    Vgayle *t = g->top;
-
-    t->cc_cd1_n = cd1_n ? 1 : 0;
-    t->cc_cd2_n = cd2_n ? 1 : 0;
-    t->cc_bvd1_n = bvd1_n ? 1 : 0;
-    t->cc_bvd2_n = bvd2_n ? 1 : 0;
-    t->cc_wp_n = wp_n ? 1 : 0;
-    t->cc_busy_n = busy_n ? 1 : 0;
-    t->eval();
+    ON(g, cc_cd1_n) = cd1_n ? 1 : 0;
+    ON(g, cc_cd2_n) = cd2_n ? 1 : 0;
+    ON(g, cc_bvd1_n) = bvd1_n ? 1 : 0;
+    ON(g, cc_bvd2_n) = bvd2_n ? 1 : 0;
+    ON(g, cc_wp_n) = wp_n ? 1 : 0;
+    ON(g, cc_busy_n) = busy_n ? 1 : 0;
+    ON(g, eval());
 }
 
 }

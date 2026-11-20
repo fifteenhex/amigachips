@@ -68,6 +68,34 @@ int main(void)
         ck("with the chip bus driven instead", cd_oe == 3 && pd_oe == 0);
     }
 
+    /*
+     * AND THE OTHER HALF: the strobes a 68030 does not have. A
+     * 16-bit port is wired to D31..D16, so a BYTE at an even address
+     * is /UDS and the top byte of the word, and a byte at an odd one
+     * is /LDS and the bottom. Getting that backwards gives a
+     * register that reads the other half of the bus.
+     */
+    printf("\nand the strobes a 68030 has not got\n");
+    {
+        AmigaChipsBridgeCycle c;
+
+        amigachips_bridgette_cycle(b, 0, 1, 0, 0x12345678u, 0, 1, &c);
+        printf("       byte at an even address: /UDS %d /LDS %d, "
+               "chip %04x\n", c.uds, c.lds, c.chip_dout);
+        ck("an even byte is /UDS alone", c.uds && !c.lds);
+        amigachips_bridgette_cycle(b, 0, 1, 1, 0x12345678u, 0, 1, &c);
+        printf("       byte at an odd address:  /UDS %d /LDS %d\n",
+               c.uds, c.lds);
+        ck("an odd byte is /LDS alone", !c.uds && c.lds);
+        amigachips_bridgette_cycle(b, 0, 2, 0, 0x12345678u, 0, 1, &c);
+        ck("a word is both", c.uds && c.lds);
+        amigachips_bridgette_cycle(b, 1, 2, 0, 0, 0xbeef, 1, &c);
+        printf("       a read of $beef gives the CPU %08x\n", c.cpu_dout);
+        ck("and a read puts the chipset on the top half",
+           (c.cpu_dout >> 16) == 0xbeef);
+        ck("with the buffers pointing at the CPU", c.buf_en && c.buf_dir);
+    }
+
     amigachips_bridgette_free(b);
     printf("\n%s: %d failure(s)\n", fails ? "FAILED" : "passed", fails);
     return fails ? 1 : 0;
