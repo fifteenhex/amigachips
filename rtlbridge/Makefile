@@ -55,7 +55,7 @@ MODELS_L := cia kbd akiko paulaint paulapots paulafloppy paulauart \
             gary \
             budgie \
             fatgary ramsey \
-            buster superbuster bridgette \
+            buster superbuster bridgette dmac2091 \
             dmac paulaaudio
 
 # ...and the SHIMS, which are usually one per model and are not always:
@@ -72,7 +72,7 @@ SHIMS_L := cia kbd akiko paulaint paulapots paulafloppy paulauart \
            budgie \
            mobo \
            buster bridgette \
-           dmac \
+           dmac dmac2091 \
            paulaaudio
 MOD_mobo := fatgary ramsey
 MOD_agnusdma := bpldma bpldmaocs dmaslots sprdma ptrdma
@@ -354,6 +354,13 @@ SRC_buster := $(RTL)/rtl/buster/buster.sv
 TOP_superbuster := superbuster
 SRC_superbuster := $(RTL)/rtl/superbuster/superbuster.sv \
                    $(RTL)/rtl/buster/buster.sv
+
+# ...and the same chip as the A590/A2091 card's: a 68000 bus, the
+# other register map, the other CNTR bits.
+TOP_dmac2091 := dmac
+SRC_dmac2091 := $(RTL)/rtl/dmac/dmac.sv
+GEN_dmac2091 := -GA3000=0
+PFX_dmac2091 := Vdmac_2091
 
 TOP_dmac := dmac_a3000
 SRC_dmac := $(RTL)/rtl/dmac/dmac.sv \

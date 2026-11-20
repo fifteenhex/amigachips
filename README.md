@@ -138,7 +138,7 @@ names positions. See
 simulation. That is the largest gap in the project and the only one no
 amount of RTL can close.
 
-**But TWENTY-FOUR of these blocks and chips are now driven by software
+**But TWENTY-SEVEN of these blocks and chips are now driven by software
 that did not
 come from this project.** `rtlbridge/` builds them, verilated, as one
 static library with a plain C header each, and a local qemu-amiga tree
@@ -195,7 +195,20 @@ calls it from its devices — so in those emulated Amigas:
 * on an A3000 or A4000, the `$DE0000` page is
   `rtl/fatgary/fatgary.sv` and `rtl/ramsey/ramsey.sv`, both together,
   because they share it;
-* the A3000's SCSI DMA is `rtl/dmac/dmac_a3000.sv`;
+* the A3000's SCSI DMA is `rtl/dmac/dmac_a3000.sv`, and the SAME
+  CHIP built as the A590/A2091 part is a Zorro II SCSI card an A2000
+  can be given -- it autoconfigures itself into the expansion chain,
+  Kickstart puts it at `$E90000` and the chip answers its own
+  register map there;
+* **the Zorro bus has its controller**: `rtl/buster/buster.sv` on a
+  Zorro II machine and `rtl/superbuster/superbuster.sv` on a Zorro
+  III one, asked the question only it can answer -- how many cards
+  are answering this address, since it has each slot's /SLAVEn
+  separately and two at once is a bus collision;
+* **the A3000's $DE0000 page crosses `rtl/bridgette/bridgette_8242.sv`**
+  in both directions, which is the bus those registers are really
+  on: a transceiver has no registers of its own, so the only honest
+  use for it is to carry something, and now it does;
 * on a CD32, the identification register, the chunky-to-planar port
   and the NVRAM's two wires are `rtl/akiko/akiko.sv`;
 * and on an A500 or A2000 the ROM overlay is decided by
