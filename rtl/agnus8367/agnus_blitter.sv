@@ -170,41 +170,27 @@ module agnus_blitter #(
         if (rst) begin
             bltcon0 <= 16'd0;
             bltcon1 <= 16'd0;
-            ash     <= 4'd0;
-            bsh     <= 4'd0;
             afwm    <= 16'hFFFF;
             alwm    <= 16'hFFFF;
             height  <= 16'd1;
             width   <= 12'd1;
             sizv    <= 15'd0;
             start   <= 1'b0;
-            for (int i = 0; i < 4; i++) begin
-                ptr[i]  <= '0;
+            for (int i = 0; i < 4; i++)
                 modl[i] <= 16'd0;
-            end
         end else begin
             start <= 1'b0;
 
             if (we) begin
-                if (addr == A_BLTCON0[8:1]) begin
-                    bltcon0 <= din;
-                    ash     <= din[15:12];
-                end
-                if (addr == A_BLTCON1[8:1]) begin
-                    bltcon1 <= din;
-                    bsh     <= din[15:12];
-                end
+                if (addr == A_BLTCON0[8:1]) bltcon0 <= din;
+                if (addr == A_BLTCON1[8:1]) bltcon1 <= din;
                 if (addr == A_BLTAFWM[8:1]) afwm    <= din;
                 if (addr == A_BLTALWM[8:1]) alwm    <= din;
 
-                // Pointers: $048..$056, high word then low word per
-                // channel, in the order C, B, A, D.
-                if (in_ptr) begin
-                    if (!ptr_low)
-                        ptr[ptr_ch][20:16] <= din[4:0];
-                    else
-                        ptr[ptr_ch][15:1]  <= din[15:1];
-                end
+                // (The pointers and the two shifts are written in the
+                // engine's block below: the blit moves them too, and a
+                // register driven from two always blocks is two flops
+                // on one net -- Vivado's DRC refuses it, MDRV-1.)
 
                 if (in_mod)
                     modl[mod_off[1:0]] <= din;
@@ -454,6 +440,8 @@ module agnus_blitter #(
             a_in <= 16'd0; b_in <= 16'd0; c_in <= 16'd0;
             a_prev <= 16'd0; b_prev <= 16'd0;
             fill_cy <= 1'b0;
+            ash <= 4'd0; bsh <= 4'd0;
+            for (int i = 0; i < 4; i++) ptr[i] <= '0;
         end else begin
             irq <= 1'b0;
 
@@ -717,6 +705,22 @@ module agnus_blitter #(
                 default: state <= ST_IDLE;
 
                 endcase
+            end
+
+            // ---- the CPU's (and the copper's) writes ------------------
+            // Last in the block, so a write wins over the blit's own
+            // update in the same cycle. BLTCON0/1 load the shifts; the
+            // pointers are $048..$056, high word then low word per
+            // channel, in the order C, B, A, D.
+            if (we) begin
+                if (addr == A_BLTCON0[8:1]) ash <= din[15:12];
+                if (addr == A_BLTCON1[8:1]) bsh <= din[15:12];
+                if (in_ptr) begin
+                    if (!ptr_low)
+                        ptr[ptr_ch][20:16] <= din[4:0];
+                    else
+                        ptr[ptr_ch][15:1]  <= din[15:1];
+                end
             end
         end
     end
