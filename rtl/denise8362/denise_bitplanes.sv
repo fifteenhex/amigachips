@@ -242,22 +242,35 @@ module denise_bitplanes #(
     // lower bit is a bit that has not arrived yet rather than one that
     // has been held back, and with a single set bit in the word the tap
     // never sees it at all.
-    logic [15:0] scroller [PLANES];
+    // BPLCON1'S DELAY IS IN LORES PIXELS WHATEVER THE RESOLUTION: in
+    // hires a step is two pixels and in super-hires four, so the line can
+    // be up to 60 pixels deep. minimig's denise_bitplane_shifter.v selects
+    // the same way (scroll[7:2] lores, [6:1] hires, [5:0] super-hires, of
+    // a value whose bits 5..2 are BPLCON1's field). This core used to
+    // count the field in pixels of the current mode, so a hires screen
+    // sat half its scroll to the left -- Kickstart 3.1.4's insert-disk
+    // screen (hires, BPLCON1 = $44, DIWSTRT $95) lost the first columns
+    // of its text to the window edge.
+    logic [63:0] scroller [PLANES];
     logic [PLANES-1:0] plane_bit;
+    wire         shres_mode = bplcon0[6];
 
     for (genvar p = 0; p < PLANES; p++) begin : g_scroll
         always_ff @(posedge clk) begin
             if (rst)
-                scroller[p] <= 16'd0;
+                scroller[p] <= 64'd0;
             else if (pix_en)
-                scroller[p] <= {scroller[p][14:0], shifter[p][SW-1]};
+                scroller[p] <= {scroller[p][62:0], shifter[p][SW-1]};
         end
 
         // tap[0] is the main shifter's own output -- no delay at all --
         // and tap[n] is the bit from n pixels ago.
-        wire [15:0] tap = {scroller[p][14:0], shifter[p][SW-1]};
+        wire [63:0] tap = {scroller[p][62:0], shifter[p][SW-1]};
         wire [3:0]  dly = (p % 2 == 0) ? pf1_scroll : pf2_scroll;
-        assign plane_bit[p] = tap[dly];
+        wire [5:0]  px  = shres_mode ? {dly, 2'b00}
+                        : hires      ? {1'b0, dly, 1'b0}
+                                     : {2'b00, dly};
+        assign plane_bit[p] = tap[px];
     end
 
     assign planes = plane_bit;

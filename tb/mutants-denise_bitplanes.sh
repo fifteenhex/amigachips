@@ -22,7 +22,7 @@ s = s.replace("                shifter[p] <= {shifter[p][SW-2:0], 1\x27b0};",
 '
 
 mutate "no scroller: BPLCON1 does nothing" denise8362/denise_bitplanes.sv '
-s = s.replace("        assign plane_bit[p] = tap[dly];",
+s = s.replace("        assign plane_bit[p] = tap[px];",
               "        assign plane_bit[p] = shifter[p][SW-1];")
 '
 
@@ -53,4 +53,13 @@ mutate "BPU is one bit too narrow" denise8362/denise_bitplanes.sv '
 s = s.replace("    assign bpu   = {(PLANES >= 8) ? bplcon0[4] : 1\x27b0, bplcon0[14:12]};",
               "    assign bpu   = {2\x27b0, bplcon0[14:13]};")
 '
+
+mutate "hires counts the scroll in its own pixels" denise8362/denise_bitplanes.sv '
+s = s.replace("                        : hires      ? {1\x27b0, dly, 1\x27b0}", "                        : hires      ? {2\x27b00, dly}")
+'
+
+mutate "super-hires counts the scroll in its own pixels" denise8362/denise_bitplanes.sv '
+s = s.replace("        wire [5:0]  px  = shres_mode ? {dly, 2\x27b00}", "        wire [5:0]  px  = shres_mode ? {2\x27b00, dly}")
+'
+
 mut_summary

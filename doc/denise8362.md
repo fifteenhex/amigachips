@@ -18,7 +18,7 @@ A pixel pipeline. Bitplane data and sprite data arrive from Agnus, and a
 
 | Block | What it is | Status |
 |---|---|---|
-| **Bitplanes** | six shifters, BPLCON1 scroll, playfield assembly | **done** — 38 checks, 8 mutations, 630 cells / 293 flops |
+| **Bitplanes** | six shifters, BPLCON1 scroll, playfield assembly | **done** — 44 checks, 10 mutations |
 | **Sprites** | eight sprites, arming, attach, the fetch width | **done** — 29 checks, 12 mutations, 1488 cells / 404 flops |
 | **Priority** | who is in front: BPLCON2 | **done** — 23 checks, 8 mutations, 214 cells / 8 flops |
 | **Collision** | CLXCON/CLXDAT | **done** — 18 checks, 9 mutations, 143 cells / 31 flops |
@@ -64,6 +64,16 @@ shifter lower down cannot work: it shifts *towards* its output, so a
 lower bit is one that has not arrived yet rather than one held back,
 and with a single set bit in the word the tap never sees it at all.
 That was the first implementation here and the scroll test caught it.
+
+**The delay is in LORES pixels whatever the resolution**: a hires step
+is two pixels and a super-hires step four, so the scroller is 60 pixels
+deep, not 15. minimig's `denise_bitplane_shifter.v` selects the same way
+(`scroll[7:2]` lores, `[6:1]` hires, `[5:0]` super-hires, of a value
+whose bits 5..2 are BPLCON1's field). This core counted the field in the
+current mode's pixels, so a hires screen sat half its scroll to the left;
+Kickstart 3.1.4's insert-disk screen (hires, BPLCON1 = `$44`, DIWSTRT
+`$95`) lost the first column of every line of its text to the window
+edge when the A4000 build drew it.
 
 Odd planes (1, 3, 5) take PF1's delay and even planes (2, 4, 6) take
 PF2's, which only makes sense once you know about dual playfield mode —

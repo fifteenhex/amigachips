@@ -204,6 +204,32 @@ int main(int argc, char **argv) {
                       dly, dly);
     }
 
+    // The delay is in LORES pixels whatever the resolution: a hires
+    // pixel is half a lores one, so a step is two of them, and a
+    // super-hires step four. The pixel clock here is the mode's own.
+    struct { uint16_t con0; int mul; const char *name; } modes[] = {
+        { 0x9000, 2, "hires" }, { 0x1040, 4, "super-hires" } };
+    for (auto &m : modes) {
+        for (int dly = 1; dly <= 15; dly += 7) {
+            reset_chip();
+            wr(A_BPLCON0, m.con0);
+            wr(A_BPLCON1, (uint16_t)dly);
+            wr_plane(0, 0x8000);
+            int at = -1;
+            for (int i = 0; i < 70; i++) {
+                if ((top->planes & 1) && at < 0) at = i;
+                (void)next_pixel();
+            }
+            char w[96];
+            snprintf(w, sizeof w, "%s: PF1 delay %d is %d pixels",
+                     m.name, dly, dly * m.mul);
+            if (at != dly * m.mul) {
+                printf("  FAIL %s (the bit appeared at pixel %d)\n", w, at);
+                fails++;
+            } else printf("  ok   %s\n", w);
+        }
+    }
+
     // The two playfields are delayed independently.
     reset_chip();
     wr(A_BPLCON0, 0x6000);
