@@ -69,11 +69,15 @@ module agnus_sprdma (
     // words -- see rtl/denise8362/denise_sprites.sv, which has the
     // other half.
     //
-    // THE CONTROL WORDS ARE ALWAYS ONE WORD EACH. SPRxPOS and SPRxCTL
-    // are 16-bit registers and widening the fetch does not change that;
-    // only the DATA is wide. A core that applied the width to a control
-    // line would read four words of somebody else's sprite list as a
-    // position.
+    // THE CONTROL WORDS ARE FETCHED AS WIDE AS THE DATA. SPRxPOS and
+    // SPRxCTL are 16-bit registers, so each takes the FIRST word of its
+    // fetch and the rest are dropped, but the pointer still moves a whole
+    // fetch: a 64-bit sprite's list is POS,0,0,0,CTL,0,0,0 then the data,
+    // which is what minimig's pointer arithmetic implies (its sprite
+    // pointer advances by the FMODE width on every fetch, control words
+    // included). Fetched one word each, as this core first did, a wide
+    // sprite takes CTL from a padding word and its data from the middle
+    // of its list -- the suspect for Galaga AGA's garbled game screen.
     input  var logic [2:0]   words_wide,
 
     // ---- the slot allocator ----
@@ -159,9 +163,9 @@ module agnus_sprdma (
                 for (int n = 0; n < 8; n++) begin
                     words[n] <= (dma_ena && (next_ctl[n] || next_active[n]))
                               ? 2'd2 : 2'd0;
-                    // The control words are one each; the data words
-                    // are as wide as FMODE says.
-                    sub[n]   <= next_ctl[n] ? 3'd1 : words_wide;
+                    // Every fetch is as wide as FMODE says, control
+                    // words included.
+                    sub[n]   <= words_wide;
                 end
             end
 
@@ -169,15 +173,17 @@ module agnus_sprdma (
             // word, keep what the comparison needs.
             for (int n = 0; n < 8; n++) begin
                 if (dma_ack[n] && words[n] != 2'd0) begin
-                    // A wide DATA fetch takes several words before the
-                    // register moves on; a control fetch is always one.
+                    // A wide fetch takes several words before the
+                    // register moves on.
                     if (sub[n] > 3'd1) begin
                         sub[n] <= sub[n] - 3'd1;
                     end else begin
-                        sub[n]   <= ctl_line[n] ? 3'd1 : words_wide;
+                        sub[n]   <= words_wide;
                         words[n] <= words[n] - 2'd1;
                     end
-                    if (ctl_line[n]) begin
+                    // A control register takes the first word of its
+                    // fetch; the others are padding.
+                    if (ctl_line[n] && sub[n] == words_wide) begin
                         if (words[n] == 2'd2) begin
                             // SPRxPOS carries VSTART's LOW eight bits.
                             vstart[n][7:0] <= dma_din[15:8];
@@ -242,6 +248,8 @@ module agnus_sprdma (
     end
 
     wire first_word = (words[ack_n] == 2'd2);
+    // The first word of this fetch: the only one a control line writes.
+    wire unit_head  = (sub[ack_n] == words_wide);
 
     // The slot is held while this fetch has words to come. One signal
     // for all eight, because only one sprite is granted at a time.
@@ -257,7 +265,7 @@ module agnus_sprdma (
             rga_data <= 16'd0;
         end else begin
             rga_we <= 1'b0;
-            if (ack_any) begin
+            if (ack_any && (unit_head || !ctl_line[ack_n])) begin
                 rga_we   <= 1'b1;
                 rga_addr <= A_SPR0POS[8:1] + 8'({ack_n, reg_sel});
                 rga_data <= dma_din;

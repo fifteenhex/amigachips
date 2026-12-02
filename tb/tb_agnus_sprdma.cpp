@@ -144,7 +144,8 @@ static int more_idle;
 // control pair sets up the lines that follow; the rest are counted up
 // from $1000 so the ORDER of a wide fetch is visible in the data.
 static void wide_line(int vpos, bool vblank, bool vblend,
-                      int w1 = -1, int w2 = -1, int which = 0) {
+                      int w1 = -1, int w2 = -1, int which = 0,
+                      int w2_at = 1) {
     top->vpos = vpos; top->vblank = vblank; top->vblend = vblend;
     top->line_start = 1; top->eval();
     clk1();
@@ -155,7 +156,7 @@ static void wide_line(int vpos, bool vblank, bool vblend,
     while (n_words < 32 && (top->dma_req & (1 << which))) {
         top->dma_ack = (uint8_t)(1 << which);
         top->dma_din = (uint16_t)((n_words == 0 && w1 >= 0) ? w1
-                                : (n_words == 1 && w2 >= 0) ? w2
+                                : (n_words == w2_at && w2 >= 0) ? w2
                                 : 0x1000 + n_words);
         top->eval();
         more_at[n_words] = top->dma_more;
@@ -418,27 +419,46 @@ int main(int argc, char **argv) {
     ckx("and sprite 7's words go to sprite 7's registers",
         seq_addr[0], (0x144 + 8 * 7) >> 1);
 
-    // ---- THE CONTROL WORDS ARE ALWAYS ONE WORD EACH --------------------------
+    // ---- THE CONTROL WORDS ARE FETCHED AS WIDE AS THE DATA ------------------
     //
-    // SPRxPOS and SPRxCTL are 16-bit registers and a wide DATA fetch
-    // does not change that. A core that applied the width to a control
-    // line would read four words of the sprite list as one position --
-    // which is three words of somebody else's sprite.
-    printf("\nthe control words are one word each, however wide the data\n");
+    // SPRxPOS and SPRxCTL are 16-bit registers, so each takes the first
+    // word of its fetch, but the fetch is as wide as FMODE says: a 64-bit
+    // sprite's list is POS,0,0,0,CTL,0,0,0. A core that fetched the
+    // control words one each would take CTL from a padding word and the
+    // data from the middle of the list.
+    // The padding here is 0x1001.. -- VSTOP 16 if it were taken.
+    printf("\nthe control words are fetched as wide as the data\n");
     reset_chip();
     top->dma_ena = 1; top->eval();
     top->words_wide = 4; top->eval();
     // The last line of vertical blank, where the list is picked up:
-    // VSTART 40, VSTOP 200, so the lines after it are data lines.
-    wide_line(25, true, true, 40 << 8, 200 << 8);
-    ckx("a control line fetches two words and no more", n_words, 2);
-    ckx("and the slot is never held", more_pattern(), 0b00);
+    // VSTART 40, VSTOP 200, CTL at word 4.
+    wide_line(25, true, true, 40 << 8, 200 << 8, 0, 4);
+    ckx("a control line fetches four words a register", n_words, 8);
+    ckx("with the slot held for each fetch", more_pattern(), 0b01110111);
+    ckx("but only two of them are written", n_seq, 2);
     ckx("the first is SPR0POS", seq_addr[0], 0x140 >> 1);
+    ckx("from the first word", seq_data[0], 40 << 8);
     ckx("and the second SPR0CTL", seq_addr[1], 0x142 >> 1);
-    // ...and the NEXT line, which is a data line, is wide again: the
-    // width comes back after the control pair, not once a frame.
+    ckx("from the fifth", seq_data[1], 200 << 8);
+    // ...and the NEXT line, which is a data line, is wide too.
     wide_line(40, false, false);
     ckx("the data line that follows is wide", n_words, 8);
+    // VSTOP came from word 4, not a padding word: line 199 is still data
+    // and line 200 is the next control line.
+    wide_line(199, false, false);
+    ckx("line 199 is still a data line", seq_addr[0], 0x144 >> 1);
+    wide_line(200, false, false);
+    ckx("and line 200 the next control line", seq_addr[0], 0x140 >> 1);
+
+    // Two words a fetch: CTL is the third word.
+    reset_chip();
+    top->dma_ena = 1; top->eval();
+    top->words_wide = 2; top->eval();
+    wide_line(25, true, true, 40 << 8, 200 << 8, 0, 2);
+    ckx("two words a fetch: four on a control line", n_words, 4);
+    ckx("still two written", n_seq, 2);
+    ckx("CTL from the third word", seq_data[1], 200 << 8);
 
     printf("\n%s: %d failure(s)\n", fails ? "FAILED" : "passed", fails);
     delete top;

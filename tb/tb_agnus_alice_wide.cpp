@@ -216,8 +216,15 @@ int main(int argc, char **argv) {
     // is four CONSECUTIVE words of memory. The overruns that crossing
     // costs are reported, not required to be zero.
     printf("the wide sprite fetch, FMODE $C\n");
+    // The list starts at word 2, half way into a 64-bit block, so every
+    // four-word fetch crosses a block boundary and the burst has to stop
+    // at the boundary and carry on in a new access. (A real list is
+    // aligned: the control words are fetched as wide as the data, so an
+    // aligned list stays aligned and no fetch would cross.) POS is word
+    // 2 and CTL word 6.
     for (int w = 0; w < 8; w++) mem[w] = 0x2802;
     reset_chip();
+    wr(0x122 >> 1, 0x0004);                    // SPR0PTL: byte 4
     wr(A_FMODE, 0x000C);
     wr(A_BPLCON0, 0x0000);
     wr(A_DMACON, SET | DMAEN | 0x0020);        // SPREN only

@@ -130,7 +130,8 @@ s = s.replace("                if (spr_r == 2\x27d0)", "                if (spr_
 '
 
 mutate "nothing is written to Denise" agnus8367/agnus_sprdma.sv '
-s = s.replace("            if (ack_any) begin", "            if (1\x27b0) begin")
+s = s.replace("            if (ack_any && (unit_head || !ctl_line[ack_n])) begin",
+              "            if (1\x27b0) begin")
 '
 
 mutate "the writes go to sprite 0 whichever sprite was fetched" agnus8367/agnus_sprdma.sv '
@@ -147,29 +148,57 @@ s = s.replace("                    words[n] <= words[n] - 2\x27d1;", "")
 # An AGA sprite is the same sixteen sprite-pixels wide at four times the
 # data, and the extra words belong to the slot that was granted. Each of
 # these is a machine that fetches the wrong number of words or lets the
-# slot go in the middle of a fetch -- and the one that matters most is
-# the control pair, which does NOT widen: SPRxPOS and SPRxCTL are 16-bit
-# registers whatever FMODE says, and a core that fetched four words for
-# each of them would read the next sprite\x27s list as this one\x27s position.
+# slot go in the middle of a fetch. The control pair is fetched as wide
+# as the data too -- a 64-bit list is POS,0,0,0,CTL,0,0,0 -- and each
+# register takes the FIRST word of its fetch; a core that fetched them
+# one word each took CTL from a padding word.
 
-mutate "the fetch width is ignored" agnus8367/agnus_sprdma.sv '
-s = s.replace("                    sub[n]   <= next_ctl[n] ? 3\x27d1 : words_wide;",
-              "                    sub[n]   <= 3\x27d1;")
+mutate "the fetch width is ignored at the start of a line" agnus8367/agnus_sprdma.sv '
+s = s.replace("""                    // words included.
+                    sub[n]   <= words_wide;""",
+"""                    // words included.
+                    sub[n]   <= 3\x27d1;""")
 '
 
-mutate "the control words are as wide as the data" agnus8367/agnus_sprdma.sv '
-s = s.replace("                    sub[n]   <= next_ctl[n] ? 3\x27d1 : words_wide;",
-              "                    sub[n]   <= words_wide;")
+mutate "the control words are one word each" agnus8367/agnus_sprdma.sv '
+s = s.replace("""                    // words included.
+                    sub[n]   <= words_wide;""",
+"""                    // words included.
+                    sub[n]   <= next_ctl[n] ? 3\x27d1 : words_wide;""")
 '
 
-mutate "the width is not restored after the control pair" agnus8367/agnus_sprdma.sv '
-s = s.replace("                        sub[n]   <= ctl_line[n] ? 3\x27d1 : words_wide;",
-              "                        sub[n]   <= 3\x27d1;")
+mutate "the second fetch of a line is one word" agnus8367/agnus_sprdma.sv '
+s = s.replace("""                    end else begin
+                        sub[n]   <= words_wide;""",
+"""                    end else begin
+                        sub[n]   <= 3\x27d1;""")
 '
 
-mutate "the second fetch of a line is as wide as the first was" agnus8367/agnus_sprdma.sv '
-s = s.replace("                        sub[n]   <= ctl_line[n] ? 3\x27d1 : words_wide;",
-              "                        sub[n]   <= words_wide;")
+mutate "the control word after the first is one word" agnus8367/agnus_sprdma.sv '
+s = s.replace("""                    end else begin
+                        sub[n]   <= words_wide;""",
+"""                    end else begin
+                        sub[n]   <= ctl_line[n] ? 3\x27d1 : words_wide;""")
+'
+
+mutate "a control register takes every word of its fetch" agnus8367/agnus_sprdma.sv '
+s = s.replace("                    if (ctl_line[n] && sub[n] == words_wide) begin",
+              "                    if (ctl_line[n]) begin")
+'
+
+mutate "a control register takes the last word of its fetch" agnus8367/agnus_sprdma.sv '
+s = s.replace("                    if (ctl_line[n] && sub[n] == words_wide) begin",
+              "                    if (ctl_line[n] && sub[n] == 3\x27d1) begin")
+'
+
+mutate "the padding words of a control fetch are written to Denise" agnus8367/agnus_sprdma.sv '
+s = s.replace("            if (ack_any && (unit_head || !ctl_line[ack_n])) begin",
+              "            if (ack_any) begin")
+'
+
+mutate "only the first word of a data fetch is written to Denise" agnus8367/agnus_sprdma.sv '
+s = s.replace("            if (ack_any && (unit_head || !ctl_line[ack_n])) begin",
+              "            if (ack_any && unit_head) begin")
 '
 
 mutate "a wide fetch counts its words off the register pair instead" agnus8367/agnus_sprdma.sv '

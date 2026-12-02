@@ -93,7 +93,8 @@ s = s.replace("""    wire [1:0] reg_sel = ctl_line[ack_n]
 '
 
 mutate "nothing is written to Denise at all" agnus8367/agnus_sprdma.sv '
-s = s.replace("            if (ack_any) begin", "            if (1\x27b0) begin")
+s = s.replace("            if (ack_any && (unit_head || !ctl_line[ack_n])) begin",
+              "            if (1\x27b0) begin")
 '
 
 mutate "the sprite engine asks for no slots" agnus8367/agnus_sprdma.sv '

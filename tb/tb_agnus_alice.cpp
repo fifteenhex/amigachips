@@ -770,11 +770,11 @@ int main(int argc, char **argv) {
        && spr_data_writes <= narrow_data * 9 / 2);
     ckx("both halves of the sprite widen together",
         spr_data_writes == spr_datb_writes, 1);
-    // THE CONTROL WORDS DO NOT WIDEN. SPRxPOS and SPRxCTL are 16-bit
-    // registers whatever FMODE says, and a core that applied the width
-    // to them would read three words of the next sprite's list as part
-    // of this one's position.
-    ckx("and the control words are still one word each",
+    // The control words are FETCHED as wide as the data (a 64-bit list
+    // is POS,0,0,0,CTL,0,0,0) but SPRxPOS and SPRxCTL are 16-bit
+    // registers, so each is still WRITTEN once: the padding words go
+    // nowhere. tb_agnus_sprdma checks which word each one takes.
+    ckx("and each control register is still written once a fetch",
         spr_ctl_writes, narrow_ctl);
     ckx("with nothing overrunning the memory", overruns, 0);
 

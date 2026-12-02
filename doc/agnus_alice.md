@@ -213,15 +213,20 @@ and one of them provokes it deliberately to prove the report works.
    would have had the next one. Lisa assembles them: see
    [denise_lisa.md](denise_lisa.md).
 
-   **The control words do not widen.** SPRxPOS and SPRxCTL are 16-bit
-   registers whatever FMODE says, and only the DATA is wide. A core
-   that applied the width to a control line would read three words of
-   the next entry in the sprite list as part of this one's position.
-   `agnus_sprdma.sv` loads the per-sprite word count as `1` on a
-   control line and as `words_wide` on a data line, and both the unit
-   testbench and `tb_agnus_alice.cpp` check it: a control line fetches
-   two words with FMODE $C set, and the data line that follows fetches
-   eight.
+   **The control words are fetched as wide as the data.** SPRxPOS and
+   SPRxCTL are 16-bit registers, so each takes the FIRST word of its
+   fetch and the rest are padding, but the pointer moves a whole fetch:
+   a 64-bit sprite's list is POS,0,0,0,CTL,0,0,0 and then the data.
+   minimig's pointer arithmetic says so (its sprite pointer advances by
+   the FMODE width on every fetch, control words included). Fetched one
+   word each, as this core first did, a wide sprite takes CTL from a
+   padding word and its data from the middle of its list -- the suspect
+   for Galaga AGA's garbled game screen on the A4000 card.
+   `agnus_sprdma.sv` loads `words_wide` for every
+   fetch and writes a control register only from the first word of
+   one; `tb_agnus_sprdma.cpp` checks which word each register takes at
+   two and four words a fetch, and `tb_agnus_alice_wide.cpp` starts a
+   list half way into a 64-bit block so that every fetch crosses one.
 
    Measured, not reasoned about: `tb_agnus_alice.cpp` counts the writes
    to SPR0DATA and SPR0DATB over a frame -- 19 words with FMODE 0, 38
