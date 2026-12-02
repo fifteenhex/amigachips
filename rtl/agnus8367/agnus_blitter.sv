@@ -13,6 +13,9 @@
 //   BLTALWM  $046  last-word mask for channel A
 //   BLTxPTH/L      $048..$056  the four channel pointers
 //   BLTSIZE  $058  15..6 height in lines, 5..0 width in words
+//   BLTCON0L $05A  ECS: BLTCON0's minterms (7..0) alone
+//   BLTSIZV  $05C  ECS: 14..0 height in lines
+//   BLTSIZH  $05E  ECS: 10..0 width in words, and the trigger
 //   BLTxMOD        $060..$066  the four modulos
 //   BLTCDAT  $070  BLTBDAT  $072  BLTADAT  $074   the data registers
 //
@@ -51,7 +54,12 @@
 
 `default_nettype none
 
-module agnus_blitter (
+module agnus_blitter #(
+    // 1 = the ECS blitter (8372A, 8375, Alice): BLTCON0L, BLTSIZV and
+    // BLTSIZH, and blits up to 32768 lines by 2048 words. 0 = the OCS
+    // part, which has none of the three.
+    parameter int ECS = 1
+) (
     input  var logic         clk,
     input  var logic         rst,
 
@@ -81,6 +89,9 @@ module agnus_blitter (
     localparam logic [8:0] A_BLTALWM = 9'h046;
     localparam logic [8:0] A_BLTCPTH = 9'h048;
     localparam logic [8:0] A_BLTSIZE = 9'h058;
+    localparam logic [8:0] A_BLTCON0L = 9'h05A;
+    localparam logic [8:0] A_BLTSIZV = 9'h05C;
+    localparam logic [8:0] A_BLTSIZH = 9'h05E;
     localparam logic [8:0] A_BLTCMOD = 9'h060;
     // THE DATA REGISTERS RUN C, B, A -- counted out of struct
     // CUSTOM in Linux's arch/m68k/include/asm/amigahw.h from BLTCON0
@@ -97,8 +108,12 @@ module agnus_blitter (
     // in the register map at $048 and $060.
     logic [20:1] ptr  [4];
     logic [15:0] modl [4];
-    logic [9:0]  height;
-    logic [5:0]  width;
+    // In lines and in words, as COUNTS: BLTSIZE's 0 means 1024 lines or
+    // 64 words, and BLTSIZV's and BLTSIZH's 0 mean 32768 and 2048, so
+    // the fields are decoded here once rather than at every compare.
+    logic [15:0] height;
+    logic [11:0] width;
+    logic [14:0] sizv;
 
     // ASH and BSH are REGISTERS and not just fields of BLTCON0 and
     // BLTCON1: line mode walks them, one step per pixel, and reading
@@ -159,8 +174,9 @@ module agnus_blitter (
             bsh     <= 4'd0;
             afwm    <= 16'hFFFF;
             alwm    <= 16'hFFFF;
-            height  <= 10'd0;
-            width   <= 6'd0;
+            height  <= 16'd1;
+            width   <= 12'd1;
+            sizv    <= 15'd0;
             start   <= 1'b0;
             for (int i = 0; i < 4; i++) begin
                 ptr[i]  <= '0;
@@ -199,11 +215,36 @@ module agnus_blitter (
                 if (addr == A_BLTCDAT[8:1] + 8'd2) adat <= din;
 
                 // Writing BLTSIZE starts the blit. That is the whole
-                // trigger -- there is no "go" bit.
+                // trigger -- there is no "go" bit. A field of zero is
+                // the largest count, not none: 1024 lines, 64 words.
                 if (addr == A_BLTSIZE[8:1]) begin
-                    height <= din[15:6];
-                    width  <= din[5:0];
+                    height <= (din[15:6] == 10'd0) ? 16'd1024 : {6'd0, din[15:6]};
+                    width  <= (din[5:0] == 6'd0)   ? 12'd64   : {6'd0, din[5:0]};
                     start  <= 1'b1;
+                end
+
+                // ---- THE ECS BLITTER: three more registers --------------
+                //
+                // BLTSIZV holds a 15-bit height and BLTSIZH an 11-bit
+                // width, and writing BLTSIZH is the trigger, as BLTSIZE
+                // is. BLTCON0L writes BLTCON0's low byte -- the minterms
+                // -- and leaves the shift and the channel enables alone.
+                // An OCS Agnus has none of them, and Kickstart 3.1 uses
+                // all three on an ECS or AGA machine: graphics.library's
+                // area fill and its line drawing go through BLTSIZV/H
+                // and BLTCON0L, which is how the A4000 build found that
+                // they were missing (its insert-disk picture was drawn
+                // with every one of those blits silently not run).
+                if (ECS != 0) begin
+                    if (addr == A_BLTCON0L[8:1])
+                        bltcon0[7:0] <= din[7:0];
+                    if (addr == A_BLTSIZV[8:1])
+                        sizv <= din[14:0];
+                    if (addr == A_BLTSIZH[8:1]) begin
+                        height <= (sizv == 15'd0)        ? 16'd32768 : {1'b0, sizv};
+                        width  <= (din[10:0] == 11'd0)   ? 12'd2048  : {1'b0, din[10:0]};
+                        start  <= 1'b1;
+                    end
                 end
             end
         end
@@ -288,13 +329,13 @@ module agnus_blitter (
     } state_t;
 
     state_t      state;
-    logic [9:0]  line_left;
-    logic [5:0]  word_left;
+    logic [15:0] line_left;
+    logic [11:0] word_left;
     logic [15:0] a_in, b_in, c_in;
     logic        any_nonzero;
 
     wire first_word = (word_left == width);
-    wire last_word  = (word_left == 6'd1);
+    wire last_word  = (word_left == 12'd1);
 
     // Channel A's masks apply only at the ends of a line.
     wire [15:0] a_masked = a_in
@@ -401,8 +442,8 @@ module agnus_blitter (
     always_ff @(posedge clk) begin
         if (rst) begin
             state       <= ST_IDLE;
-            line_left   <= 10'd0;
-            word_left   <= 6'd0;
+            line_left   <= 16'd0;
+            word_left   <= 12'd0;
             dma_req     <= 1'b0;
             dma_wr      <= 1'b0;
             dma_addr    <= '0;
@@ -532,7 +573,7 @@ module agnus_blitter (
                         // increment in their own read states, so they
                         // are not affected.
                         if (used) begin
-                            if (word_left <= 6'd1)
+                            if (word_left <= 12'd1)
                                 ptr[3] <= desc
                                         ? ptr[3] - 20'd1 - mod_words(modl[3])
                                         : ptr[3] + 20'd1 + mod_words(modl[3]);
@@ -545,7 +586,7 @@ module agnus_blitter (
                         a_prev <= a_masked;
                         b_prev <= b_in;
 
-                        if (word_left <= 6'd1) begin
+                        if (word_left <= 12'd1) begin
                             // End of a line: add the modulos and start
                             // the next, or finish.
                             // BLTxMOD is a BYTE offset and a pointer is a
@@ -561,17 +602,17 @@ module agnus_blitter (
                             a_prev <= 16'd0;
                             b_prev <= 16'd0;
 
-                            if (line_left <= 10'd1) begin
+                            if (line_left <= 16'd1) begin
                                 busy  <= 1'b0;
                                 irq   <= 1'b1;
                                 state <= ST_IDLE;
                             end else begin
-                                line_left <= line_left - 10'd1;
+                                line_left <= line_left - 16'd1;
                                 word_left <= width;
                                 state     <= ST_RD_A;
                             end
                         end else begin
-                            word_left <= word_left - 6'd1;
+                            word_left <= word_left - 12'd1;
                             state     <= ST_RD_A;
                         end
                     end
@@ -662,12 +703,12 @@ module agnus_blitter (
                         first_pixel <= y_fwd | y_rev;
                         first_lpix  <= 1'b0;
 
-                        if (line_left <= 10'd1) begin
+                        if (line_left <= 16'd1) begin
                             state <= ST_IDLE;
                             busy  <= 1'b0;
                             irq   <= 1'b1;
                         end else begin
-                            line_left <= line_left - 10'd1;
+                            line_left <= line_left - 16'd1;
                             state     <= ST_L1;
                         end
                     end

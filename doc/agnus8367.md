@@ -27,7 +27,7 @@ slows down when the display gets wide.
 | **Pointer DMA** | sprite, audio and disk pointers | **done** — 27 checks, 10 mutations, 1189 cells / 340 flops |
 | **Sprite DMA** | the sprite lists: the vertical comparison, the fetch width and the writes to Denise | **done** — 49 checks, 29 mutations, 1403 cells / 223 flops |
 | **Copper** | MOVE, WAIT, SKIP; CDANG and BFD | **done** — 36 checks, 14 mutations, 509 cells / 143 flops |
-| **Blitter** | 3 sources, any boolean function, shifts, masks, modulos, fill, line | **done** — 78 checks, 44 mutations, 3850 cells / 417 flops |
+| **Blitter** | 3 sources, any boolean function, shifts, masks, modulos, fill, line, the ECS size registers | **done** — 91 checks, 53 mutations |
 | **the chip** | `agnus8367.sv` | **done** — 36 checks, 32 mutations, 10559 cells / 1467 flops |
 
 ## The numbers that fall out of the frame rate
@@ -407,7 +407,27 @@ one register write. The testbench sweeps **all 256**, because a core
 that indexed the table with the bits in the wrong order gets the common
 ones right by symmetry and the rest wrong.
 
-**Writing BLTSIZE is the trigger.** There is no go bit.
+**Writing BLTSIZE is the trigger.** There is no go bit. A field of zero
+is the LARGEST count: height 0 is 1024 lines and width 0 is 64 words.
+
+**The ECS blitter has three more registers**, and the 8372A, the 8375
+and Alice have them (`ECS` parameter, passed down from `agnus8367`):
+
+| | | |
+|---|---|---|
+| BLTCON0L | `$05A` | BLTCON0's low byte, the minterms, alone |
+| BLTSIZV | `$05C` | bits 14..0, the height in lines (0 = 32768) |
+| BLTSIZH | `$05E` | bits 10..0, the width in words (0 = 2048) -- **and the trigger** |
+
+They were missing for a long time, and nothing here could have noticed:
+no testbench wrote them, and qemu-amiga's notes list "the blitter's ECS
+size registers" as left undone. Kickstart 3.1.4 uses all three on an
+A4000 -- graphics.library's area fills and line drawing go through
+BLTSIZV/BLTSIZH and BLTCON0L -- and running the chipset as one machine
+under a 68040 (smol68k's A4000 build) drew the insert-disk screen with
+every one of those blits silently not run: an outline where the Boing
+ball should be, and the fill of the next shape spilling into a
+rectangle. With them, the picture is the right one.
 
 **The data registers run C, B, A** — `$070` BLTCDAT, `$072` BLTBDAT,
 `$074` BLTADAT — and this core had them as B, A, C. Every blit that

@@ -28,11 +28,11 @@ s = s.replace("        mod_words = {{5{m[15]}}, m[15:1]};", "        mod_words =
 '
 
 mutate "the destination pointer skips its last-word step" agnus8367/agnus_blitter.sv '
-s = s.replace("""                            if (word_left <= 6\x27d1)
+s = s.replace("""                            if (word_left <= 12\x27d1)
                                 ptr[3] <= desc
                                         ? ptr[3] - 20\x27d1 - mod_words(modl[3])
                                         : ptr[3] + 20\x27d1 + mod_words(modl[3]);""",
-"""                            if (word_left <= 6\x27d1)
+"""                            if (word_left <= 12\x27d1)
                                 ptr[3] <= desc
                                         ? ptr[3] - mod_words(modl[3])
                                         : ptr[3] + mod_words(modl[3]);""")
@@ -271,8 +271,8 @@ s = s.replace("                        first_pixel <= y_fwd | y_rev;",
 '
 
 mutate "the line is one pixel short" agnus8367/agnus_blitter.sv '
-s = s.replace("                        if (line_left <= 10\x27d1) begin\n                            state <= ST_IDLE;\n                            busy  <= 1\x27b0;\n                            irq   <= 1\x27b1;",
-              "                        if (line_left <= 10\x27d2) begin\n                            state <= ST_IDLE;\n                            busy  <= 1\x27b0;\n                            irq   <= 1\x27b1;")
+s = s.replace("                        if (line_left <= 16\x27d1) begin\n                            state <= ST_IDLE;\n                            busy  <= 1\x27b0;\n                            irq   <= 1\x27b1;",
+              "                        if (line_left <= 16\x27d2) begin\n                            state <= ST_IDLE;\n                            busy  <= 1\x27b0;\n                            irq   <= 1\x27b1;")
 '
 
 mutate "the free cycle is skipped" agnus8367/agnus_blitter.sv '
@@ -301,6 +301,37 @@ s = s.replace("""                if (addr == A_BLTCDAT[8:1])        cdat <= din;
 """                if (addr == A_BLTCDAT[8:1])        adat <= din;
                 if (addr == A_BLTCDAT[8:1] + 8\x27d1) bdat <= din;
                 if (addr == A_BLTCDAT[8:1] + 8\x27d2) cdat <= din;""")
+'
+
+
+mutate "BLTSIZH does not start the blit" agnus8367/agnus_blitter.sv '
+s = s.replace("""                        width  <= (din[10:0] == 11\x27d0)   ? 12\x27d2048  : {1\x27b0, din[10:0]};
+                        start  <= 1\x27b1;""",
+"""                        width  <= (din[10:0] == 11\x27d0)   ? 12\x27d2048  : {1\x27b0, din[10:0]};""")
+'
+
+mutate "BLTSIZV is ignored" agnus8367/agnus_blitter.sv '
+s = s.replace("                        sizv <= din[14:0];", "                        sizv <= 15\x27d1;")
+'
+
+mutate "BLTCON0L writes the whole of BLTCON0" agnus8367/agnus_blitter.sv '
+s = s.replace("                        bltcon0[7:0] <= din[7:0];", "                        bltcon0 <= din;")
+'
+
+mutate "BLTCON0L is ignored" agnus8367/agnus_blitter.sv '
+s = s.replace("                        bltcon0[7:0] <= din[7:0];", "                        ;")
+'
+
+mutate "BLTSIZE width 0 is no words, not 64" agnus8367/agnus_blitter.sv '
+s = s.replace("? 12\x27d64   :", "? 12\x27d1    :")
+'
+
+mutate "BLTSIZE height 0 is one line, not 1024" agnus8367/agnus_blitter.sv '
+s = s.replace("? 16\x27d1024 :", "? 16\x27d1    :")
+'
+
+mutate "BLTSIZH width 0 is one word, not 2048" agnus8367/agnus_blitter.sv '
+s = s.replace("? 12\x27d2048  :", "? 12\x27d1     :")
 '
 
 mut_summary

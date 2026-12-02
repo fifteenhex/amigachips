@@ -451,7 +451,7 @@ module agnus8367 #(
     logic [20:1] blt_dma_addr;
     logic [15:0] blt_dma_dout;
 
-    agnus_blitter u_blitter (
+    agnus_blitter #(.ECS(ECS)) u_blitter (
         .clk(clk), .rst(rst),
         .we(reg_we), .addr(reg_addr), .din(reg_din),
         .dma_ena(1'b1),           // gated by the allocator's BLTEN

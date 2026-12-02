@@ -41,6 +41,8 @@ enum { A_BLTCON0 = 0x040 >> 1, A_BLTCON1 = 0x042 >> 1,
        A_BLTAPTH = 0x050 >> 1, A_BLTAPTL = 0x052 >> 1,
        A_BLTDPTH = 0x054 >> 1, A_BLTDPTL = 0x056 >> 1,
        A_BLTSIZE = 0x058 >> 1,
+       A_BLTCON0L = 0x05A >> 1, A_BLTSIZV = 0x05C >> 1,
+       A_BLTSIZH = 0x05E >> 1,
        A_BLTCMOD = 0x060 >> 1, A_BLTBMOD = 0x062 >> 1,
        A_BLTAMOD = 0x064 >> 1, A_BLTDMOD = 0x066 >> 1,
        /* C, B, A -- counted out of struct CUSTOM from BLTCON0 at $040,
@@ -237,6 +239,98 @@ int main(int argc, char **argv) {
     ck("and it finishes", finish());
     ckx("having written the word", ram[0x100], 0xFFFF);
     ck("and raised the blit interrupt", seen_irq);
+
+    // ---- THE ECS BLITTER: BLTSIZV, BLTSIZH and BLTCON0L ---------------------
+    //
+    // Kickstart 3.1 uses all three on an ECS or AGA machine -- the A4000
+    // build's insert-disk picture was drawn with every one of those blits
+    // silently not run -- so each is checked by what it does to memory.
+    printf("\nthe ECS registers: BLTSIZV, BLTSIZH, BLTCON0L\n");
+    reset_chip();
+    for (int i = 0; i < 0x100; i++) ram[0xA00 + i] = 0;
+    wr(A_BLTADAT, 0xFFFF);
+    wr(A_BLTCON1, 0x0000);
+    wr(A_BLTAFWM, 0xFFFF); wr(A_BLTALWM, 0xFFFF);
+    wr(A_BLTCON0, 0x01F0);               // USED | LF = A
+    set_ptr(A_BLTDPTH, A_BLTDPTL, 0xA00);
+    wr(A_BLTDMOD, 2);                    // skip a word between lines
+    wr(A_BLTSIZV, 3);                    // three lines...
+    run(20);
+    ck("BLTSIZV alone does not start a blit", !top->busy && ram[0xA00] == 0);
+    wr(A_BLTSIZH, 2);                    // ...of two words: go
+    clk1();
+    ck("writing BLTSIZH starts it", top->busy);
+    ck("and it finishes", finish());
+    bool ecs_ok = true;
+    for (int y = 0; y < 3; y++)
+        for (int x = 0; x < 3; x++)
+            if (ram[0xA00 + y * 3 + x] != (x < 2 ? 0xFFFF : 0)) ecs_ok = false;
+    ck("three lines of two words, from BLTSIZV and BLTSIZH", ecs_ok);
+    ck("and nothing after the third line",
+       ram[0xA09] == 0 && ram[0xA0A] == 0);
+
+    // BLTCON0L writes the minterms and nothing else: the channel
+    // enables set through BLTCON0 stay.
+    reset_chip();
+    ram[0xB00] = 0x1234;
+    wr(A_BLTADAT, 0xF0F0);
+    wr(A_BLTCON1, 0x0000);
+    wr(A_BLTAFWM, 0xFFFF); wr(A_BLTALWM, 0xFFFF);
+    wr(A_BLTCON0, 0x01F0);               // USED | LF = A
+    wr(A_BLTCON0L, 0x000F);              // LF = NOT A, enables kept
+    set_ptr(A_BLTDPTH, A_BLTDPTL, 0xB00);
+    wr(A_BLTSIZE, (1 << 6) | 1);
+    finish();
+    ckx("BLTCON0L replaces the minterms", ram[0xB00], 0x0F0F);
+    reset_chip();
+    ram[0xB01] = 0x1234;
+    wr(A_BLTADAT, 0xF0F0);
+    wr(A_BLTCON1, 0x0000);
+    wr(A_BLTAFWM, 0xFFFF); wr(A_BLTALWM, 0xFFFF);
+    wr(A_BLTCON0, 0x01F0);
+    wr(A_BLTCON0L, 0xFF0F);              // the high byte must be ignored
+    set_ptr(A_BLTDPTH, A_BLTDPTL, 0xB01);
+    wr(A_BLTSIZE, (1 << 6) | 1);
+    ck("and leaves USED alone (the write still happens)", finish() && ram[0xB01] == 0x0F0F);
+
+    // A field of zero is the LARGEST count. BLTSIZE width 0 is 64 words.
+    reset_chip();
+    for (int i = 0; i < 0x80; i++) ram[0xC00 + i] = 0;
+    wr(A_BLTADAT, 0xFFFF);
+    wr(A_BLTCON1, 0x0000);
+    wr(A_BLTAFWM, 0xFFFF); wr(A_BLTALWM, 0xFFFF);
+    wr(A_BLTCON0, 0x01F0);
+    set_ptr(A_BLTDPTH, A_BLTDPTL, 0xC00);
+    wr(A_BLTSIZE, (1 << 6) | 0);         // one line, width "0"
+    finish();
+    ck("BLTSIZE width 0 is 64 words",
+       ram[0xC00] == 0xFFFF && ram[0xC3F] == 0xFFFF && ram[0xC40] == 0);
+    // ...and BLTSIZE height 0 is 1024 lines, of one word each.
+    reset_chip();
+    for (int i = 0; i < 0x500; i++) ram[0x1000 + i] = 0;
+    wr(A_BLTADAT, 0xFFFF);
+    wr(A_BLTCON1, 0x0000);
+    wr(A_BLTAFWM, 0xFFFF); wr(A_BLTALWM, 0xFFFF);
+    wr(A_BLTCON0, 0x01F0);
+    wr(A_BLTDMOD, 0);
+    set_ptr(A_BLTDPTH, A_BLTDPTL, 0x1000);
+    wr(A_BLTSIZE, (0 << 6) | 1);         // height "0", one word
+    finish(200000);
+    ck("BLTSIZE height 0 is 1024 lines",
+       ram[0x1000] == 0xFFFF && ram[0x13FF] == 0xFFFF && ram[0x1400] == 0);
+    // ...and BLTSIZH width 0 is 2048 words (one line from BLTSIZV = 1).
+    reset_chip();
+    for (int i = 0; i < 0x900; i++) ram[0x1000 + i] = 0;
+    wr(A_BLTADAT, 0xFFFF);
+    wr(A_BLTCON1, 0x0000);
+    wr(A_BLTAFWM, 0xFFFF); wr(A_BLTALWM, 0xFFFF);
+    wr(A_BLTCON0, 0x01F0);
+    set_ptr(A_BLTDPTH, A_BLTDPTL, 0x1000);
+    wr(A_BLTSIZV, 1);
+    wr(A_BLTSIZH, 0);
+    finish(200000);
+    ck("BLTSIZH width 0 is 2048 words",
+       ram[0x1000] == 0xFFFF && ram[0x17FF] == 0xFFFF && ram[0x1800] == 0);
 
     // ---- a real multi-word, multi-line blit --------------------------------
     //
