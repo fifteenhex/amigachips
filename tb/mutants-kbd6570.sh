@@ -51,10 +51,10 @@ s = s.replace("                    shifter   <= encode({key_up, key_code});\n   
 '
 
 mutate "no handshake wait: the next key goes straight out" kbd6570/kbd6570.sv '
-s = s.replace("""                    if (bits_left <= 4\x27d1) begin
-                        state     <= ST_WAIT_ACK;""",
-"""                    if (bits_left <= 4\x27d1) begin
-                        state     <= ST_IDLE;""")
+s = s.replace("""                        state     <= ST_WAIT_ACK;
+                        kclk_pull <= 1\x27b0;""",
+"""                        state     <= ST_IDLE;
+                        kclk_pull <= 1\x27b0;""")
 '
 
 mutate "a missed handshake does not resend" kbd6570/kbd6570.sv '
@@ -79,7 +79,7 @@ s = s.replace("""                    code_lost <= 1\x27b0;
 '
 
 mutate "the handshake is read the wrong way round" kbd6570/kbd6570.sv '
-s = s.replace("                if (!kdat_in) begin", "                if (kdat_in) begin")
+s = s.replace("                if (!kdat_in && !kdat_pull) begin", "                if (kdat_in && !kdat_pull) begin")
 '
 
 mutate "no power-up key stream" kbd6570/kbd6570.sv '
@@ -141,6 +141,20 @@ s = s.replace("""                kclk_pull <= 1\x27b0;
                     us_cnt <= \x270;
                 end else if (us_cnt >= us(HANDSHAKE_US)) begin
                     code_lost <= 1\x27b1;""")
+'
+
+mutate "the bit changes on the rising edge the CIA samples" kbd6570/kbd6570.sv '
+s = s.replace("                if (us_cnt >= us(CLK_HIGH_US / 2))\n                    kdat_pull <= ~shifter[7];",
+              "                kdat_pull <= ~shifter[7];")
+'
+
+mutate "the last bit is released with the clock" kbd6570/kbd6570.sv '
+s = s.replace("                        state     <= ST_WAIT_ACK;\n                        kclk_pull <= 1\x27b0;",
+              "                        state     <= ST_WAIT_ACK;\n                        kclk_pull <= 1\x27b0;\n                        kdat_pull <= 1\x27b0;")
+'
+
+mutate "the keyboard takes its own last bit for the handshake" kbd6570/kbd6570.sv '
+s = s.replace("                if (!kdat_in && !kdat_pull) begin", "                if (!kdat_in) begin")
 '
 
 mut_summary

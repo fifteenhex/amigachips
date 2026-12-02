@@ -180,9 +180,16 @@ module kbd6570 #(
             end
 
             ST_CLK_HIGH: begin
-                // Data out, clock released. MSB first.
-                kdat_pull <= ~shifter[7];
+                // Clock released; the bit goes out HALFWAY through the
+                // high time, not on the rising edge. CIA-A shifts SP in
+                // on CNT's RISING edge (cia8520_sp.sv), so a bit changed
+                // on that edge is a race the receiver loses: it took the
+                // NEXT bit every time, and with both lines crossing into
+                // its clock through the same flops it lost it in an
+                // emulated A4000 on every key. MSB first.
                 kclk_pull <= 1'b0;
+                if (us_cnt >= us(CLK_HIGH_US / 2))
+                    kdat_pull <= ~shifter[7];
                 if (us_cnt >= us(CLK_HIGH_US)) begin
                     state  <= ST_CLK_LOW;
                     us_cnt <= '0;
@@ -198,9 +205,10 @@ module kbd6570 #(
                     shifter   <= {shifter[6:0], 1'b0};
                     bits_left <= bits_left - 4'd1;
                     if (bits_left <= 4'd1) begin
+                        // KDAT is held past this rising edge too, or the
+                        // last bit -- the up/down flag -- is the race.
                         state     <= ST_WAIT_ACK;
                         kclk_pull <= 1'b0;
-                        kdat_pull <= 1'b0;
                     end else begin
                         state <= ST_CLK_HIGH;
                     end
@@ -208,11 +216,14 @@ module kbd6570 #(
             end
 
             ST_WAIT_ACK: begin
-                // KDAT released; the computer pulls it low to say it
-                // got the byte.
+                // KDAT released (once the last bit has been held past
+                // the clock edge); the computer pulls it low to say it
+                // got the byte. Only a low the keyboard is not making
+                // itself counts.
                 kclk_pull <= 1'b0;
-                kdat_pull <= 1'b0;
-                if (!kdat_in) begin
+                if (us_cnt >= us(CLK_HIGH_US / 2))
+                    kdat_pull <= 1'b0;
+                if (!kdat_in && !kdat_pull) begin
                     // Handshake seen. Wait for it to END before going
                     // anywhere: see ST_ACK_END.
                     code_lost <= 1'b0;

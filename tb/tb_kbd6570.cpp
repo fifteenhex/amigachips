@@ -40,7 +40,8 @@ static void ckx(const char *w, int got, int want) {
 static std::vector<uint8_t> wire;
 static uint8_t shifted;
 static int bits;
-static bool prev_kclk_low;
+static bool prev_kclk_low, prev_kdat_low, hold_broken;
+static int since_rise = -1;
 static bool handshake_enabled = true;
 // The computer's acknowledge is a PULSE, not a level: it pulls KDAT
 // down for about 85us and lets go. Modelling it as "held low whenever
@@ -65,15 +66,29 @@ static void clk1() {
     if (top->key_ack) top->key_valid = 0;
     if (watch_kclk && !top->kclk_pull) kclk_broke = true;
 
-    // Decode like CIA-A: sample KDAT on the falling edge of KCLK. Both
-    // lines are open collector, so "pulled" means low.
+    // Decode like CIA-A: sample KDAT on the RISING edge of KCLK -- the
+    // edge cia8520_sp.sv shifts on. Both lines are open collector, so
+    // "pulled" means low. This decoder sampled on the falling edge once,
+    // which hid a keyboard that changed KDAT on the rising edge itself:
+    // a real CIA took the next bit. KDAT must already be the bit at the
+    // edge and must not change for a while after it.
     bool kclk_low = top->kclk_pull;
     bool kdat_low = top->kdat_pull;
-    if (kclk_low && !prev_kclk_low) {
+    if (!kclk_low && prev_kclk_low) {
+        // The level AT the edge: a receiver whose two inputs come through
+        // the same synchronisers sees a change made on this clock as
+        // already there.
+        if (kdat_low != prev_kdat_low) hold_broken = true;
         shifted = (uint8_t)((shifted << 1) | (kdat_low ? 0 : 1));
         if (++bits == 8) { wire.push_back(shifted); bits = 0; shifted = 0; }
+        since_rise = 0;
+    } else if (since_rise >= 0 && since_rise < 4 * 5) {
+        // 5 us after the edge (4 clocks a microsecond here)
+        if (kdat_low != prev_kdat_low) hold_broken = true;
+        since_rise++;
     }
     prev_kclk_low = kclk_low;
+    prev_kdat_low = kdat_low;
 
     // The computer's handshake: a pulse, started once the keyboard has
     // released both lines after eight bits.
@@ -84,7 +99,9 @@ static void clk1() {
         if (ack_us_left == 0 && bits == 0 && !wire.empty()
             && !top->kclk_pull && !top->kdat_pull && top->kdat_in)
             ack_us_left = 85;
-        top->kdat_in = (ack_us_left == 0);
+        // the LINE: open collector, so low if either end pulls it --
+        // the keyboard reads its own pull back, as a real one does
+        top->kdat_in = (ack_us_left == 0) && !top->kdat_pull;
     }
     top->eval();
 }
@@ -103,6 +120,7 @@ static void reset_chip() {
     top->key_valid = 0; top->key_code = 0; top->key_up = 0;
     top->reset_combo = 0; top->kdat_in = 1; ack_us_left = 0;
     wire.clear(); shifted = 0; bits = 0; prev_kclk_low = false;
+    prev_kdat_low = false; since_rise = -1;
     handshake_enabled = true; kclk_broke = false; watch_kclk = false;
     clk1(); clk1();
     top->rst = 0; clk1();
@@ -336,6 +354,9 @@ int main(int argc, char **argv) {
     us(1000);
     ckx("it goes out once the line comes back", (int)wire.size(), 2);
     set_handshake(true);
+
+    printf("\nKDAT is held across the clock edge the CIA samples on\n");
+    ck("no bit changed within 5 us of a KCLK rising edge, in any test", !hold_broken);
 
     printf("\n%s: %d failure(s)\n", fails ? "FAILED" : "passed", fails);
     delete top;
