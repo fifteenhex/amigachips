@@ -407,6 +407,34 @@ int main(int argc, char **argv) {
     ck("memory refresh happens even with DMA disabled", top->refresh);
     ck("and the CPU does not get a refresh slot", !top->cpu_ack);
 
+    // ---- a held beam ----------------------------------------------------------
+    //
+    // ERSY with no HSY* holds the horizontal counter at 00 (agnus_beam.sv).
+    // Count 00 is a refresh slot here, so decoding slots from the stuck
+    // count would refresh on every colour clock and never grant the CPU
+    // again -- and Kickstart 3.1's genlock probe (BPLCON0 = $0102, then
+    // 373 VHPOSR reads) comes back on every Amiga without a genlock.
+    printf("\na held beam\n");
+    reset_chip();
+    wr(A_DMACON, SET | DMAEN | DSKEN | AUDEN | SPREN);
+    top->dsk_req = 1; top->aud_req = 0xF; top->spr_req = 0xFF;
+    top->cpu_req = 1;
+    top->beam_held = 1;
+    int held_cpu = 0, held_fixed = 0;
+    for (int i = 0; i < 16; i++) {
+        at(0);
+        if (top->cpu_ack) held_cpu++;
+        if (top->refresh || top->dsk_ack || top->aud_ack || top->spr_ack) held_fixed++;
+        clk1(true);
+    }
+    ckint("held at 00, the CPU gets every colour clock", held_cpu, 16);
+    ckint("and no fixed slot is decoded from the stuck count", held_fixed, 0);
+    // The same counts with the counter moving are fixed slots again.
+    top->beam_held = 0;
+    at(0);  ck("released, count 00 is refresh again", top->refresh);
+    at(8);  ck("and count 08 is the disk's", top->dsk_ack);
+    top->dsk_req = 0; top->aud_req = 0; top->spr_req = 0; top->cpu_req = 0;
+
     // ---- BLITHOG ------------------------------------------------------------
     //
     // With BLTPRI clear the blitter yields a cycle once the CPU has been

@@ -279,9 +279,13 @@ int main(int argc, char **argv) {
     ckint("without a pulse the counter rolls over to 00", top->hpos, 0);
     colour(20);
     ckint("and is HELD there", top->hpos, 0);
+    // ...and says so, because the slot allocator must not keep decoding
+    // count 00's slot from a counter that is not moving (agnus_dma.sv).
+    ck("the hold is reported", top->held);
     top->hsy_n = 0; top->eval(); colour();
     top->hsy_n = 1; top->eval();
     ckint("the pulse starts it counting again, from 01", top->hpos, 1);
+    ck("and the hold is no longer reported", !top->held);
     // And a pulse of the documented width, which is what a real genlock
     // sends: it must act the same way, because the counter samples the
     // LEVEL at the boundary and not an edge. A pulse that began before

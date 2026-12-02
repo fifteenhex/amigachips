@@ -21,8 +21,8 @@ slows down when the display gets wide.
 
 | Block | What it is | Status |
 |---|---|---|
-| **Beam counters** | the two counters, sync and composite sync, VPOSR/VHPOSR, interlace, ERSY, the light pen | **done** — 73 checks, 37 mutations, 314 cells / 42 flops |
-| **DMA allocator** | DMACON and the time-slot arbitration | **done** — the manual's counts and priority order; 54 checks, 21 mutations, 249 cells / 13 flops |
+| **Beam counters** | the two counters, sync and composite sync, VPOSR/VHPOSR, interlace, ERSY, the light pen | **done** — 75 checks, 38 mutations, 314 cells / 42 flops |
+| **DMA allocator** | DMACON and the time-slot arbitration | **done** — the manual's counts and priority order; 58 checks, 23 mutations, 249 cells / 13 flops |
 | **Bitplane DMA** | pointers, modulos, the display and fetch windows and their hardware limits | **done** — 56 checks, 23 mutations, 2063 cells / 248 flops |
 | **Pointer DMA** | sprite, audio and disk pointers | **done** — 27 checks, 10 mutations, 1189 cells / 340 flops |
 | **Sprite DMA** | the sprite lists: the vertical comparison, the fetch width and the writes to Denise | **done** — 49 checks, 29 mutations, 1403 cells / 223 flops |
@@ -575,6 +575,30 @@ source.
   *not* be forced here.
 * with no pulse at the end of a field, the counter rolls over and starts
   the other kind of field, as it does without ERSY.
+
+### A held counter decodes no fixed slot
+
+Every fixed DMA slot is decoded from the horizontal count, and a held
+counter is stuck on count 00 -- which is a refresh slot in this core's
+layout. Decoding slots from it refreshed on every colour clock and never
+granted the CPU another cycle.
+
+**Kickstart says that cannot be what a real Agnus does.** Kickstart 3.1's
+graphics.library looks for a genlock by writing BPLCON0 = `$0102` (ERSY)
+and reading VHPOSR 373 times to see whether the beam still moves (A4000
+ROM, `$FAF9F2`-`$FAFA18`). Every Amiga without a genlock runs that probe
+and returns from it, so the CPU keeps getting cycles while the counter is
+held. Running Alice, Lisa, Paula and both CIAs as one machine under a
+68040 (the smol68k A4000 build) found it: the first VHPOSR read after
+the write waited for a CPU slot for ever.
+
+So `agnus_beam` reports the hold (`held`) and `agnus_dma` decodes no
+fixed slot while it is up. That is the least the evidence requires and
+not a claim about the die: the slot positions are this chip's oldest
+unverified fact (above), and minimig -- whose internal counter runs four
+colour clocks ahead of the slot numbering -- holds on a count that has
+no slot on it, so the question never arises there. Figure 6-9 or a logic
+analyser decides between the two.
 
 ### The pulses are levels, not edges
 

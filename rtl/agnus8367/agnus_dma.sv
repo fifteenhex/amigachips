@@ -66,6 +66,9 @@ module agnus_dma #(
     output var logic         dout_oe,    // this block is answering
 
     input  var logic [8:0]   hpos,
+    // The beam counter is HELD (agnus_beam.sv: ERSY set and no HSY*), so
+    // hpos is not moving. See "a held beam" below.
+    input  var logic         beam_held,
     input  var logic         display_window,  // bitplane fetch is allowed
 
     // The display's shape, which decides how many slots of each group
@@ -171,10 +174,38 @@ module agnus_dma #(
     wire [8:0] aud_off = hpos - 9'(SLOT_AUDIO);
     wire [8:0] spr_off = hpos - 9'(SLOT_SPRITE);
 
-    wire is_refresh = even_slot & (ref_off < 9'd8);
-    wire is_disk    = even_slot & (dsk_off < 9'd6);
-    wire is_audio   = even_slot & (aud_off < 9'd8);
-    wire is_sprite  = even_slot & (spr_off < 9'd32);
+    // ---- A HELD BEAM ----------------------------------------------------
+    //
+    // With ERSY set and no HSY* arriving, the horizontal counter rolls
+    // over and is held at count 00 (agnus_beam.sv, from §15.1). Every
+    // fixed slot is decoded from hpos, so a held counter would decode the
+    // SAME slot on every colour clock -- and count 00 is a refresh slot
+    // in this layout, so the CPU would never be granted a cycle again.
+    //
+    // A real machine does not do that, and Kickstart is the evidence:
+    // Kickstart 3.1's graphics.library probes for a genlock by writing
+    // BPLCON0 = $0102 (ERSY) and then reading VHPOSR 373 times to see
+    // whether the beam still moves (A4000 ROM, $FAF9F2-$FAFA18). Every
+    // Amiga without a genlock runs that probe and comes back from it,
+    // so the CPU keeps getting cycles while the counter is held. With
+    // the slots decoded from a stuck count it did not: the 68040 waited
+    // for a CPU slot on its first VHPOSR read and the machine stopped
+    // (seen running the whole chipset under smol68k).
+    //
+    // So no fixed slot is decoded while the beam is held. That is the
+    // least this evidence requires, not a claim about the silicon: the
+    // DMA SLOT POSITIONS are this block's oldest unverified fact (see
+    // the note at the top), and minimig, whose internal counter runs
+    // four colour clocks AHEAD of the slot numbering, holds at a count
+    // with no slot on it by construction -- a held refresh slot cannot
+    // arise there. Which of the two is the die's is for Figure 6-9 or
+    // a logic analyser.
+    wire fixed = ~beam_held;
+
+    wire is_refresh = fixed & even_slot & (ref_off < 9'd8);
+    wire is_disk    = fixed & even_slot & (dsk_off < 9'd6);
+    wire is_audio   = fixed & even_slot & (aud_off < 9'd8);
+    wire is_sprite  = fixed & even_slot & (spr_off < 9'd32);
     // The bitplane slots are wherever the DATA FETCH WINDOW says, with
     // no base of their own. That is not a simplification -- it is why
     // the manual says display DMA outranks sprite DMA "in certain

@@ -150,7 +150,10 @@ module agnus_beam #(
     // engine fetches SPRxPOS and SPRxCTL without a VSTOP match. It has
     // to come from here because only the beam counter knows where the
     // blank ends, programmable or not.
-    output var logic        vblend
+    output var logic        vblend,
+    // The horizontal counter is HELD at 00 by ERSY with no HSY* (see
+    // h_held). The slot allocator needs to know: see agnus_dma.sv.
+    output var logic        held
 );
 
     localparam logic [8:0] A_VPOSR  = 9'h004;
@@ -387,6 +390,7 @@ module agnus_beam #(
     // roll-over and is held reset at count 00. The counter will resume
     // counting once the external HSY* pulse is applied."
     logic h_held;
+    assign held = h_held;
 
     always_ff @(posedge clk) begin
         if (rst) begin

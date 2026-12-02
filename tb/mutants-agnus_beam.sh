@@ -254,4 +254,9 @@ s = s.replace("""                 ? {lof_q, 7\x27b0000000, lol_q, 4\x27b0000, v_
                  : {lp_show, 7\x27b0000000, 7\x27b0000000, v_rd[8]};""")
 '
 
+
+mutate "the hold is never reported" agnus8367/agnus_beam.sv '
+s = s.replace("    assign held = h_held;", "    assign held = 1\x27b0;")
+'
+
 mut_summary

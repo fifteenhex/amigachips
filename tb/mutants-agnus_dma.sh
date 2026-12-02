@@ -50,23 +50,23 @@ s = s.replace("""        end else if (is_disk && dsken && dsk_req) begin""",
 '
 
 mutate "refresh gets three slots, not four" agnus8367/agnus_dma.sv '
-s = s.replace("    wire is_refresh = even_slot & (ref_off < 9\x27d8);",
-              "    wire is_refresh = even_slot & (ref_off < 9\x27d6);")
+s = s.replace("    wire is_refresh = fixed & even_slot & (ref_off < 9\x27d8);",
+              "    wire is_refresh = fixed & even_slot & (ref_off < 9\x27d6);")
 '
 
 mutate "disk gets four slots, not three" agnus8367/agnus_dma.sv '
-s = s.replace("    wire is_disk    = even_slot & (dsk_off < 9\x27d6);",
-              "    wire is_disk    = even_slot & (dsk_off < 9\x27d8);")
+s = s.replace("    wire is_disk    = fixed & even_slot & (dsk_off < 9\x27d6);",
+              "    wire is_disk    = fixed & even_slot & (dsk_off < 9\x27d8);")
 '
 
 mutate "audio gets eight slots, not four" agnus8367/agnus_dma.sv '
-s = s.replace("    wire is_audio   = even_slot & (aud_off < 9\x27d8);",
-              "    wire is_audio   = even_slot & (aud_off < 9\x27d16);")
+s = s.replace("    wire is_audio   = fixed & even_slot & (aud_off < 9\x27d8);",
+              "    wire is_audio   = fixed & even_slot & (aud_off < 9\x27d16);")
 '
 
 mutate "sprites get eight slots, not sixteen" agnus8367/agnus_dma.sv '
-s = s.replace("    wire is_sprite  = even_slot & (spr_off < 9\x27d32);",
-              "    wire is_sprite  = even_slot & (spr_off < 9\x27d16);")
+s = s.replace("    wire is_sprite  = fixed & even_slot & (spr_off < 9\x27d32);",
+              "    wire is_sprite  = fixed & even_slot & (spr_off < 9\x27d16);")
 '
 
 mutate "dedicated slots on odd colour clocks" agnus8367/agnus_dma.sv '
@@ -142,6 +142,17 @@ mutate "the units are counted from the line and not the window" agnus8367/agnus_
 s = s.replace("""    wire [5:0] grp_pos  = ({1\x27b0, hpos[4:0]} - {1\x27b0, bpl_start})
                         & (grp_span - 6\x27d1);""",
 """    wire [5:0] grp_pos  = {1\x27b0, hpos[4:0]} & (grp_span - 6\x27d1);""")
+'
+
+
+mutate "a held beam keeps decoding its stuck slot" agnus8367/agnus_dma.sv '
+s = s.replace("    wire fixed = ~beam_held;",
+              "    wire fixed = 1\x27b1;")
+'
+
+mutate "a held beam still decodes refresh" agnus8367/agnus_dma.sv '
+s = s.replace("    wire is_refresh = fixed & even_slot & (ref_off < 9\x27d8);",
+              "    wire is_refresh = even_slot & (ref_off < 9\x27d8);")
 '
 
 mut_summary

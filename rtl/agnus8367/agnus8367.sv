@@ -220,6 +220,8 @@ module agnus8367 #(
     // BEAMCON0's HARDDIS, resolved in the beam block: the bitplane
     // fetch's HARDWARE limits are off.
     logic        harddis;
+    // The horizontal counter held at 00 by ERSY with no HSY*.
+    logic        beam_held;
 
     agnus_beam #(.ECS(ECS)) u_beam (
         .clk(clk), .rst(rst), .cck(cck),
@@ -233,7 +235,7 @@ module agnus8367 #(
         .hsync(hsync), .vsync(vsync), .csync(csync),
         .sync_true(sync_true), .harddis(harddis),
         .hblank(hblank), .vblank(vblank),
-        .vblend(vblend)
+        .vblend(vblend), .held(beam_held)
     );
 
     // VERTB is raised at the start of each frame, which is what makes
@@ -371,7 +373,8 @@ module agnus8367 #(
         .clk(clk), .rst(rst), .cck(cck),
         .we(reg_we), .addr(reg_addr), .din(reg_din), .dout(dout_dma),
         .dout_oe(oe_dma),
-        .hpos(hpos), .display_window(display_window),
+        .hpos(hpos), .beam_held(beam_held),
+        .display_window(display_window),
         /* the display's shape, which decides how many slots of each
            group the bitplanes take */
         .bpu(bpu), .hires(hires_q), .bpl_words(bpl_words),
