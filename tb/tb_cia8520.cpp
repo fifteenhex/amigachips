@@ -587,6 +587,35 @@ int main(int argc, char **argv) {
     ck("leaving output mode releases SP", !top->sp_pull);
     ck("and CNT goes back to being an input", !top->cnt_oe);
 
+    // THE ACKNOWLEDGE AFTER A REAL BYTE, and the next byte after it. The
+    // keyboard sends codes inverted, so most bytes start with a 1 -- and
+    // the acknowledge must pull KDAT low all the same; and going in and out
+    // of output mode must not put an edge on CNT, or the next byte is
+    // shifted in a bit late.
+    printf("\nthe acknowledge between two bytes\n");
+    reset_chip();
+    wr(ICR, I_SET | I_SP);
+    wr(CRA, 0x00);
+    auto send = [&](uint8_t b) {
+        for (int i = 7; i >= 0; i--) {
+            ext_sp = (b >> i) & 1;
+            ext_cnt = false; phi2(2);
+            ext_cnt = true;  phi2(2);
+        }
+        phi2(1);
+    };
+    send(0xDB);                         // 'e' down, as the keyboard sends it
+    ck8("the first byte arrived", rd(SDR), 0xDB);
+    (void)rd(ICR);
+    wr(CRA, 0x40);                      // acknowledge
+    phi2(2);
+    ck("the acknowledge pulls SP low after a byte that started with a 1", top->sp_pull);
+    ck("and CNT, driven, idles high", top->cnt_oe && top->cnt_out);
+    wr(CRA, 0x00);
+    phi2(2);
+    send(0x5B);
+    ck8("the next byte arrives whole, not a bit late", rd(SDR), 0x5B);
+
     // ---- reset clears the interrupt state ---------------------------------
     //
     // A chip that came out of reset with /IRQ asserted would hold a real

@@ -145,7 +145,15 @@ s = s.replace("""                if (cnt_rise) begin
 # 16. The keystroke acknowledge: entering output mode has to pull SP
 #     low, or the keyboard waits for a handshake that never comes.
 mutate "SP is not driven in output mode" cia8520/cia8520_sp.sv '
-s = s.replace("assign sp_pull = spmode & ~shifter[7];", "assign sp_pull = 1\x27b0;")
+s = s.replace("assign sp_pull = spmode & (tx_active ? ~shifter[7] : 1\x27b1);", "assign sp_pull = 1\x27b0;")
+'
+
+mutate "the acknowledge drives SP from the shift register" cia8520/cia8520_sp.sv '
+s = s.replace("assign sp_pull = spmode & (tx_active ? ~shifter[7] : 1\x27b1);", "assign sp_pull = spmode & ~shifter[7];")
+'
+
+mutate "CNT idles low in output mode" cia8520/cia8520_sp.sv '
+s = s.replace("assign cnt_out = tx_active ? sclk : 1\x27b1;", "assign cnt_out = sclk;")
 '
 
 mut_summary

@@ -146,9 +146,19 @@ module cia8520_sp (
     // SP is open collector: in output mode the chip either pulls the
     // line down or lets the pullup take it high, and it never sources
     // current into it. The keyboard handshake depends on this.
-    assign sp_pull = spmode & ~shifter[7];
+    //
+    // IDLE IN OUTPUT MODE -- no byte going out -- SP is pulled low and CNT
+    // stays HIGH. That is the keystroke acknowledge: the CPU sets SPMODE
+    // for ~85us right after reading SDR, and the keyboard must see KDAT go
+    // low whatever byte it just sent. Driving SP from the shift register's
+    // MSB instead left KDAT high after every byte whose first bit was a 1
+    // (most keys: the code goes out inverted), and idling CNT low put a
+    // rising edge on KCLK when the CPU went back to input mode, which the
+    // shift register counted -- every byte after the first arrived one bit
+    // out. Both found typing into smol68k's A4000.
+    assign sp_pull = spmode & (tx_active ? ~shifter[7] : 1'b1);
 
-    assign cnt_out = sclk;
+    assign cnt_out = tx_active ? sclk : 1'b1;
     assign cnt_oe  = spmode;
 
 endmodule
