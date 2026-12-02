@@ -96,9 +96,19 @@ module agnus8367 #(
     output var logic [15:0]  mem_dout,
     input  var logic [15:0]  mem_din,
     input  var logic         mem_ack,
+    // With mem_ack: the client that word was for wants the NEXT word of
+    // the same fetch straight away -- an AGA wide fetch, bitplane or
+    // sprite. A memory that has the whole block at hand (agnus_fat's
+    // WIDE_MEM) answers it on the next clock.
+    output var logic         mem_more,
 
     // ---- Paula's DMA requests ----
     input  var logic         dsk_req,
+    // A disk READ writes memory: Paula's word, and which way the disk
+    // DMA is going (1 = to memory). On the real chip the word comes over
+    // the data bus from DSKDATR in the disk slot; here it is a port.
+    input  var logic         dsk_wr,
+    input  var logic [15:0]  dsk_dout,
     input  var logic [3:0]   aud_req,
     input  var logic [3:0]   aud_reload,
 
@@ -361,6 +371,8 @@ module agnus8367 #(
     // ignored.
     assign mem_overrun = grant_any & cur_any;
 
+    assign mem_more = (s_bpl & bpl_dma_more) | ((|s_spr) & spr_dma_more);
+
     // The acknowledgement a client sees: its slot, and its data.
     assign bpl_dma_ack = s_bpl & mem_ack;
     assign cop_dma_ack = s_cop & mem_ack;
@@ -494,7 +506,9 @@ module agnus8367 #(
             mem_dout = blt_dma_dout;
         end else if (s_dsk) begin
             mem_req  = 1'b1;
+            mem_wr   = dsk_wr;
             mem_addr = dsk_addr;
+            mem_dout = dsk_dout;
         end else if (|s_aud) begin
             mem_req  = 1'b1;
             mem_addr = aud_addr[20*aud_sel +: 20];

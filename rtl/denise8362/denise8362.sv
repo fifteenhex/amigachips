@@ -142,7 +142,7 @@ module denise8362 #(
         .wide(wide & (AGA != 0)), .din_hi(din_hi),
         .clk(clk), .rst(rst),
         .addr(addr), .we(we), .din(din),
-        .pix_en(pix_en),
+        .pix_en(pix_en), .hpos(hpos),
         .planes(planes), .pf1(pf1), .pf2(pf2),
         .bpu(bpu), .hires(hires), .homod(homod), .dblpf(dblpf),
         .bplcon0_out(bplcon0_out)

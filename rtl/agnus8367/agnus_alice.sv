@@ -66,7 +66,10 @@ module agnus_alice #(
 
     // VPOSR bits 14..8, less the NTSC bit, which is live: $22 is the
     // ECS bit and the AGA bits together.
-    parameter logic [6:0] CHIP_ID = 7'h22
+    parameter logic [6:0] CHIP_ID = 7'h22,
+
+    // 1: a 64-bit memory block per access, see agnus_fat.sv WIDE MEMORY
+    parameter int WIDE_MEM = 0
 ) (
     input  var logic         clk,
     input  var logic         rst,
@@ -101,9 +104,12 @@ module agnus_alice #(
     output var logic [9:0]   dram_addr,
     input  var logic [15:0]  mem_din,
     output var logic [15:0]  mem_dout,
+    input  var logic [63:0]  mem_din_w,    // WIDE_MEM only
 
     // ---- Paula's DMA requests ----
     input  var logic         dsk_req,
+    input  var logic         dsk_wr,      // 1: a disk read, to memory
+    input  var logic [15:0]  dsk_dout,
     input  var logic [3:0]   aud_req,
     input  var logic [3:0]   aud_reload,
     output var logic         dsk_ack,
@@ -178,7 +184,8 @@ module agnus_alice #(
         .CHIP_RAM_512K(CHIP_RAM_512K),
         .ECS(1),
         .AGA(1),
-        .CHIP_ID(CHIP_ID)
+        .CHIP_ID(CHIP_ID),
+        .WIDE_MEM(WIDE_MEM)
     ) u_fat (
         .clk(clk),
         .rst(rst),
@@ -202,8 +209,11 @@ module agnus_alice #(
         .dram_we_n(dram_we_n),
         .dram_addr(dram_addr),
         .mem_din(mem_din),
+        .mem_din_w(mem_din_w),
         .mem_dout(mem_dout),
         .dsk_req(dsk_req),
+        .dsk_wr(dsk_wr),
+        .dsk_dout(dsk_dout),
         .aud_req(aud_req),
         .aud_reload(aud_reload),
         .dsk_ack(dsk_ack),

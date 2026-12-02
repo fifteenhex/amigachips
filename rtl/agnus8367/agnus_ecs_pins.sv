@@ -183,6 +183,10 @@ module agnus_ecs_pins #(
         .mem_din     (d),
         .mem_dout    (mem_dout),
         .dsk_req     (dsk_req),
+        // A disk read's word reaches memory over D in the disk slot
+        // (DSKDATR); the pad layer does not model that bus turn-round.
+        .dsk_wr      (1'b0),
+        .dsk_dout    (16'd0),
         .aud_req     (aud_req),
         .aud_reload  (aud_reload),
         .dsk_ack     (dsk_ack),

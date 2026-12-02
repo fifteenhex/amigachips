@@ -55,11 +55,11 @@ s = s.replace("    assign bpu   = {(PLANES >= 8) ? bplcon0[4] : 1\x27b0, bplcon0
 '
 
 mutate "hires counts the scroll in its own pixels" denise8362/denise_bitplanes.sv '
-s = s.replace("                        : hires      ? {1\x27b0, dly, 1\x27b0}", "                        : hires      ? {2\x27b00, dly}")
+s = s.replace("                        : hires      ? 7\x27({lo, 1\x27b0})", "                        : hires      ? lo")
 '
 
 mutate "super-hires counts the scroll in its own pixels" denise8362/denise_bitplanes.sv '
-s = s.replace("        wire [5:0]  px  = shres_mode ? {dly, 2\x27b00}", "        wire [5:0]  px  = shres_mode ? {2\x27b00, dly}")
+s = s.replace("        wire [6:0]  px  = shres_mode ? 7\x27({lo, 2\x27b00})", "        wire [6:0]  px  = shres_mode ? 7\x27({lo, 1\x27b0})")
 '
 
 mut_summary

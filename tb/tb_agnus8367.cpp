@@ -289,6 +289,36 @@ int main(int argc, char **argv) {
     ckx("sixteen sprite slots -- two for each of eight sprites",
         n_spr, 16);
 
+    // A DISK READ WRITES MEMORY. Paula's word goes in at DSKPT in the disk
+    // slot, and DSKPT moves on; a disk write reads memory instead. Both
+    // directions, because a core that only ever read in the disk slot
+    // (as this one did) leaves a floppy read with nothing in memory.
+    {
+        top->dsk_req = 0; top->aud_req = 0;
+        for (int i = 0x100; i < 0x110; i++) ram[i] = 0x5555;
+        wr(0x020 >> 1, 0x0000);              // DSKPTH
+        wr(0x022 >> 1, 0x0200);              // DSKPTL: word 0x100
+        top->dsk_wr = 1;
+        clear_counts();
+        top->dsk_req = 1;
+        for (int i = 0; i < 227 * 2 && n_dsk < 4; i++) {
+            top->dsk_dout = (uint16_t)(0xC000 + n_dsk);
+            colour();
+        }
+        top->dsk_req = 0;
+        bool ok = n_dsk == 4;
+        for (int k = 0; k < 4; k++) ok = ok && ram[0x100 + k] == 0xC000 + k;
+        ck("a disk read puts Paula's words in memory at DSKPT, in order", ok);
+        ckx("and nothing past them", ram[0x104], 0x5555);
+        top->dsk_wr = 0;
+        clear_counts();
+        top->dsk_req = 1;
+        for (int i = 0; i < 227 * 2 && n_dsk < 2; i++) colour();
+        top->dsk_req = 0;
+        ckx("a disk write leaves memory alone", ram[0x104], 0x5555);
+        top->dsk_req = 1; top->aud_req = 0xF;
+    }
+
     // AND EACH SPRITE WRITES ITS OWN REGISTERS. A core that wrote
     // sprite 0's for all of them would show one sprite eight times
     // over, which is a bug that looks like a very fast sprite.

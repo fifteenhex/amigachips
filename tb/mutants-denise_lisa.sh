@@ -393,4 +393,28 @@ s = s.replace("""                         ? (ham8 ? AW\x27({2\x27b00, index[7:2]
                                  : AW\x27(index))""")
 '
 
+mutate "a wide load is shown at once, off the grid" denise8362/denise_bitplanes.sv '
+s = s.replace("        wire [6:0]  lo  = 7\x27(dly) + 7\x27(wext);", "        wire [6:0]  lo  = 7\x27(dly);")
+'
+
+mutate "the grid is the lores one in hires too" denise8362/denise_bitplanes.sv '
+s = s.replace("                        : hires      ? 9\x27(8 * 32\x27(words))", "                        : hires      ? 9\x27(16 * 32\x27(words))")
+'
+
+mutate "FMODE 0 is put on a grid as well" denise8362/denise_bitplanes.sv '
+s = s.replace("    wire  [8:0] unit_lo = (words == 3\x27d1) ? 9\x27d0", "    wire  [8:0] unit_lo = (words == 3\x27d1) ? 9\x27d16")
+'
+
+mutate "the beam is taken in lores pixels, not colour clocks" denise8362/denise_bitplanes.sv '
+s = s.replace("6\x27((9\x27(W_PHASE) - 9\x27({hpos, 1\x27b0})) & (unit_lo - 9\x27d1));", "6\x27((9\x27(W_PHASE) - hpos) & (unit_lo - 9\x27d1));")
+'
+
+mutate "the delay runs the wrong way round the unit" denise8362/denise_bitplanes.sv '
+s = s.replace("6\x27((9\x27(W_PHASE) - 9\x27({hpos, 1\x27b0})) & (unit_lo - 9\x27d1));", "6\x27((9\x27({hpos, 1\x27b0}) - 9\x27(W_PHASE)) & (unit_lo - 9\x27d1));")
+'
+
+mutate "the delay follows the beam instead of the load" denise8362/denise_bitplanes.sv '
+s = s.replace("        else if (load) begin\n            wext", "        else begin\n            wext")
+'
+
 mut_summary

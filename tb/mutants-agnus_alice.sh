@@ -292,11 +292,11 @@ s = s.replace("    assign dout_oe = agnus_oe | (~cpu_we & (cpu_addr == A_FMODE[8
 # same column: five for a four-word fetch. Caught by comparing the
 # column-strobe count against the unpaged one.
 mutate "paging is decided a cycle too early" agnus8367/agnus_fat.sv '
-s = s.replace("""                if (mem_page) begin
+s = s.replace("""                end else if (mem_page) begin
                     // Hold the row and decide next cycle, when the
                     // client'"'"'s next request is real. /RAS stays LOW.
                     dstate <= D_HELD;""",
-"""                if (page_now) begin
+"""                end else if (page_now) begin
                     addr_q <= wrapped_addr;
                     dstate <= D_COL;
                 end else if (mem_page) begin
@@ -317,7 +317,7 @@ s = s.replace("    wire       page_now = mem_page & mem_req & same_row;",
 mutate "page mode is on whatever FMODE says" agnus8367/agnus_fat.sv '
 s = s.replace("    wire       page_now = mem_page & mem_req & same_row;",
               "    wire       page_now = mem_req & same_row;")
-s = s.replace("                if (mem_page) begin", "                if (1'"'"'b1) begin")
+s = s.replace("                end else if (mem_page) begin", "                end else if (1'"'"'b1) begin")
 '
 
 mutate "page mode does not check the row" agnus8367/agnus_fat.sv '

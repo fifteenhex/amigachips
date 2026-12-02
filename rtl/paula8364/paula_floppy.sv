@@ -242,11 +242,32 @@ module paula_floppy #(
     // read a track without DMA.
     wire rd_dskbytr_strobe = sel_dskbytr & ~we;
 
-    assign dma_dout = shifter;
+    // THE WORDS FOR MEMORY ARE QUEUED, not taken from the shifter. A disk
+    // word is stored in one of Agnus's three disk slots, which sit
+    // together near the start of the line -- so a word can wait most of a
+    // line, 64 us, for one, and at 2 us a cell that is two more words
+    // arriving behind it. Handing Agnus the live shifter wrote a word slid
+    // along by however many cells its slot was late, and one holding
+    // register would lose a word whenever two arrived between slots.
+    // The real chip has a FIFO for the same reason; this one is four
+    // deep, and it never takes more than the block still wants.
+    logic [15:0] rdq [4];
+    logic [1:0]  rdq_w, rdq_r;
+    logic [2:0]  rdq_n;
+    assign dma_dout = rdq[rdq_r];
+    logic [13:0] len_cnt;      // words of the block still to go
+    // A read word goes into the queue on the cell that completes it,
+    // unless WORDSYNC is on and no sync has been seen yet -- and never
+    // more of them than the block still wants.
+    wire rdq_push = bit_tick && !writing && bit_cnt == 5'd15 && dma_active &&
+                    (!wordsync || synced) && rdq_n != 3'd4 && 14'(rdq_n) < len_cnt;
 
     always_ff @(posedge clk) begin
         if (rst) begin
             shifter    <= 16'd0;
+            rdq_w      <= 2'd0;
+            rdq_r      <= 2'd0;
+            rdq_n      <= 3'd0;
             bit_cnt    <= 5'd0;
             synced     <= 1'b0;
             wr_primed  <= 1'b0;
@@ -267,8 +288,15 @@ module paula_floppy #(
                 bit_cnt <= 5'd0;
             end
 
-            if (dma_ack)
+            // A read word taken leaves the queue; the request stays up
+            // while there is another behind it.
+            if (dma_ack) begin
                 dma_req <= 1'b0;
+                if (!writing && rdq_n != 3'd0) begin
+                    rdq_r <= rdq_r + 2'd1;
+                    if (rdq_n != 3'd1) dma_req <= 1'b1;
+                end
+            end
 
             // ---- a write is PRIMED before the head is energised ------------
             //
@@ -331,8 +359,11 @@ module paula_floppy #(
                         bit_cnt <= 5'd0;
                         // Store the word, unless WORDSYNC is on and no
                         // sync has been seen yet.
-                        if (dma_active && (!wordsync || synced))
-                            dma_req <= 1'b1;
+                        if (rdq_push) begin
+                            rdq[rdq_w] <= {shifter[14:0], rd_data};
+                            rdq_w      <= rdq_w + 2'd1;
+                            dma_req    <= 1'b1;
+                        end
                     end
 
                     // The comparator looks at the word AS IT WILL BE
@@ -370,6 +401,15 @@ module paula_floppy #(
                 if (len_cnt > 14'd1)
                     dma_req <= 1'b1;
             end
+
+            // The queue's count, after this clock's push and pop. A new
+            // block starts it empty.
+            if (wr_dsklen && din[15] && !dsklen_en) begin
+                rdq_n <= 3'd0;
+                rdq_w <= rdq_r;
+            end else
+                rdq_n <= rdq_n + 3'(rdq_push)
+                       - 3'(dma_ack && !writing && rdq_n != 3'd0);
         end
     end
 
@@ -378,7 +418,7 @@ module paula_floppy #(
     // ---- the length counter -------------------------------------------------
     //
     // Counted in WORDS, decremented as each one is transferred.
-    logic [13:0] len_cnt;
+    // (len_cnt is declared with the read queue, which uses it first)
 
     always_ff @(posedge clk) begin
         if (rst) begin

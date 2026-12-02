@@ -43,7 +43,7 @@ BLOCKS := cia8520 cia8520_bus gary5719 \
           denise_super denise_lisa denise_burst denise_opts \
           agnus_beam agnus_copper agnus_blitter agnus_dma \
           agnus_bpldma agnus_ptrdma agnus_sprdma \
-          agnus8367 agnus_fat agnus_ecs agnus_alice \
+          agnus8367 agnus_fat agnus_ecs agnus_alice agnus_alice_wide \
           kbd6570 gayle gayle_a600 gayle_pcmcia akiko akiko_mem akiko_io akiko_decode akiko_cd akiko_i2s ramsey dmac dmac_a3000 fatgary amber buster superbuster bridgette bridgette_8242 budgie budgie_clocks budgie_xbus
 
 CIA_CORE := rtl/cia8520/cia8520.sv \
@@ -109,6 +109,12 @@ SRC_agnus8367 := rtl/agnus8367/agnus8367.sv \
 SRC_agnus_fat := rtl/agnus8367/agnus_fat.sv $(SRC_agnus8367)
 SRC_agnus_ecs := rtl/agnus8367/agnus_ecs.sv $(SRC_agnus_fat)
 SRC_agnus_alice := rtl/agnus8367/agnus_alice.sv $(SRC_agnus_fat)
+# Alice again, built with WIDE_MEM: a 64-bit memory block per access.
+# A block that is a PARAMETERISATION of another names its top (TOP_) and
+# the parameters (GFLAGS_), and lint, check and area all use both.
+SRC_agnus_alice_wide := $(SRC_agnus_alice)
+TOP_agnus_alice_wide := agnus_alice
+GFLAGS_agnus_alice_wide := -GWIDE_MEM=1
 
 SRC_denise_bitplanes  := rtl/denise8362/denise_bitplanes.sv
 SRC_denise_sprites    := rtl/denise8362/denise_sprites.sv
@@ -231,7 +237,8 @@ check: lint $(CHECKS)
 
 lint:
 	@$(foreach t,$(LINT_TOPS), \
-		$(VERILATOR) --lint-only -Wall $(VINC) --top-module $(t) \
+		$(VERILATOR) --lint-only -Wall $(VINC) \
+			--top-module $(if $(TOP_$(t)),$(TOP_$(t)),$(t)) $(GFLAGS_$(t)) \
 			$(VLT) $(SRC_$(t)) &&) true
 	@echo "lint: clean"
 
@@ -239,7 +246,7 @@ lint:
 $(CHECKS): check-%:
 	@rm -rf obj_$*
 	@$(VERILATOR) $(VFLAGS) $(VINC) -Mdir obj_$* \
-		--top-module $(if $(TOP_$*),$(TOP_$*),$*) \
+		--top-module $(if $(TOP_$*),$(TOP_$*),$*) $(GFLAGS_$*) \
 		$(VLT) $(SRC_$*) tb/tb_$*.cpp > /dev/null
 	@./obj_$*/V$(if $(TOP_$*),$(TOP_$*),$*)
 

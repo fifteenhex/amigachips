@@ -227,4 +227,18 @@ s = s.replace("""    assign display_window = v_in & ddf_in & (hard_in | hard_dis
 """    assign display_window = v_in & ddf_in & (bpu != 4\x27d0);""")
 '
 
+mutate "a disk read never writes memory" agnus8367/agnus8367.sv '
+s = s.replace("            mem_wr   = dsk_wr;\n            mem_addr = dsk_addr;",
+              "            mem_wr   = 1\x27b0;\n            mem_addr = dsk_addr;")
+'
+
+mutate "a disk read writes zeros, not Paula\x27s word" agnus8367/agnus8367.sv '
+s = s.replace("            mem_dout = dsk_dout;", "            mem_dout = 16\x27d0;")
+'
+
+mutate "the disk slot always writes" agnus8367/agnus8367.sv '
+s = s.replace("            mem_wr   = dsk_wr;\n            mem_addr = dsk_addr;",
+              "            mem_wr   = 1\x27b1;\n            mem_addr = dsk_addr;")
+'
+
 mut_summary

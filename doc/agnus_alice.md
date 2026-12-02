@@ -139,6 +139,29 @@ from the other side — a core that widened the fetch anyway would write
 BPLxDAT four times per plane and Denise's 16-bit shifter would show the
 last of the four, throwing away three quarters of the picture.
 
+## WIDE_MEM: a wide fetch in one slot, on a memory that can
+
+On a 16-bit DRAM bus a 64-bit fetch is four memory cycles, and with
+`agnus_fat.sv`'s controller even paged they take more than the eight
+master clocks of a colour clock: the next grant arrives while the memory
+is still answering. `WIDE_MEM = 1` is for a memory that can hand over the
+whole aligned 64-bit block a word is in (block RAM on an FPGA, as the
+smol68k A4000 build has): the first word of a fetch is an ordinary cycle,
+with the row put on the pins in `D_IDLE`, and each further word Agnus asks
+for (`mem_more` from `agnus8367.sv`, the bitplane or sprite client saying
+it wants the next word at once) is answered on the next clock from the
+latched block -- four words in clocks 4..7 of the slot. A burst never
+wraps its block; a fetch that runs past the end carries on with an
+ordinary cycle. `tb/tb_agnus_alice_wide.cpp` checks every width, an AGA
+Workbench screen and a CD32 eight-plane screen at eight clocks a slot:
+no overruns, and every word the memory's own. Default 0: the chip as it
+is.
+
+A gap the wide sprite test found, recorded rather than fixed:
+`agnus_sprdma` fetches a wide sprite's POS and CTL a word each, where an
+AGA wide sprite takes a whole fetch unit for each, so its data pointer is
+not aligned to the fetch width.
+
 ## The defect this chip's testbench found
 
 Worth recording because it had been sitting in Fat Agnus and the ECS

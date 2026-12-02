@@ -110,6 +110,21 @@ the alignment is then zero — a shift of 48 into a 16-bit register
 empties it, which is what the OCS suite caught the moment this was
 written the other way round.
 
+### A wide load is shown on a fetch boundary
+
+With FMODE 1..3 the shifters load once per fetch unit, and the real part
+starts showing a load on a fixed grid of the beam, one unit apart, wherever
+inside the unit the load fell (minimig's `extra_delay_f12`/`_f3` do the
+same). graphics.library depends on it: an AGA Workbench is hires, FMODE 3,
+DDFSTRT $38, BPLCON1 0 for a window at $81, four colour clocks earlier
+than an OCS hires screen's $3C. Without it that screen sat 24 hires pixels
+left of its window. `denise_bitplanes.sv` adds `(W_PHASE - beam) mod unit`
+lores pixels at each wide load; the unit is 16 x the fetch width in pixels
+of the resolution. `hpos` is in colour clocks, as for the sprites.
+**W_PHASE = 0 is measured, not documented**: it is the value that puts the
+Workbench 3.1 screen exactly in its window (smol68k's A4000, bitmap pixel 0
+at the window edge, 0 pixels differing). FMODE 0 is unchanged.
+
 ## FMODE 3..2: the wide SPRITE fetch
 
 The other half of FMODE, and a separate field for a reason. A sprite is

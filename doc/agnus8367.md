@@ -66,6 +66,12 @@ line:
 | sprite DMA | 16 (two per sprite) |
 | bitplane DMA | 80, in the display window |
 
+A disk READ writes memory in the disk slot: Paula's word (`dsk_dout`, her
+DSKDATR) at DSKPT, with `dsk_wr` saying which way the disk DMA runs. This
+core used to read in every disk slot, so a floppy read put nothing in
+memory; `tb_agnus8367.cpp` now checks both directions. On the real chip
+the word crosses the data bus; the pad layers tie the port off.
+
 And the priority order, also quoted:
 
 > Disk, audio, display, and sprite DMA share the highest priority.

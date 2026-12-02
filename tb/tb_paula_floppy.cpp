@@ -385,6 +385,33 @@ int main(int argc, char **argv) {
     ck("with WORDSYNC off, words are stored without waiting",
        !words_to_memory.empty());
 
+    // AGNUS ANSWERS LATE, and the word must not have moved. The disk slot
+    // is at a fixed place in the line, so the answer can come a third of
+    // a line after the word was complete -- several cells later. A word
+    // taken from the live shifter then is the stored word slid along by
+    // the cells that arrived meanwhile.
+    printf("\na word answered late is still the word\n");
+    // And words arriving faster than they are answered queue up rather
+    // than overwrite each other: Agnus's three disk slots sit together, so
+    // two words can complete between one line's slots and the next's.
+    for (int late : { 3, 10, 30, 40 }) {
+        reset_chip();
+        dma_delay = late * CCK_PER_BIT;
+        wr(A_DSKLEN, 0x8000 | 3);
+        wr(A_DSKLEN, 0x8000 | 3);
+        clear_seen();
+        send_word(0x1357);
+        send_word(0x2468);
+        send_word(0x9ABC);
+        send_word(0xFFFF);                   // past the end of the block
+        for (int i = 0; i < 4 * late; i++) send_bit(i & 1);
+        char m[120];
+        snprintf(m, sizeof m, "answered %d cells late: the three words, in order, and no more", late);
+        ck(m, words_to_memory.size() == 3 && words_to_memory[0] == 0x1357 &&
+              words_to_memory[1] == 0x2468 && words_to_memory[2] == 0x9ABC);
+    }
+    dma_delay = 0;
+
     printf("\nthe block finishes\n");
     reset_chip();
     wr(A_DSKLEN, 0x8000 | 3);           // three words

@@ -7,6 +7,8 @@
 #     MUT_TB      testbench source, e.g. tb/tb_cia8520.cpp
 #     MUT_SRC     RTL files, relative to rtl/, space separated
 #     MUT_INC     -I flags for verilator, relative to the work copy
+#     MUT_GFLAGS  optional: parameter overrides for the top (-GNAME=V),
+#                 for a block that is a parameterisation of another
 #
 # WHY A MUTATION RUNNER EXISTS AT ALL
 #
@@ -83,7 +85,7 @@ open(p, 'w').write(s)
 
     rm -rf "$MUT_WORK/obj"
     if ! verilator --cc --exe --build -j 0 -O2 --x-assign fast --x-initial fast \
-            $incs -Mdir "$MUT_WORK/obj" --top-module "$MUT_TOP" \
+            $incs -Mdir "$MUT_WORK/obj" --top-module "$MUT_TOP" ${MUT_GFLAGS:-} \
             "$MUT_WORK/rtl/amigachips.vlt" $srcs "$MUT_TB" \
             > "$MUT_WORK/build.log" 2>&1; then
         printf '  BROKEN  %-46s did not build\n' "$name"

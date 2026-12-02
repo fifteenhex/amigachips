@@ -497,6 +497,16 @@ the compensator, for a recreation writing to real media.
 * one bit cell of latency is unavoidable rather than chosen: the rule
   needs the next cell to decide where to put this one.
 
+### The read queue
+
+A disk word is stored in one of Agnus's three disk slots, which sit
+together near the start of the line, so a word can wait most of a line --
+two more words' worth of cells at 2 us. `dma_dout` used to be the live
+shifter, which wrote a word slid along by the cells that arrived while it
+waited, and a single holding register would lose a word whenever two came
+between slots. It is a four-word queue now, never holding more than the
+block still wants; `tb_paula_floppy.cpp` answers 3 to 40 cells late.
+
 ## Open questions about the floppy
 
 1. **Whether the matched sync word should be stored.** It is not here,

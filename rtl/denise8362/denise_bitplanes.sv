@@ -34,6 +34,9 @@
 `default_nettype none
 
 module denise_bitplanes #(
+    // The wide-fetch grid's phase against the beam; see A WIDE FETCH IS
+    // SHOWN ON A FETCH BOUNDARY below. Measured, not documented.
+    parameter int W_PHASE = 0,
     // 6 up to ECS, 8 on AGA (Lisa). The dual-playfield halves grow with
     // it: four planes each instead of three.
     parameter int PLANES = 6
@@ -59,6 +62,10 @@ module denise_bitplanes #(
     input  var logic [15:0] din_hi,
 
     input  var logic        pix_en,      // one pulse per pixel
+    // The beam, in COLOUR CLOCKS as the sprite comparator has it (see
+    // denise_sprites.sv): where a wide fetch's load happened, for the
+    // alignment below (AGA only; an OCS/ECS part ignores it).
+    input  var logic [8:0]  hpos,
 
     output var logic [PLANES-1:0] planes, // one bit per plane, this pixel
     output var logic [3:0]  pf1,         // playfield 1 index (odd planes)
@@ -251,25 +258,61 @@ module denise_bitplanes #(
     // sat half its scroll to the left -- Kickstart 3.1.4's insert-disk
     // screen (hires, BPLCON1 = $44, DIWSTRT $95) lost the first columns
     // of its text to the window edge.
-    logic [63:0] scroller [PLANES];
+    // A WIDE FETCH IS SHOWN ON A FETCH BOUNDARY. With FMODE 1..3 Lisa
+    // loads her shifters once per fetch unit -- 32 or 64 bits of each
+    // plane -- and the real part starts showing a load on a fixed grid of
+    // the beam, one unit apart, whatever clock inside the unit the load
+    // itself fell on. graphics.library counts on it: an AGA Workbench is
+    // hires, FMODE 3, DDFSTRT $38 and BPLCON1 0 for a window at $81 --
+    // four colour clocks earlier than the $3C an OCS hires screen uses,
+    // because the wide fetch is four colour clocks later to the screen.
+    // This core loaded and shifted at once, so that screen sat 24 hires
+    // pixels left of its window and lost its left edge.
+    //
+    // So a wide load adds a delay that carries it to the next grid
+    // point: (W_PHASE - the beam at the load, in lores pixels) modulo the
+    // unit, the unit being what one load covers -- 16 x the fetch
+    // width in pixels of the current resolution. minimig's
+    // denise_bitplanes.v does the same (extra_delay_f12, _f3). W_PHASE
+    // is the grid's phase against this chipset's beam, MEASURED: the
+    // value that puts that Workbench screen in its window. FMODE 0 is
+    // not touched; the OCS/ECS timing is verified as it stands.
+    wire        shres_mode = bplcon0[6];
+    logic [5:0] wext;                       // the extra delay, lores pixels
+    wire  [8:0] unit_lo = (words == 3'd1) ? 9'd0
+                        : shres_mode ? 9'(4 * 32'(words))
+                        : hires      ? 9'(8 * 32'(words))
+                                     : 9'(16 * 32'(words));
+    always_ff @(posedge clk) begin
+        if (rst || PLANES < 8)
+            wext <= '0;
+        else if (load) begin
+            wext <= (unit_lo == 9'd0) ? 6'd0
+                  : 6'((9'(W_PHASE) - 9'({hpos, 1'b0})) & (unit_lo - 9'd1));
+        end
+    end
+
+    logic [127:0] scroller [PLANES];
     logic [PLANES-1:0] plane_bit;
-    wire         shres_mode = bplcon0[6];
 
     for (genvar p = 0; p < PLANES; p++) begin : g_scroll
         always_ff @(posedge clk) begin
             if (rst)
-                scroller[p] <= 64'd0;
+                scroller[p] <= '0;
             else if (pix_en)
-                scroller[p] <= {scroller[p][62:0], shifter[p][SW-1]};
+                scroller[p] <= {scroller[p][126:0], shifter[p][SW-1]};
         end
 
         // tap[0] is the main shifter's own output -- no delay at all --
         // and tap[n] is the bit from n pixels ago.
-        wire [63:0] tap = {scroller[p][62:0], shifter[p][SW-1]};
+        wire [127:0] tap = {scroller[p][126:0], shifter[p][SW-1]};
         wire [3:0]  dly = (p % 2 == 0) ? pf1_scroll : pf2_scroll;
-        wire [5:0]  px  = shres_mode ? {dly, 2'b00}
-                        : hires      ? {1'b0, dly, 1'b0}
-                                     : {2'b00, dly};
+        // BPLCON1's lores pixels and the wide-fetch alignment, together,
+        // in pixels of the current resolution.
+        wire [6:0]  lo  = 7'(dly) + 7'(wext);
+        wire [6:0]  px  = shres_mode ? 7'({lo, 2'b00})
+                        : hires      ? 7'({lo, 1'b0})
+                                     : lo;
         assign plane_bit[p] = tap[px];
     end
 

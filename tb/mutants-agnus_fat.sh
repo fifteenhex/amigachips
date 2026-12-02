@@ -98,9 +98,9 @@ s = s.replace("                if (mem_req) begin\n                    addr_q <=
 mutate "/CAS is left low after the access" agnus8367/agnus_fat.sv '
 s = s.replace("""                cas_n     <= 1'"'"'b1;
                 dram_we_n <= 1'"'"'b1;
-                if (mem_page) begin""",
+                if (WIDE_MEM""",
 """                dram_we_n <= 1'"'"'b1;
-                if (mem_page) begin""")
+                if (WIDE_MEM""")
 '
 
 # The row must come UP when page mode is off, which is the other half

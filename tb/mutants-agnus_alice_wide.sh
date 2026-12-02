@@ -1,0 +1,88 @@
+#!/usr/bin/env bash
+# mutants-agnus_alice_wide.sh - Alice built with WIDE_MEM.
+#
+# Only what WIDE_MEM adds: the early row, the burst from the latched
+# block, and mem_more, the signal that says a fetch wants its next word.
+# Each is a way the wide fetch either overruns its slot or hands Agnus a
+# word from the wrong place.
+#
+# See tb/mutate-lib.sh for why this exists.
+# SPDX-License-Identifier: GPL-2.0-only
+set -uo pipefail
+cd "$(dirname "${BASH_SOURCE[0]}")/.."
+. tb/mutate-lib.sh
+MUT_TOP=agnus_alice
+MUT_GFLAGS=-GWIDE_MEM=1
+MUT_TB=tb/tb_agnus_alice_wide.cpp
+MUT_SRC="agnus8367/agnus_alice.sv agnus8367/agnus_fat.sv agnus8367/agnus8367.sv \
+         agnus8367/agnus_beam.sv agnus8367/agnus_copper.sv \
+         agnus8367/agnus_blitter.sv agnus8367/agnus_dma.sv \
+         agnus8367/agnus_bpldma.sv agnus8367/agnus_ptrdma.sv \
+         agnus8367/agnus_sprdma.sv"
+MUT_INC="common agnus8367"
+trap mut_cleanup EXIT
+mut_init
+
+mutate "the row is not presented early: a wide fetch overruns" agnus8367/agnus_fat.sv '
+s = s.replace("""                    if (WIDE_MEM != 0) begin
+                        // The row goes""", """                    if (1\x27b0) begin
+                        // The row goes""")
+'
+
+mutate "no burst at all: every word is a full cycle" agnus8367/agnus_fat.sv '
+s = s.replace("if (WIDE_MEM != 0 && mem_more && addr_q[2:1] != 2\x27d3) begin",
+              "if (1\x27b0) begin")
+'
+
+mutate "the burst starts on the word just answered" agnus8367/agnus_fat.sv '
+s = s.replace("                    w_ix    <= addr_q[2:1] + 2\x27d1;",
+              "                    w_ix    <= addr_q[2:1];")
+'
+
+mutate "the burst does not advance through the block" agnus8367/agnus_fat.sv '
+s = s.replace("""                if (mem_more && w_ix != 2\x27d3) begin
+                    w_ix    <= w_ix + 2\x27d1;""", """                if (mem_more && w_ix != 2\x27d3) begin
+                    w_ix    <= w_ix;""")
+'
+
+mutate "the block is taken a clock late" agnus8367/agnus_fat.sv '
+s = s.replace("                    w_blk   <= mem_din_w;",
+              "                    w_blk   <= w_blk;")
+'
+
+mutate "the burst words come from the live bus, not the block" agnus8367/agnus_fat.sv '
+s = s.replace("                  ? w_blk[16 * (32\x27d3 - 32\x27(w_ix)) +: 16] : mem_din;",
+              "                  ? mem_din : mem_din;")
+'
+
+mutate "the block words are taken in the wrong order" agnus8367/agnus_fat.sv '
+s = s.replace("                  ? w_blk[16 * (32\x27d3 - 32\x27(w_ix)) +: 16] : mem_din;",
+              "                  ? w_blk[16 * 32\x27(w_ix) +: 16] : mem_din;")
+'
+
+mutate "a burst wraps round its block" agnus8367/agnus_fat.sv '
+s = s.replace("if (WIDE_MEM != 0 && mem_more && addr_q[2:1] != 2\x27d3) begin",
+              "if (WIDE_MEM != 0 && mem_more) begin")
+s = s.replace("                if (mem_more && w_ix != 2\x27d3) begin",
+              "                if (mem_more) begin")
+'
+
+mutate "mem_more forgets the bitplanes" agnus8367/agnus8367.sv '
+s = s.replace("    assign mem_more = (s_bpl & bpl_dma_more) | ((|s_spr) & spr_dma_more);",
+              "    assign mem_more = ((|s_spr) & spr_dma_more);")
+'
+
+mutate "mem_more forgets the sprites" agnus8367/agnus8367.sv '
+s = s.replace("    assign mem_more = (s_bpl & bpl_dma_more) | ((|s_spr) & spr_dma_more);",
+              "    assign mem_more = (s_bpl & bpl_dma_more);")
+'
+
+# NOT MUTATED, and why: "the burst ignores mem_more and always runs to the
+# end of its block" and "mem_more is raised for every client" are both
+# EQUIVALENT at this timing. Either one only adds acknowledgements after
+# the client that asked has had its last word, and an acknowledgement
+# with no client selected is dropped (agnus8367's c_* are clear); the
+# burst still ends by clock 7 of the slot, before the next grant can
+# arrive. Both were run and survived for exactly that reason.
+
+mut_summary

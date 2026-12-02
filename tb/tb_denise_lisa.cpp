@@ -102,7 +102,10 @@ static void line_start() {
 static void reset_chip() {
     top->rst = 1; top->we = 0; top->addr = 0; top->din = 0;
     top->din_hi = 0; top->wide = 0;
-    top->pix_en = 0; top->hpos = 0x1FF; top->line_start = 0;
+    // hpos $80 (colour clocks, lores pixel $100): on the wide-fetch grid
+    // (a multiple of every fetch unit), so a wide load is shown at once
+    // unless a test moves it.
+    top->pix_en = 0; top->hpos = 0x080; top->line_start = 0;
     top->quad_a = 0; top->quad_b = 0; top->window = 1;
     clk1(); clk1();
     top->rst = 0; clk1();
@@ -537,6 +540,65 @@ int main(int argc, char **argv) {
     // The fetch is 64 pixels long: a fifth word would be the next
     // fetch, and until it arrives there is nothing left to show.
     ck24("and the fetch is 64 pixels, not 16", pixel24(), 0x000000);
+
+    // ---- a wide load is shown on a fetch boundary -----------------------------
+    //
+    // With FMODE 1..3 the real Lisa starts showing a load on a fixed grid
+    // of the beam, one fetch unit apart, wherever in the unit the load
+    // fell -- which is what graphics.library counts on for an AGA
+    // Workbench (DDFSTRT $38, BPLCON1 0, window $81). The unit is what one
+    // load covers: 64 lores pixels for a lores FMODE 3 fetch, 32 for a
+    // hires one or a lores FMODE 1. FMODE 0 is shown at once, as it
+    // always was.
+    printf("\na wide load is shown on a fetch boundary\n");
+    auto first_lit = [&](uint16_t bplcon0, uint16_t fmode, int load_hpos) {
+        reset_chip();
+        set_bank(0);
+        wr_color(0, 0x0000);
+        wr_color(1, 0x0F00);
+        wr(A_BPLCON2, 0x0004);
+        wr(A_BPLCON0, bplcon0);
+        wrb(0x1FC, fmode);
+        int words = (fmode & 3) == 3 ? 4 : (fmode & 3) ? 2 : 1;
+        top->hpos = load_hpos / 2; top->eval();      // lores pixels -> colour clocks
+        for (int w = 0; w < words; w++) wr_plane(0, w == 0 ? 0x8000 : 0x0000);
+        // ...and the beam moves on while it is shown, as it does: a
+        // colour clock is two lores pixels, four hires ones
+        for (int i = 0; i < 200; i++) {
+            if (pixel24() == 0xFF0000) return i;
+            if ((i & ((bplcon0 & 0x8000) ? 3 : 1)) == 1) { top->hpos = (top->hpos + 1) & 0x1FF; top->eval(); }
+        }
+        return -1;
+    };
+    ckx("lores FMODE 3 loaded on the grid: shown at once",
+        first_lit(0x1000, 0x0003, 0x100), 0);
+    ckx("loaded 20 lores pixels into the unit: shown 44 later, on the next point",
+        first_lit(0x1000, 0x0003, 0x100 + 20), 44);
+    ckx("loaded 40 in: shown 24 later",
+        first_lit(0x1000, 0x0003, 0x100 + 40), 24);
+    // hires: the unit is 32 lores pixels, and the delay counts hires ones
+    ckx("hires FMODE 3, 20 lores pixels in: 24 hires pixels later",
+        first_lit(0x9000, 0x0003, 0x100 + 20), 24);
+    ckx("lores FMODE 1: a 32-pixel unit, 20 in: 12 later",
+        first_lit(0x1000, 0x0001, 0x100 + 20), 12);
+    ckx("FMODE 0 is shown at once wherever it is loaded",
+        first_lit(0x1000, 0x0000, 0x100 + 20), 0);
+    // ...and BPLCON1 still adds to it
+    reset_chip();
+    wr(A_BPLCON1, 0x0003);
+    {
+        set_bank(0);
+        wr_color(0, 0x0000);
+        wr_color(1, 0x0F00);
+        wr(A_BPLCON2, 0x0004);
+        wr(A_BPLCON0, 0x1000);
+        wrb(0x1FC, 0x0003);
+        top->hpos = (0x100 + 40) / 2; top->eval();
+        for (int w = 0; w < 4; w++) wr_plane(0, w == 0 ? 0x8000 : 0x0000);
+        int i = 0;
+        for (; i < 200; i++) if (pixel24() == 0xFF0000) break;
+        ckx("with BPLCON1 3 on top: 27 later", i, 27);
+    }
 
     // ---- the 32-bit data bus -----------------------------------------------
     //

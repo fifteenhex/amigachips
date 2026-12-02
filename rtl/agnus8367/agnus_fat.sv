@@ -51,7 +51,13 @@ module agnus_fat #(
 
     // VPOSR bits 14..8. Zero on OCS; software tests for non-zero to
     // detect an ECS Agnus. See the note above.
-    parameter logic [6:0] CHIP_ID = 7'h00
+    parameter logic [6:0] CHIP_ID = 7'h00,
+
+    // 1: the memory returns the whole aligned 64-bit block a word is in
+    // (mem_din_w), and the words after the first of a wide fetch are
+    // answered from it, one a clock. See WIDE MEMORY below. 0 is the
+    // chip as it is, a 16-bit DRAM bus.
+    parameter int WIDE_MEM = 0
 ) (
     input  var logic         clk,
     input  var logic         rst,
@@ -86,9 +92,14 @@ module agnus_fat #(
     output var logic [9:0]   dram_addr,
     input  var logic [15:0]  mem_din,
     output var logic [15:0]  mem_dout,
+    // WIDE_MEM only: the four words of the 64-bit block the strobed word
+    // is in, lowest address in [63:48], with mem_din's timing.
+    input  var logic [63:0]  mem_din_w,
 
     // ---- Paula's DMA requests ----
     input  var logic         dsk_req,
+    input  var logic         dsk_wr,      // 1: a disk read, to memory
+    input  var logic [15:0]  dsk_dout,
     input  var logic [3:0]   aud_req,
     input  var logic [3:0]   aud_reload,
     output var logic         dsk_ack,
@@ -126,10 +137,11 @@ module agnus_fat #(
 );
 
     // ---- the Agnus inside ---------------------------------------------------
-    logic        mem_req, mem_wr, mem_page;
+    logic        mem_req, mem_wr, mem_page, mem_more;
     logic [20:1] mem_addr;
     logic [15:0] agnus_dout;
     logic        mem_ack;
+    logic [15:0] mem_rd;            // the word Agnus is given
 
     agnus8367 #(.ECS(ECS), .AGA(AGA)) u_agnus (
         .clk(clk), .rst(rst), .cck(cck),
@@ -142,8 +154,10 @@ module agnus_fat #(
         .rga_we(rga_we), .rga_addr(rga_addr), .rga_data(rga_data),
         .mem_req(mem_req), .mem_wr(mem_wr), .mem_addr(mem_addr),
         .mem_page(mem_page),
-        .mem_dout(mem_dout), .mem_din(mem_din), .mem_ack(mem_ack),
-        .dsk_req(dsk_req), .aud_req(aud_req), .aud_reload(aud_reload),
+        .mem_dout(mem_dout), .mem_din(mem_rd), .mem_ack(mem_ack),
+        .mem_more(mem_more),
+        .dsk_req(dsk_req), .dsk_wr(dsk_wr), .dsk_dout(dsk_dout),
+        .aud_req(aud_req), .aud_reload(aud_reload),
         .dsk_ack(dsk_ack), .aud_ack(aud_ack), .spr_ack(spr_ack),
         .cpu_req(cpu_req), .cpu_ack(cpu_ack),
         .hpos(hpos), .vpos(vpos), .line_start(line_start),
@@ -212,7 +226,8 @@ module agnus_fat #(
         D_COL,     // present the column
         D_CAS,     // /CAS low, column still presented
         D_PRE,     // both high again
-        D_HELD     // /CAS high, THE ROW STILL OPEN: page mode
+        D_HELD,    // /CAS high, THE ROW STILL OPEN: page mode
+        D_BURST    // WIDE_MEM: the rest of a wide fetch, from the block
     } dstate_t;
 
     dstate_t dstate;
@@ -295,6 +310,32 @@ module agnus_fat #(
     // until something wants a different one. D_HELD is that state.
     wire       page_now = mem_page & mem_req & same_row;
 
+    // ---- WIDE MEMORY (WIDE_MEM = 1) ----------------------------------------
+    //
+    // A 64-bit wide fetch is four words in ONE slot, eight master clocks.
+    // On this 16-bit bus even page mode takes four clocks a word, so the
+    // fetch overran its slot -- the next grant arrived while the memory
+    // was still answering the last (mem_overrun) -- and every wide-fetch
+    // display came out wrong. The real chip has DRAM fast enough to page
+    // four columns into a slot; a memory that is BLOCK RAM can do better
+    // still and hand over the whole 64-bit block a word is in.
+    //
+    // So with WIDE_MEM the first word of a fetch is a normal cycle (with
+    // the row set up in D_IDLE rather than a clock later, which is what
+    // makes the arithmetic close), the block is latched as that word is
+    // answered, and each further word Agnus asks for (mem_more) is
+    // answered on the very next clock from the latch: four words in
+    // clocks 4..7 of an eight-clock slot. A burst never wraps: a fetch
+    // that runs past the end of its block (a pointer not aligned to the
+    // fetch width) carries on with an ordinary cycle, so the words are
+    // right whatever the alignment, and only an aligned fetch is fast.
+    logic [63:0] w_blk;
+    logic [1:0]  w_ix;
+    logic        w_on;
+    // w_ix is the word being answered in this D_BURST clock.
+    assign mem_rd = (WIDE_MEM != 0 && w_on && dstate == D_BURST)
+                  ? w_blk[16 * (32'd3 - 32'(w_ix)) +: 16] : mem_din;
+
     always_ff @(posedge clk) begin
         if (rst) begin
             dstate    <= D_IDLE;
@@ -304,6 +345,9 @@ module agnus_fat #(
             dram_addr <= '0;
             addr_q    <= '0;
             mem_ack   <= 1'b0;
+            w_on      <= 1'b0;
+            w_ix      <= '0;
+            w_blk     <= '0;
         end else begin
             mem_ack <= 1'b0;
             unique case (dstate)
@@ -312,7 +356,15 @@ module agnus_fat #(
                 cas_n <= 1'b1;
                 if (mem_req) begin
                     addr_q <= wrapped_addr;
-                    dstate <= D_ROWSET;
+                    if (WIDE_MEM != 0) begin
+                        // The row goes on the pins now and /RAS falls a
+                        // clock later, which keeps a wide fetch inside
+                        // its slot (see WIDE MEMORY).
+                        dram_addr <= wrapped_addr[20:11];
+                        dstate    <= D_ROW;
+                    end else begin
+                        dstate <= D_ROWSET;
+                    end
                 end
             end
             D_ROWSET: begin
@@ -339,7 +391,15 @@ module agnus_fat #(
                 // whatever happens to the row.
                 cas_n     <= 1'b1;
                 dram_we_n <= 1'b1;
-                if (mem_page) begin
+                if (WIDE_MEM != 0 && mem_more && addr_q[2:1] != 2'd3) begin
+                    // The fetch wants the next word, and it is in the
+                    // block that has just been read.
+                    w_blk   <= mem_din_w;
+                    w_ix    <= addr_q[2:1] + 2'd1;
+                    w_on    <= 1'b1;
+                    mem_ack <= 1'b1;
+                    dstate  <= D_BURST;
+                end else if (mem_page) begin
                     // Hold the row and decide next cycle, when the
                     // client's next request is real. /RAS stays LOW.
                     dstate <= D_HELD;
@@ -366,6 +426,22 @@ module agnus_fat #(
                     // Refresh arrives this way: it is not a paging
                     // client, so it closes any row being held, which is
                     // what stops a row being held open indefinitely.
+                    ras_n  <= 1'b1;
+                    dstate <= D_IDLE;
+                end
+            end
+            D_BURST: begin
+                // A word is being answered from the block this clock.
+                // Another if the fetch still wants one; else the row
+                // closes and the controller is idle for the next slot.
+                if (mem_more && w_ix != 2'd3) begin
+                    w_ix    <= w_ix + 2'd1;
+                    mem_ack <= 1'b1;
+                end else begin
+                    // Done -- or the next word is in the NEXT block, in
+                    // which case the client is still asking and gets an
+                    // ordinary cycle from D_IDLE.
+                    w_on   <= 1'b0;
                     ras_n  <= 1'b1;
                     dstate <= D_IDLE;
                 end

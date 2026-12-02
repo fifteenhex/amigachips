@@ -82,6 +82,8 @@ module agnus_ecs #(
 
     // ---- Paula's DMA requests ----
     input  var logic         dsk_req,
+    input  var logic         dsk_wr,      // 1: a disk read, to memory
+    input  var logic [15:0]  dsk_dout,
     input  var logic [3:0]   aud_req,
     input  var logic [3:0]   aud_reload,
     output var logic         dsk_ack,
@@ -144,8 +146,11 @@ module agnus_ecs #(
         .dram_we_n(dram_we_n),
         .dram_addr(dram_addr),
         .mem_din(mem_din),
+        .mem_din_w(64'd0),
         .mem_dout(mem_dout),
         .dsk_req(dsk_req),
+        .dsk_wr(dsk_wr),
+        .dsk_dout(dsk_dout),
         .aud_req(aud_req),
         .aud_reload(aud_reload),
         .dsk_ack(dsk_ack),

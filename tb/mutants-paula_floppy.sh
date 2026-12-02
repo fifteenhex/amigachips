@@ -51,8 +51,8 @@ s = s.replace("                    if ({shifter[14:0], rd_data} == dsksync) begi
 '
 
 mutate "WORDSYNC ignored: everything is stored" paula8364/paula_floppy.sv '
-s = s.replace("                        if (dma_active && (!wordsync || synced))",
-              "                        if (dma_active)")
+s = s.replace("dma_active &&\n                    (!wordsync || synced) &&",
+              "dma_active &&\n                    1\x27b1 &&")
 '
 
 mutate "no sync interrupt" paula8364/paula_floppy.sv '
@@ -207,19 +207,28 @@ s = s.replace("""        else if (wr_prime_load)
 # with two of them, so a core that swallows the second reads every
 # sector a word short of where trackdisk expects it.
 mutate "a word matching DSKSYNC is never stored" paula8364/paula_floppy.sv '
-s = s.replace("""                    if (bit_cnt == 5\x27d15) begin
-                        bit_cnt <= 5\x27d0;
-                        // Store the word, unless WORDSYNC is on and no
-                        // sync has been seen yet.
-                        if (dma_active && (!wordsync || synced))
-                            dma_req <= 1\x27b1;
-                    end""",
-"""                    if (bit_cnt == 5\x27d15
-                        && {shifter[14:0], rd_data} != dsksync) begin
-                        bit_cnt <= 5\x27d0;
-                        if (dma_active && (!wordsync || synced))
-                            dma_req <= 1\x27b1;
-                    end""")
+s = s.replace("rdq_n != 3\x27d4 && 14\x27(rdq_n) < len_cnt;",
+              "rdq_n != 3\x27d4 && 14\x27(rdq_n) < len_cnt &&\n                    {shifter[14:0], rd_data} != dsksync;")
+'
+
+mutate "the word for memory is the live shifter" paula8364/paula_floppy.sv '
+s = s.replace("    assign dma_dout = rdq[rdq_r];", "    assign dma_dout = shifter;")
+'
+
+mutate "the read queue is one word deep" paula8364/paula_floppy.sv '
+s = s.replace("rdq_n != 3\x27d4 && 14\x27(rdq_n) < len_cnt;", "rdq_n == 3\x27d0 && 14\x27(rdq_n) < len_cnt;")
+'
+
+mutate "the queue takes more words than the block wants" paula8364/paula_floppy.sv '
+s = s.replace("rdq_n != 3\x27d4 && 14\x27(rdq_n) < len_cnt;", "rdq_n != 3\x27d4;")
+'
+
+mutate "the request drops with words still queued" paula8364/paula_floppy.sv '
+s = s.replace("                    if (rdq_n != 3\x27d1) dma_req <= 1\x27b1;", "")
+'
+
+mutate "a taken word does not leave the queue" paula8364/paula_floppy.sv '
+s = s.replace("                    rdq_r <= rdq_r + 2\x27d1;", "")
 '
 
 mut_summary
