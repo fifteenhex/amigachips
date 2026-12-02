@@ -394,7 +394,7 @@ s = s.replace("""                         ? (ham8 ? AW\x27({2\x27b00, index[7:2]
 '
 
 mutate "a wide load is shown at once, off the grid" denise8362/denise_bitplanes.sv '
-s = s.replace("        wire [6:0]  lo  = 7\x27(dly) + 7\x27(wext);", "        wire [6:0]  lo  = 7\x27(dly);")
+s = s.replace("        wire [9:0]  sh  = 10\x27(dly) + {2\x27b00, wext, 2\x27b00};", "        wire [9:0]  sh  = 10\x27(dly);")
 '
 
 mutate "the grid is the lores one in hires too" denise8362/denise_bitplanes.sv '
@@ -415,6 +415,22 @@ s = s.replace("6\x27((9\x27(W_PHASE) - 9\x27({hpos, 1\x27b0})) & (unit_lo - 9\x2
 
 mutate "the delay follows the beam instead of the load" denise8362/denise_bitplanes.sv '
 s = s.replace("        else if (load) begin\n            wext", "        else begin\n            wext")
+'
+
+mutate "AGA scroll: the two upper bits are ignored" denise8362/denise_bitplanes.sv '
+s = s.replace("    wire [7:0] pf1_h = {bplcon1[11:10], bplcon1[3:0], bplcon1[9:8]};", "    wire [7:0] pf1_h = {2\x27b00, bplcon1[3:0], bplcon1[9:8]};")
+'
+
+mutate "AGA scroll: the fine and coarse pairs swapped" denise8362/denise_bitplanes.sv '
+s = s.replace("    wire [7:0] pf1_h = {bplcon1[11:10], bplcon1[3:0], bplcon1[9:8]};", "    wire [7:0] pf1_h = {bplcon1[9:8], bplcon1[3:0], bplcon1[11:10]};")
+'
+
+mutate "AGA scroll: PF1 takes the PF2 high bits" denise8362/denise_bitplanes.sv '
+s = s.replace("    wire [7:0] pf1_h = {bplcon1[11:10], bplcon1[3:0], bplcon1[9:8]};", "    wire [7:0] pf1_h = {bplcon1[15:14], bplcon1[3:0], bplcon1[13:12]};")
+'
+
+mutate "AGA scroll: BPLCON1 high byte not stored" denise8362/denise_bitplanes.sv '
+s = s.replace("            if (wr_bplcon1) bplcon1 <= (PLANES >= 8) ? din : {8\x27d0, din[7:0]};", "            if (wr_bplcon1) bplcon1 <= {8\x27d0, din[7:0]};")
 '
 
 mut_summary

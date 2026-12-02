@@ -106,19 +106,24 @@ module denise_bitplanes #(
 
     logic [15:0] bplcon0;
     logic [15:0] fmode;
-    // OCS BPLCON1 has only the two 4-bit scroll fields in bits 7..0.
-    // Bits 15..8 are AGA's extra scroll resolution and belong to Alice
-    // and Lisa, not here.
-    logic [7:0]  bplcon1;
+    // OCS BPLCON1 has only the two 4-bit scroll fields in bits 7..0. AGA
+    // widens each to eight bits in units of a super-hires pixel (35 ns):
+    // PF1H = {bits 11..10, 3..0, 9..8}, PF2H = {15..14, 7..4, 13..12} --
+    // the old field in the middle, two more significant bits above it
+    // for the wide fetch's 64-pixel reach, two finer ones below. Software
+    // that scrolls a 64-bit fetch (Deluxe Galaga's playfield, $CC55) sat
+    // up to 48 lores pixels from where it asked while only the old field
+    // was read.
+    logic [15:0] bplcon1;
 
     always_ff @(posedge clk) begin
         if (rst) begin
             bplcon0 <= 16'd0;
-            bplcon1 <= 8'd0;
+            bplcon1 <= 16'd0;
             fmode   <= 16'd0;
         end else begin
             if (wr_bplcon0) bplcon0 <= din;
-            if (wr_bplcon1) bplcon1 <= din[7:0];
+            if (wr_bplcon1) bplcon1 <= (PLANES >= 8) ? din : {8'd0, din[7:0]};
             // Both halves of the chipset see FMODE: Alice to decide how
             // much to fetch, Lisa to know how much is coming.
             if (wr_fmode)   fmode   <= din;
@@ -136,8 +141,10 @@ module denise_bitplanes #(
     assign homod = bplcon0[11];
     assign dblpf = bplcon0[10];
 
-    wire [3:0] pf1_scroll = bplcon1[3:0];
-    wire [3:0] pf2_scroll = bplcon1[7:4];
+    // Each playfield's delay in super-hires pixels (35 ns). On a 16-bit
+    // part only the lores field exists, so it sits in bits 5..2.
+    wire [7:0] pf1_h = {bplcon1[11:10], bplcon1[3:0], bplcon1[9:8]};
+    wire [7:0] pf2_h = {bplcon1[15:14], bplcon1[7:4], bplcon1[13:12]};
 
     // ---- how many words a fetch is ------------------------------------------
     //
@@ -292,7 +299,7 @@ module denise_bitplanes #(
         end
     end
 
-    logic [127:0] scroller [PLANES];
+    logic [255:0] scroller [PLANES];
     logic [PLANES-1:0] plane_bit;
 
     for (genvar p = 0; p < PLANES; p++) begin : g_scroll
@@ -300,19 +307,22 @@ module denise_bitplanes #(
             if (rst)
                 scroller[p] <= '0;
             else if (pix_en)
-                scroller[p] <= {scroller[p][126:0], shifter[p][SW-1]};
+                scroller[p] <= {scroller[p][254:0], shifter[p][SW-1]};
         end
 
         // tap[0] is the main shifter's own output -- no delay at all --
         // and tap[n] is the bit from n pixels ago.
-        wire [127:0] tap = {scroller[p][126:0], shifter[p][SW-1]};
-        wire [3:0]  dly = (p % 2 == 0) ? pf1_scroll : pf2_scroll;
-        // BPLCON1's lores pixels and the wide-fetch alignment, together,
-        // in pixels of the current resolution.
-        wire [6:0]  lo  = 7'(dly) + 7'(wext);
-        wire [6:0]  px  = shres_mode ? 7'({lo, 2'b00})
-                        : hires      ? 7'({lo, 1'b0})
-                                     : lo;
+        wire [255:0] tap = {scroller[p][254:0], shifter[p][SW-1]};
+        wire [7:0]  dly = (p % 2 == 0) ? pf1_h : pf2_h;
+        // BPLCON1's delay and the wide-fetch alignment (lores pixels),
+        // together, in pixels of the current resolution: a super-hires
+        // pixel is the delay's own unit, a hires one two of them, a lores
+        // one four -- the bits below the unit are dropped, as the real
+        // part drops them.
+        wire [9:0]  sh  = 10'(dly) + {2'b00, wext, 2'b00};
+        wire [7:0]  px  = shres_mode ? ((sh > 10'd255) ? 8'd255 : 8'(sh))
+                        : hires      ? 8'(sh >> 1)
+                                     : 8'(sh >> 2);
         // A plane BPLCON0 does not enable shows nothing. Its latch and
         // shifter keep whatever the last screen that used it left there --
         // a load copies every latch -- and showing that put Kickstart's

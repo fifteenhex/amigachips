@@ -110,6 +110,16 @@ the alignment is then zero — a shift of 48 into a 16-bit register
 empties it, which is what the OCS suite caught the moment this was
 written the other way round.
 
+### BPLCON1's eight-bit scroll
+
+On Lisa each playfield's delay is eight bits in super-hires pixels:
+PF1H = {bits 11..10, 3..0, 9..8}, PF2H = {15..14, 7..4, 13..12}. The old
+four-bit field is the middle (lores pixels); the two bits above it reach
+the 64 pixels a wide fetch needs, the two below are finer than a lores
+pixel and count in hires and super-hires. A 16-bit part keeps only the
+middle. Deluxe Galaga scrolls its playfield with $CC55 -- 53 lores
+pixels, of which only 5 were applied.
+
 ### A wide load is shown on a fetch boundary
 
 With FMODE 1..3 the shifters load once per fetch unit, and the real part

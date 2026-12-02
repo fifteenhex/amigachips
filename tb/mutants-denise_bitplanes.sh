@@ -27,15 +27,15 @@ s = s.replace("        assign plane_bit[p] = tap[px] & (4\x27(p) < bpu);",
 '
 
 mutate "both playfields take PF1 scroll" denise8362/denise_bitplanes.sv '
-s = s.replace("        wire [3:0]  dly = (p % 2 == 0) ? pf1_scroll : pf2_scroll;",
-              "        wire [3:0]  dly = pf1_scroll;")
+s = s.replace("        wire [7:0]  dly = (p % 2 == 0) ? pf1_h : pf2_h;",
+              "        wire [7:0]  dly = pf1_h;")
 '
 
 mutate "PF1 and PF2 scroll fields swapped" denise8362/denise_bitplanes.sv '
-s = s.replace("""    wire [3:0] pf1_scroll = bplcon1[3:0];
-    wire [3:0] pf2_scroll = bplcon1[7:4];""",
-"""    wire [3:0] pf1_scroll = bplcon1[7:4];
-    wire [3:0] pf2_scroll = bplcon1[3:0];""")
+s = s.replace("""    wire [7:0] pf1_h = {bplcon1[11:10], bplcon1[3:0], bplcon1[9:8]};
+    wire [7:0] pf2_h = {bplcon1[15:14], bplcon1[7:4], bplcon1[13:12]};""",
+"""    wire [7:0] pf1_h = {bplcon1[15:14], bplcon1[7:4], bplcon1[13:12]};
+    wire [7:0] pf2_h = {bplcon1[11:10], bplcon1[3:0], bplcon1[9:8]};""")
 '
 
 mutate "playfield 1 and 2 take the wrong planes" denise8362/denise_bitplanes.sv '
@@ -55,11 +55,11 @@ s = s.replace("    assign bpu   = {(PLANES >= 8) ? bplcon0[4] : 1\x27b0, bplcon0
 '
 
 mutate "hires counts the scroll in its own pixels" denise8362/denise_bitplanes.sv '
-s = s.replace("                        : hires      ? 7\x27({lo, 1\x27b0})", "                        : hires      ? lo")
+s = s.replace("                        : hires      ? 8\x27(sh >> 1)", "                        : hires      ? 8\x27(sh >> 2)")
 '
 
 mutate "super-hires counts the scroll in its own pixels" denise8362/denise_bitplanes.sv '
-s = s.replace("        wire [6:0]  px  = shres_mode ? 7\x27({lo, 2\x27b00})", "        wire [6:0]  px  = shres_mode ? 7\x27({lo, 1\x27b0})")
+s = s.replace("        wire [7:0]  px  = shres_mode ? ((sh > 10\x27d255) ? 8\x27d255 : 8\x27(sh))", "        wire [7:0]  px  = shres_mode ? 8\x27(sh >> 1)")
 '
 
 mutate "a plane BPLCON0 does not enable still shows its latch" denise8362/denise_bitplanes.sv '

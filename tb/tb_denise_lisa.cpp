@@ -600,6 +600,36 @@ int main(int argc, char **argv) {
         ckx("with BPLCON1 3 on top: 27 later", i, 27);
     }
 
+    // ---- AGA's eight-bit scroll -------------------------------------------
+    //
+    // BPLCON1's fields are eight bits on Lisa, in super-hires pixels: PF1H
+    // is {bits 11..10, 3..0, 9..8}. Bit 10 alone is 64 super-hires pixels,
+    // sixteen lores ones; bit 9 is two, one hires pixel.
+    printf("\nAGA's eight-bit scroll\n");
+    auto scrolled = [&](uint16_t bplcon0, uint16_t bplcon1) {
+        reset_chip();
+        set_bank(0);
+        wr_color(0, 0x0000);
+        wr_color(1, 0x0F00);
+        wr(A_BPLCON2, 0x0004);
+        wr(A_BPLCON0, bplcon0);
+        wr(A_BPLCON1, bplcon1);
+        wrb(0x1FC, 0x0000);
+        wr_plane(0, 0x8000);
+        for (int i = 0; i < 200; i++) if (pixel24() == 0xFF0000) return i;
+        return -1;
+    };
+    ckx("lores, PF1H bit 6 (BPLCON1 bit 10): sixteen pixels later",
+        scrolled(0x1000, 0x0400), 16);
+    ckx("lores, PF1H bits 7 and 6 with the old field at 3: 51 later",
+        scrolled(0x1000, 0x0C03), 51);
+    ckx("hires, PF1H bit 1 (BPLCON1 bit 9): one hires pixel",
+        scrolled(0x9000, 0x0200), 1);
+    ckx("hires, PF1H bit 0 is finer than a hires pixel: nothing",
+        scrolled(0x9000, 0x0100), 0);
+    ckx("the PF2 field does not move plane 1",
+        scrolled(0x1000, 0xC0F0), 0);
+
     // ---- the 32-bit data bus -----------------------------------------------
     //
     // Lisa's data bus is D0-D31 (the A4000 Rev B schematic's sheet 10),
