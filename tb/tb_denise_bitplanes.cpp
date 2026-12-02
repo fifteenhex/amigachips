@@ -105,6 +105,7 @@ int main(int argc, char **argv) {
 
     // A whole word, bit for bit.
     reset_chip();
+    wr(A_BPLCON0, 0x1000);               // one bitplane
     const uint16_t pat = 0xC37A;
     wr_plane(0, pat);
     bool word_ok = true;
@@ -132,6 +133,7 @@ int main(int argc, char **argv) {
 
     // And they stay aligned: shift a pattern that differs per plane.
     reset_chip();
+    wr(A_BPLCON0, 0x6000);
     for (int p = 5; p >= 1; p--) wr_plane(p, 0x8000);
     wr_plane(0, 0x8000);
     ckx("all six planes present their MSB on the same pixel",
@@ -149,6 +151,7 @@ int main(int argc, char **argv) {
     bool map_ok = true;
     for (int p = 0; p < 6; p++) {
         reset_chip();
+        wr(A_BPLCON0, 0x6000);
         for (int q = 5; q >= 1; q--) wr_plane(q, (q == p) ? 0x8000 : 0x0000);
         wr_plane(0, (p == 0) ? 0x8000 : 0x0000);
         int got = top->planes;
@@ -159,6 +162,26 @@ int main(int argc, char **argv) {
         }
     }
     if (map_ok) printf("  ok   plane n drives index bit n-1, and only that\n");
+
+    // ---- a plane BPLCON0 does not enable shows nothing ------------------
+    //
+    // Its latch keeps whatever the last screen that used it put there,
+    // and a load copies every latch -- so a six-plane screen followed by
+    // a four-plane one would show the old planes 5 and 6 unless the
+    // disabled planes are gated off. Kickstart into Lemmings did exactly
+    // that on smol68k's A4000.
+    printf("\na plane BPLCON0 does not enable shows nothing\n");
+    reset_chip();
+    wr(A_BPLCON0, 0x6000);               // six planes, all ones
+    for (int p = 5; p >= 0; p--) wr_plane(p, 0xFFFF);
+    ckx("six planes enabled: all six show", top->planes, 0x3F);
+    wr(A_BPLCON0, 0x4000);               // now four
+    for (int p = 3; p >= 0; p--) wr_plane(p, 0xFFFF);
+    ckx("four enabled: planes 5 and 6 show nothing, whatever they held",
+        top->planes, 0x0F);
+    wr(A_BPLCON0, 0x1000);
+    wr_plane(0, 0xFFFF);
+    ckx("one enabled: only plane 1", top->planes, 0x01);
 
     // ---- dual playfield ----------------------------------------------------
     //

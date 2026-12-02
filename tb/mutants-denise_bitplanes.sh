@@ -22,8 +22,8 @@ s = s.replace("                shifter[p] <= {shifter[p][SW-2:0], 1\x27b0};",
 '
 
 mutate "no scroller: BPLCON1 does nothing" denise8362/denise_bitplanes.sv '
-s = s.replace("        assign plane_bit[p] = tap[px];",
-              "        assign plane_bit[p] = shifter[p][SW-1];")
+s = s.replace("        assign plane_bit[p] = tap[px] & (4\x27(p) < bpu);",
+              "        assign plane_bit[p] = shifter[p][SW-1] & (4\x27(p) < bpu);")
 '
 
 mutate "both playfields take PF1 scroll" denise8362/denise_bitplanes.sv '
@@ -60,6 +60,14 @@ s = s.replace("                        : hires      ? 7\x27({lo, 1\x27b0})", "  
 
 mutate "super-hires counts the scroll in its own pixels" denise8362/denise_bitplanes.sv '
 s = s.replace("        wire [6:0]  px  = shres_mode ? 7\x27({lo, 2\x27b00})", "        wire [6:0]  px  = shres_mode ? 7\x27({lo, 1\x27b0})")
+'
+
+mutate "a plane BPLCON0 does not enable still shows its latch" denise8362/denise_bitplanes.sv '
+s = s.replace("        assign plane_bit[p] = tap[px] & (4\x27(p) < bpu);", "        assign plane_bit[p] = tap[px];")
+'
+
+mutate "one plane too many is shown" denise8362/denise_bitplanes.sv '
+s = s.replace("        assign plane_bit[p] = tap[px] & (4\x27(p) < bpu);", "        assign plane_bit[p] = tap[px] & (4\x27(p) < bpu + 4\x27d1);")
 '
 
 mut_summary

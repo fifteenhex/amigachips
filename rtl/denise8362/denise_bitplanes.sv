@@ -313,7 +313,12 @@ module denise_bitplanes #(
         wire [6:0]  px  = shres_mode ? 7'({lo, 2'b00})
                         : hires      ? 7'({lo, 1'b0})
                                      : lo;
-        assign plane_bit[p] = tap[px];
+        // A plane BPLCON0 does not enable shows nothing. Its latch and
+        // shifter keep whatever the last screen that used it left there --
+        // a load copies every latch -- and showing that put Kickstart's
+        // leftovers in plane 5 of a four-plane game screen (Lemmings'
+        // title: one pixel of picture every sixteen, the rest colour 16+).
+        assign plane_bit[p] = tap[px] & (4'(p) < bpu);
     end
 
     assign planes = plane_bit;

@@ -14,10 +14,11 @@ MUT_SRC="denise8362/denise8362.sv denise8362/denise_bitplanes.sv \
          denise8362/denise_mouse.sv"
 mut_init
 
-mutate "EHB does not require six planes" denise8362/denise8362.sv '
-s = s.replace("    wire ehb_mode   = six_planes & ~homod & ~dblpf",
-              "    wire ehb_mode   = ~homod & ~dblpf")
-'
+# NOT MUTATED ANY MORE: "EHB does not require six planes". It became
+# equivalent when denise_bitplanes started gating off the planes BPLCON0
+# does not enable -- with fewer than six planes, plane 6 always reads 0,
+# so the half-brite bit is never set and EHB has nothing to act on. The
+# term stays in the RTL as the statement of the rule.
 
 # NOT MUTATED. Removing the ~dblpf term from ehb_mode changes nothing
 # observable: EHB only acts when the colour index has bit 5 set, and a
