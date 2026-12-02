@@ -28,6 +28,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 // Copyright (C) 2026 amigachips contributors
 
+#include <map>
 #include "Vagnus_alice.h"
 #include "verilated.h"
 #include <cstdio>
@@ -207,14 +208,43 @@ int main(int argc, char **argv) {
         ck(msg, runs_are(c.run));
     }
 
+    // ---- a DDFSTOP inside a wide unit --------------------------------------
+    // The last unit is the first one starting at or after DDFSTOP. Galaga
+    // AGA's game screen: lores, FMODE 3, $38..$C8, six interleaved 40-byte
+    // planes and a modulo of 192 -- 48 bytes, 24 words, a plane a line.
+    // And FMODE 1 with DDFSTOP half way into a 16-colour-clock unit.
+    // The last is the hard limit: hires, FMODE 1, DDFSTOP past $D8 -- the
+    // last unit is the one starting ON $D8, 21 of them, 42 words (the
+    // 16-bit hires extra group does not apply to a wide fetch). FMODE 1
+    // because its eight-clock unit can start at $E0, still on the line.
+    struct { const char *name; uint16_t fmode, de; int bpu; size_t want; bool hires; } ends[] = {
+        { "FMODE 3, $38..$C8 (Galaga AGA)", 0x0003, 0xC8, 6, 24, false },
+        { "FMODE 1, $38..$C0",              0x0001, 0xC0, 4, 20, false },
+        { "FMODE 3, $38..$B8 (on a unit)",  0x0003, 0xB8, 4, 20, false },
+        { "hires FMODE 1, $38..$F0 (the hard limit)", 0x0001, 0xF0, 2, 42, true },
+    };
+    for (auto &e : ends) {
+        printf("a DDFSTOP inside a wide unit: %s\n", e.name);
+        run_display(e.bpu, e.fmode, 60, e.hires, 0x38, e.de);
+        std::map<int, size_t> per;          // plane 0's words, per line
+        for (size_t i = 0; i < order.size(); i++)
+            if (order[i] == 0) per[order_line[i]]++;
+        size_t n = 0, lines = 0;
+        for (auto &kv : per) if (kv.second) { n = kv.second; lines++; }
+        bool same = true;
+        for (auto &kv : per) if (kv.second != n) same = false;
+        char msg[200];
+        snprintf(msg, sizeof msg, "%zu words a plane a line (%zu on %zu lines)",
+                 e.want, n, lines);
+        ck(msg, lines > 10 && same && n == e.want);
+        ck("with no slot overruns", overruns == 0);
+    }
+
     // ---- the wide SPRITE fetch (FMODE 3..2) --------------------------------
-    // The sprite's words go to one register four at a time. Its pointer is
-    // NOT aligned to the fetch here -- agnus_sprdma fetches POS and CTL a
-    // word each, where AGA's wide sprite takes a whole fetch unit for each
-    // (doc/agnus_alice.md) -- so its fetches cross a 64-bit block, and the
-    // check is that the words are still the right ones: every run of four
-    // is four CONSECUTIVE words of memory. The overruns that crossing
-    // costs are reported, not required to be zero.
+    // The sprite's words go to one register four at a time. Its list
+    // starts half way into a 64-bit block (below), so every fetch crosses
+    // one, and the check is that the words are still the right ones: every
+    // run of four is four CONSECUTIVE words of memory.
     printf("the wide sprite fetch, FMODE $C\n");
     // The list starts at word 2, half way into a 64-bit block, so every
     // four-word fetch crosses a block boundary and the burst has to stop

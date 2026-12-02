@@ -93,6 +93,13 @@ expect:
   `$28` to `$D8` with 64-bit fetches and its last unit begins exactly
   ON the hard limit: read as "no fetching past `$D8`" it loses four
   words from three of its eight planes.
+* **A DDFSTOP inside a wide unit rounds UP**: the last unit is the
+  first one starting at or after DDFSTOP. Galaga AGA's game screen is
+  lores, 64-bit, `$38` to `$C8`, six interleaved 40-byte planes (the
+  pointers are 40 apart) with a modulo of 192, so a line advances 240
+  bytes and the fetch must be 48 bytes, six units. Rounding down gave
+  five and the playfield slid 64 pixels a line. minimig's sequencer
+  counts six too. On a unit boundary the two rules agree.
 * **A wide fetch's planes take CONSECUTIVE colour clocks**, not every
   other one. The even-first order is what keeps a 68000 alive through
   a four-plane lores display and only makes sense for a one-cycle

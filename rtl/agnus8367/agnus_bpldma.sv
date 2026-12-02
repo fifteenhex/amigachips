@@ -410,7 +410,23 @@ module agnus_bpldma #(
     wire [8:0] unit_off  = hpos - win_start;
     wire [8:0] unit_base = win_start + ((unit_off >> unit_sh) << unit_sh);
 
-    wire ddf_in = (hpos >= ddf_start) & (unit_base <= ddf_stop + ddf_extra);
+    // A DDFSTOP INSIDE A WIDE UNIT ROUNDS UP. The stop is seen at the end
+    // of the eight-colour-clock group it falls in, and a wide fetch then
+    // runs on to the next unit boundary and fetches that unit too, so
+    // the last unit is the first one starting at or after DDFSTOP rather
+    // than the last one starting at or before it. On a boundary the two
+    // agree (the Workbench and CD32 counts above); off one they differ
+    // by a unit. Galaga AGA's game screen is the case: lores, FMODE 3,
+    // $38 to $C8, six 40-byte planes interleaved (pointers 40 apart) and
+    // a modulo of 192 -- so a line advances 240 bytes and the fetch is
+    // 48 bytes a plane, six units where the old rule gave five and the
+    // picture slid 64 pixels a line. minimig's sequencer counts the same
+    // (agnus_bitplanedma.v: ddfend at the group end after the stop, then
+    // the run to the next ddfseq_match). A 16-bit fetch keeps the rule
+    // above: its unit IS the group.
+    wire [8:0] ddf_lim = (words != 3'd1) ? ddf_stop + unit_len - 9'd1
+                                         : ddf_stop + ddf_extra;
+    wire ddf_in = (hpos >= ddf_start) & (unit_base <= ddf_lim);
 
     // The window's effective start: the hard limit is as much a start
     // as DDFSTRT is, and the units are counted from whichever of them

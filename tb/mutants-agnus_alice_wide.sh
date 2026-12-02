@@ -85,4 +85,19 @@ s = s.replace("    assign mem_more = (s_bpl & bpl_dma_more) | ((|s_spr) & spr_dm
 # burst still ends by clock 7 of the slot, before the next grant can
 # arrive. Both were run and survived for exactly that reason.
 
+mutate "a DDFSTOP inside a wide unit rounds down" agnus8367/agnus_bpldma.sv '
+s = s.replace("    wire [8:0] ddf_lim = (words != 3\x27d1) ? ddf_stop + unit_len - 9\x27d1",
+              "    wire [8:0] ddf_lim = (words != 3\x27d1) ? ddf_stop")
+'
+
+mutate "a wide fetch runs a unit past an aligned DDFSTOP" agnus8367/agnus_bpldma.sv '
+s = s.replace("    wire [8:0] ddf_lim = (words != 3\x27d1) ? ddf_stop + unit_len - 9\x27d1",
+              "    wire [8:0] ddf_lim = (words != 3\x27d1) ? ddf_stop + unit_len")
+'
+
+mutate "a wide fetch gets the extra hires group as well (past the hard limit)" agnus8367/agnus_bpldma.sv '
+s = s.replace("    wire [8:0] ddf_extra = (hires && words == 3\x27d1) ? unit_len : 9\x27d0;",
+              "    wire [8:0] ddf_extra = hires ? unit_len : 9\x27d0;")
+'
+
 mut_summary

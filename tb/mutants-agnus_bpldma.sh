@@ -144,7 +144,7 @@ s = s.replace("""    wire hard_in = (hpos >= HARD_DDF_START)
 # THE THREE THINGS THE FETCH WINDOW'S END DOES, each of which costs a
 # word a line and a picture that slides sideways down the screen.
 mutate "the fetch window shuts on DDFSTOP" agnus8367/agnus_bpldma.sv '
-s = s.replace("    wire ddf_in = (hpos >= ddf_start) & (unit_base <= ddf_stop + ddf_extra);",
+s = s.replace("    wire ddf_in = (hpos >= ddf_start) & (unit_base <= ddf_lim);",
               "    wire ddf_in = (hpos >= ddf_start) & (hpos <= ddf_stop);")
 '
 

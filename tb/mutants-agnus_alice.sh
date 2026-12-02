@@ -365,14 +365,9 @@ s = s.replace("    wire [3:0] unit_sh = 4\x27(word_sh) + (hires ? 4\x27d2 : 4\x2
               "    wire [3:0] unit_sh = (hires ? 4\x27d2 : 4\x27d3);")
 '
 
-mutate "a wide fetch gets the extra hires group as well" agnus8367/agnus_bpldma.sv '
-s = s.replace("    wire [8:0] ddf_extra = (hires && words == 3\x27d1) ? unit_len : 9\x27d0;",
-              "    wire [8:0] ddf_extra = hires ? unit_len : 9\x27d0;")
-'
-
 mutate "DDFSTOP ends the fetch rather than the last one that started" agnus8367/agnus_bpldma.sv '
-s = s.replace("    wire ddf_in = (hpos >= ddf_start) & (unit_base <= ddf_stop + ddf_extra);",
-              "    wire ddf_in = (hpos >= ddf_start) & (hpos <= ddf_stop + ddf_extra);")
+s = s.replace("    wire ddf_in = (hpos >= ddf_start) & (unit_base <= ddf_lim);",
+              "    wire ddf_in = (hpos >= ddf_start) & (hpos <= ddf_lim);")
 '
 
 mutate "the hard limit cuts a fetch unit in half" agnus8367/agnus_bpldma.sv '
