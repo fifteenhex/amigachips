@@ -116,39 +116,39 @@ module cia8520 (
     // chip did and cannot count a bouncing line more than once per
     // period.
     logic tod_rise, flag_fall, cnt_rise, cnt_level, sp_level;
-    logic [7:0] pa_level, pb_level;
+    logic [7:0] pa_now, pb_now;
 
     ac_edge u_tod (
         .clk(clk), .rst(rst), .sample_en(phi2_en), .pin(tod_pin),
-        .level(), .rise(tod_rise), .fall()
+        .now(), .level(), .rise(tod_rise), .fall()
     );
 
     ac_edge u_flag (
         .clk(clk), .rst(rst), .sample_en(phi2_en), .pin(flag_n),
-        .level(), .rise(), .fall(flag_fall)
+        .now(), .level(), .rise(), .fall(flag_fall)
     );
 
     ac_edge u_cnt (
         .clk(clk), .rst(rst), .sample_en(phi2_en), .pin(cnt_in),
-        .level(cnt_level), .rise(cnt_rise), .fall()
+        .now(), .level(cnt_level), .rise(cnt_rise), .fall()
     );
 
     ac_edge u_sp (
         .clk(clk), .rst(rst), .sample_en(phi2_en), .pin(sp_in),
-        .level(sp_level), .rise(), .fall()
+        .now(), .level(sp_level), .rise(), .fall()
     );
 
     for (genvar i = 0; i < 8; i++) begin : g_pa_sync
         ac_edge u_pa (
             .clk(clk), .rst(rst), .sample_en(phi2_en), .pin(pa_in[i]),
-            .level(pa_level[i]), .rise(), .fall()
+            .level(), .now(pa_now[i]), .rise(), .fall()
         );
     end
 
     for (genvar i = 0; i < 8; i++) begin : g_pb_sync
         ac_edge u_pb (
             .clk(clk), .rst(rst), .sample_en(phi2_en), .pin(pb_in[i]),
-            .level(pb_level[i]), .rise(), .fall()
+            .level(), .now(pb_now[i]), .rise(), .fall()
         );
     end
 
@@ -260,8 +260,17 @@ module cia8520 (
     // pa_in/pb_in (as cia8520_pins.sv does) makes this exact; leaving
     // them unconnected still gives sane reads, which keeps the core
     // usable on its own in an FPGA design.
-    wire [7:0] pra_read = (pa_oe & pa_out) | (~pa_oe & pa_level);
-    wire [7:0] prb_read = (pb_oe & pb_out) | (~pb_oe & pb_level);
+    //
+    // THE PIN AS IT IS NOW, not as it was at the last PHI2 tick: the real
+    // chip latches a port read from the pins during that read cycle. The
+    // tick-sampled level is one E cycle old by the time a read arrives,
+    // and that was enough to break the drive ID read -- disk.resource
+    // selects a drive with a CIA-B write and reads /RDY with the very
+    // next CIA-A access, so every ID bit came back as the previous
+    // one's (DF1..DF3 read \$FFFFFFFF, "no drive", on the card). Edges
+    // (CNT, FLAG, SP, TOD) still use the tick, as they must.
+    wire [7:0] pra_read = (pa_oe & pa_out) | (~pa_oe & pa_now);
+    wire [7:0] prb_read = (pb_oe & pb_out) | (~pb_oe & pb_now);
 
     // ---- /PC handshake ------------------------------------------------
     //

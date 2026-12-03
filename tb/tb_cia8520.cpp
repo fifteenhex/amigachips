@@ -486,6 +486,16 @@ int main(int argc, char **argv) {
     ext_pa = 0x5A;
     phi2(4);
     ck8("an all-input port reads its pins", rd(PRA), 0x5A);
+    // ...AS THEY ARE NOW, not as of the last PHI2 tick: the chip latches
+    // a port read from the pins in the read cycle. A pin that changed
+    // after the last tick reads its new level (two clocks of
+    // synchroniser, no tick between). The drive ID read depends on it:
+    // a CIA-B write selects the drive and the next CIA-A read takes /RDY.
+    ext_pa = 0xA5;
+    step(0, 0); step(0, 0);
+    ck8("a pin that changed since the last tick reads its new level", rd(PRA), 0xA5);
+    ext_pa = 0x5A;
+    phi2(4);
     wr(DDRA, 0x0F);                     // low nibble out, high nibble in
     wr(PRA, 0xF3);
     phi2(4);

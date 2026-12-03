@@ -110,8 +110,8 @@ s = s.replace("""        else if (rd_icr)
 # 11. A port read that ignores DDR returns the pin on bits the chip is
 #     driving.
 mutate "port read ignores DDR" cia8520/cia8520.sv '
-s = s.replace("wire [7:0] pra_read = (pa_oe & pa_out) | (~pa_oe & pa_level);",
-              "wire [7:0] pra_read = pa_level;")
+s = s.replace("wire [7:0] pra_read = (pa_oe & pa_out) | (~pa_oe & pa_now);",
+              "wire [7:0] pra_read = pa_now;")
 '
 
 # 12. The TOD counter must stop while software loads its three bytes, or
@@ -154,6 +154,10 @@ s = s.replace("assign sp_pull = spmode & (tx_active ? ~shifter[7] : 1\x27b1);", 
 
 mutate "CNT idles low in output mode" cia8520/cia8520_sp.sv '
 s = s.replace("assign cnt_out = tx_active ? sclk : 1\x27b1;", "assign cnt_out = sclk;")
+'
+
+mutate "a port read returns the pin as of the last PHI2 tick" common/ac_edge.sv '
+s = s.replace("    assign now   = meta2;", "    assign now   = sync;")
 '
 
 mut_summary

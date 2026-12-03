@@ -187,19 +187,19 @@ module akiko_cd #(
 
     ac_edge u_sclk (
         .clk (clk), .rst (rst), .sample_en (1'b1), .pin (sub_clk),
-        .level (), .rise (sclk_rise), .fall ()
+        .now (), .level (), .rise (sclk_rise), .fall ()
     );
     ac_edge u_wf (
         .clk (clk), .rst (rst), .sample_en (1'b1), .pin (sub_wfclk),
-        .level (), .rise (wf_rise), .fall ()
+        .now (), .level (), .rise (wf_rise), .fall ()
     );
     ac_edge u_scor (
         .clk (clk), .rst (rst), .sample_en (1'b1), .pin (sub_scor),
-        .level (), .rise (scor_rise), .fall ()
+        .now (), .level (), .rise (scor_rise), .fall ()
     );
     ac_edge u_sdata (
         .clk (clk), .rst (rst), .sample_en (1'b1), .pin (sub_data),
-        .level (sdata_level), .rise (), .fall ()
+        .now (), .level (sdata_level), .rise (), .fall ()
     );
 
     logic [7:0] sub_shift, sub_latch;

@@ -32,6 +32,8 @@ module ac_edge (
     input  var logic pin,        // asynchronous input
 
     output var logic level,      // the level as of the last tick
+    output var logic now,        // the level now, synchronised but not
+                                 // held to a tick: what a port READ sees
     output var logic rise,       // 1 for one clk when a tick sees 0 -> 1
     output var logic fall        // 1 for one clk when a tick sees 1 -> 0
 );
@@ -61,6 +63,7 @@ module ac_edge (
     end
 
     assign level = sync;
+    assign now   = meta2;
 
     // Qualified by sample_en so each is a single-clk pulse that lands on
     // a tick, which lets a counter use it directly as its enable. Held
