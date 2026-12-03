@@ -158,4 +158,9 @@ s = s.replace("    assign dma_req = display_window & ~line_end;",
               "    assign dma_req = 1\x27b0;")
 '
 
+mutate "the window opens on the clock after the odd start" agnus8367/agnus_bpldma.sv '
+s = s.replace("    wire h_in = ({hpos, 1\x27b1} >= {1\x27b0, diw_hstart})",
+              "    wire h_in = (hpos_lores >= {1\x27b0, diw_hstart})")
+'
+
 mut_summary

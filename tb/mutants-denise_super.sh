@@ -77,13 +77,13 @@ s = s.replace("    localparam logic [8:0] A_BPLCON3  = 9\x27h106;",
 # ---- the border itself --------------------------------------------------
 
 mutate "the border is blanked whether or not it is the border" denise8362/denise8362.sv '
-s = s.replace("    assign blank = (brdrblnk & ~window) | ext_blanked;",
+s = s.replace("    assign blank = (brdrblnk & ~win_pix) | ext_blanked;",
               "    assign blank = brdrblnk | ext_blanked;")
 '
 
 mutate "the blank is inverted" denise8362/denise8362.sv '
-s = s.replace("    assign blank = (brdrblnk & ~window) | ext_blanked;",
-              "    assign blank = (brdrblnk & window) | ext_blanked;")
+s = s.replace("    assign blank = (brdrblnk & ~win_pix) | ext_blanked;",
+              "    assign blank = (brdrblnk & win_pix) | ext_blanked;")
 '
 
 mutate "the playfield is visible in the border" denise8362/denise_priority.sv '
@@ -92,18 +92,18 @@ s = s.replace("    wire [PLANES-1:0] planes_b = pf_ena ? planes : {PLANES{1\x27b
 '
 
 mutate "sprites are always visible in the border" denise8362/denise8362.sv '
-s = s.replace("        .pf_ena(window), .spr_ena(window | brdsprt),",
-              "        .pf_ena(window), .spr_ena(1\x27b1),")
+s = s.replace("        .pf_ena(win_pix), .spr_ena(win_pix | brdsprt),",
+              "        .pf_ena(win_pix), .spr_ena(1\x27b1),")
 '
 
 mutate "BRDSPRT lets the playfield into the border too" denise8362/denise8362.sv '
-s = s.replace("        .pf_ena(window), .spr_ena(window | brdsprt),",
-              "        .pf_ena(window | brdsprt), .spr_ena(window | brdsprt),")
+s = s.replace("        .pf_ena(win_pix), .spr_ena(win_pix | brdsprt),",
+              "        .pf_ena(win_pix | brdsprt), .spr_ena(win_pix | brdsprt),")
 '
 
 mutate "BRDSPRT does nothing" denise8362/denise8362.sv '
-s = s.replace("        .pf_ena(window), .spr_ena(window | brdsprt),",
-              "        .pf_ena(window), .spr_ena(window),")
+s = s.replace("        .pf_ena(win_pix), .spr_ena(win_pix | brdsprt),",
+              "        .pf_ena(win_pix), .spr_ena(win_pix),")
 '
 
 # ---- KILLEHB and SHRES --------------------------------------------------
@@ -139,18 +139,18 @@ s = s.replace("    assign shres = bplcon0_out[6] & (ECS != 0);",
 # ---- /ZD and the genlock bits --------------------------------------------
 
 mutate "/ZD is inverted" denise8362/denise8362.sv '
-s = s.replace("    wire zd_zero = window ? background : ~brdntran;",
-              "    wire zd_zero = window ? ~background : ~brdntran;")
+s = s.replace("    wire zd_zero = win_pix ? background : ~brdntran;",
+              "    wire zd_zero = win_pix ? ~background : ~brdntran;")
 '
 
 mutate "the border is never background" denise8362/denise8362.sv '
-s = s.replace("    wire zd_zero = window ? background : ~brdntran;",
-              "    wire zd_zero = window ? background : 1\x27b0;")
+s = s.replace("    wire zd_zero = win_pix ? background : ~brdntran;",
+              "    wire zd_zero = win_pix ? background : 1\x27b0;")
 '
 
 mutate "BRDNTRAN does nothing" denise8362/denise8362.sv '
-s = s.replace("    wire zd_zero = window ? background : ~brdntran;",
-              "    wire zd_zero = window ? background : 1\x27b1;")
+s = s.replace("    wire zd_zero = win_pix ? background : ~brdntran;",
+              "    wire zd_zero = win_pix ? background : 1\x27b1;")
 '
 
 mutate "ZDCLKEN and EXTBLKEN swap" denise8362/denise8362.sv '
@@ -197,6 +197,16 @@ s = s.replace("    wire oe_id = (ECS != 0 || AGA != 0) && (addr == A_DENISEID[8:
 mutate "the identification drives the bus at every address" denise8362/denise8362.sv '
 s = s.replace("    wire oe_id = (ECS != 0 || AGA != 0) && (addr == A_DENISEID[8:1]);",
               "    wire oe_id = (ECS != 0 || AGA != 0);")
+'
+
+mutate "Denise ignores DIWHIGH" denise8362/denise8362.sv '
+s = s.replace("            if (ECS != 0 && addr == A_DIWHIGH[8:1]) begin", "            if (1\x27b0) begin")
+'
+
+mutate "DIWHIGH start and stop bits swapped" denise8362/denise8362.sv '
+s = s.replace("""                dw_start[8] <= din[5];
+                dw_stop[8]  <= din[13];""", """                dw_start[8] <= din[13];
+                dw_stop[8]  <= din[5];""")
 '
 
 mut_summary

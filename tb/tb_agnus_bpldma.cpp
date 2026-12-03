@@ -126,14 +126,16 @@ int main(int argc, char **argv) {
     // pixels to a colour clock. See the note in agnus_bpldma.sv.
     //
     // So the standard window, $81..$1C1 = 129..449 lores pixels, is
-    // colour clocks 64.5 to 224.5 -- and this core compares whole
-    // colour clocks, so it opens at 65 and closes at 225. The half
-    // pixel is Denise's to resolve and is a recorded limit.
-    at(0x80, 0x40);                      // lores 128: one pixel early
+    // colour clocks 64.5 to 224.5. A whole colour clock is sent as in
+    // the window if either of its pixels is -- 64 to 224 inclusive --
+    // and Denise resolves the pixel with her own copy of the registers.
+    at(0x80, 0x3F);                      // lores 126, 127
     ck("inside vertically but left of the window is not active",
        !top->diw_active);
+    at(0x80, 0x40);                      // lores 128, 129: 129 is in
+    ck("the clock holding the first pixel is", top->diw_active);
     at(0x80, 0x41);                      // lores 130
-    ck("at the horizontal start it is", top->diw_active);
+    ck("and the next", top->diw_active);
     at(0x80, 0xE0);                      // lores 448, just inside $1C1
     ck("and still inside near the right edge", top->diw_active);
     at(0x80, 0xE1);                      // lores 450

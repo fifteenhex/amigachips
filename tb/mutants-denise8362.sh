@@ -65,8 +65,8 @@ s = s.replace("                    & ~(killehb & (ECS != 0));", "               
 '
 
 mutate "the playfield is visible in the border" denise8362/denise8362.sv '
-s = s.replace("        .pf_ena(window), .spr_ena(window | brdsprt),",
-              "        .pf_ena(1\x27b1), .spr_ena(window | brdsprt),")
+s = s.replace("        .pf_ena(win_pix), .spr_ena(win_pix | brdsprt),",
+              "        .pf_ena(1\x27b1), .spr_ena(win_pix | brdsprt),")
 '
 
 mutate "line_start never reaches the colour table" denise8362/denise8362.sv '
@@ -146,6 +146,33 @@ s = s.replace("        .vsync      (vsync),\n        .burst      (burst)",
 mutate "the burst gate is given no line start" denise8362/denise8362.sv '
 s = s.replace("        .line_start (line_start),\n        .vsync      (vsync),",
               "        .line_start (1\x27b0),\n        .vsync      (vsync),")
+'
+
+mutate "an odd window start is rounded to the clock" denise8362/denise8362.sv '
+s = s.replace("    wire h_kill = (dw_start[0] && spr_hq == {1\x27b0, dw_start[8:1]} && !h2)\n",
+              "    wire h_kill = 1\x27b0\n")
+'
+
+mutate "the opening clock shows the pixel before the window" denise8362/denise8362.sv '
+s = s.replace("                | (spr_new     && hpos   == {1\x27b0, dw_start[8:1]})\n", "")
+'
+
+mutate "an odd window stop is rounded to the clock" denise8362/denise8362.sv '
+s = s.replace("                | (dw_stop[0]  && spr_hq == {1\x27b0, dw_stop[8:1]}  &&  h2);",
+              "                ;")
+'
+
+mutate "the window is whole colour clocks again" denise8362/denise8362.sv '
+s = s.replace("    wire win_pix = window & ~h_kill;", "    wire win_pix = window;")
+'
+
+mutate "the second lores pixel of a clock is never known" denise8362/denise8362.sv '
+s = s.replace("        else if (lo_en)   h2 <= 1\x27b1;", "        else if (lo_en)   h2 <= 1\x27b0;")
+'
+
+mutate "DIWSTOP leaves the ninth bit clear" denise8362/denise8362.sv '
+s = s.replace("            if (addr == A_DIWSTOP[8:1]) dw_stop  <= {1\x27b1, din[7:0]};",
+              "            if (addr == A_DIWSTOP[8:1]) dw_stop  <= {1\x27b0, din[7:0]};")
 '
 
 mut_summary

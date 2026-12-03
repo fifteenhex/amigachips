@@ -333,9 +333,19 @@ module agnus_bpldma #(
     // third of every screen off the end of the line.
     wire [9:0] hpos_lores = {hpos, 1'b0};
 
+    // A colour clock is in the window if EITHER of its two lores pixels
+    // is: the standard $81 opens on the clock holding pixels 128 and
+    // 129, and $1C1 closes after the one holding 448 and 449. The
+    // pixel itself is Denise's to resolve -- she has DIWSTRT, DIWSTOP
+    // and DIWHIGH too, and her own comparison at pixel resolution
+    // (denise8362.sv) -- so what is sent here must be the superset.
+    // Rounding both edges the same way instead put every window one
+    // lores pixel right: the first pixel was lost, and a sprite parked
+    // at HSTART = DIWSTOP showed as a one-pixel column at the right
+    // edge (Pinball Illusions).
     wire v_in = (vpos >= diw_vstart) & (vpos < diw_vstop);
-    wire h_in = (hpos_lores >= {1'b0, diw_hstart})
-              & (hpos_lores <  {1'b0, diw_hstop});
+    wire h_in = ({hpos, 1'b1} >= {1'b0, diw_hstart})
+              & (hpos_lores   <  {1'b0, diw_hstop});
 
     // Denise needs both axes: it may only put pixels inside the window
     // horizontally as well as vertically. The modulo, by contrast, is

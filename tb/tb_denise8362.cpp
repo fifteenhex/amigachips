@@ -382,6 +382,89 @@ int main(int argc, char **argv) {
     ck16("in the border the same pixel is colour 0", pixel(), 0x123);
     ck("and an OCS part never blanks it", top->blank == 0);
 
+    // ---- the window's edges, at pixel resolution ----------------------------
+    //
+    // DIWSTRT and DIWSTOP are in LORES PIXELS and `hpos` counts colour
+    // clocks, two pixels each. Agnus says a clock is in the window if
+    // either of its pixels is, so an odd edge -- the standard $81 and
+    // $1C1 are both odd -- is half a clock that Denise must decide, with
+    // her own copy of the registers. Rounded to whole clocks, every
+    // window sat one pixel right, and a sprite parked at HSTART =
+    // DIWSTOP showed as a column at the right edge (Pinball Illusions).
+    printf("\nthe window's odd edges are pixels, not clocks\n");
+    {
+        // The colour is registered, so each pixel() reads the pixel
+        // BEFORE the one it clocks: the two reads of a colour clock are
+        // the previous clock's second pixel and this clock's first. (A
+        // sprite at HSTART $1C0 below is first seen on the second read
+        // of clock $E0, which is what pins this.) Agnus's window is held
+        // at 1 throughout, so only Denise's own decision can make a
+        // border pixel here.
+        auto clock_px = [](int h, int &a, int &b) {
+            top->hpos = h; top->eval();
+            a = pixel(); b = pixel();
+        };
+        auto setup = [](uint16_t strt, uint16_t stop) {
+            reset_chip();
+            wr_color(0, 0x0123);
+            wr_color(1, 0x0456);
+            wr(A_BPLCON2, 0x0004);
+            wr(A_BPLCON0, 0x1000);
+            wr(0x08E >> 1, strt);            // DIWSTRT
+            wr(0x090 >> 1, stop);            // DIWSTOP
+        };
+        int a, b;
+        setup(0x2C81, 0x2CC1);               // the standard, odd window
+        wr_plane(0, 0xFFFF); clock_px(0x3F, a, b);
+        wr_plane(0, 0xFFFF); clock_px(0x40, a, b);   // reads $7F, $80
+        // Agnus already says "in" for this clock, while $7F shows.
+        ck16("$7F, showing as the opening clock begins, is border", a, 0x123);
+        ck16("$80 is left of the window", b, 0x123);
+        wr_plane(0, 0xFFFF); clock_px(0x41, a, b);   // reads $81, $82
+        ck16("$81 is its first pixel", a, 0x456);
+        wr_plane(0, 0xFFFF); clock_px(0xE0, a, b);   // reads $1BF, $1C0
+        ck16("$1C0 is its last", b, 0x456);
+        wr_plane(0, 0xFFFF); clock_px(0xE1, a, b);   // reads $1C1, $1C2
+        ck16("$1C1 is past the stop", a, 0x123);
+
+        // EVEN edges are clock edges, and Agnus has them exactly.
+        setup(0x2C80, 0x2CC2);
+        wr_plane(0, 0xFFFF); clock_px(0x3F, a, b);
+        wr_plane(0, 0xFFFF); clock_px(0x40, a, b);
+        ck16("an even start: $7F is not", a, 0x123);
+        ck16("and $80 is in", b, 0x456);
+        wr_plane(0, 0xFFFF); clock_px(0xE0, a, b);
+        wr_plane(0, 0xFFFF); clock_px(0xE1, a, b);
+        ck16("an even stop: $1C1 is in", a, 0x456);
+        ck16("and so is $1C2, which Agnus closes", b, 0x456);
+
+        // A SPRITE PARKED AT HSTART = DIWSTOP IS NEVER SEEN, and one a
+        // pixel earlier shows exactly one pixel.
+        for (int hs = 0x1C1; hs >= 0x1C0; hs--) {
+            reset_chip();
+            wr_color(0, 0x0123);
+            wr_color(17, 0x00F0);
+            wr(A_BPLCON2, 0x0024);           // sprites in front
+            wr(A_BPLCON0, 0x0000);
+            wr(0x08E >> 1, 0x2C81);
+            wr(0x090 >> 1, 0x2CC1);
+            wrb(0x140, hs >> 1);
+            wrb(0x142, hs & 1);
+            wrb(0x146, 0x0000);
+            wrb(0x144, 0xFFFF);              // DATA: arms it
+            clock_px(0xDF, a, b);
+            clock_px(0xE0, a, b);            // reads $1BF, $1C0
+            int c, d;
+            clock_px(0xE1, c, d);            // reads $1C1, $1C2
+            if (hs == 0x1C1)
+                ck16("a sprite at HSTART = DIWSTOP: $1C1 is border", c, 0x123);
+            else {
+                ck16("one at DIWSTOP - 1 shows at $1C0", b, 0x0F0);
+                ck16("and not at $1C1", c, 0x123);
+            }
+        }
+    }
+
     // ---- the colour burst --------------------------------------------------
     //
     // BURST* is pin 18 and every Denise has it: the reference a

@@ -347,6 +347,41 @@ int main(int argc, char **argv) {
     ck("without ECSENA the pin is back to zero detect", top->zd == 0);
     top->pix_en = 0; top->eval();
 
+    // ---- DIWHIGH: the window's ninth horizontal bits --------------------
+    //
+    // Super Denise has DIWHIGH as Agnus does, for her own pixel-resolution
+    // edges. Bit 5 is the start's H8 and bit 13 the stop's; writing
+    // DIWSTRT or DIWSTOP puts back the OCS values (0 and 1).
+    printf("\nDIWHIGH moves Denise's window edges\n");
+    {
+        auto clock_px = [](int h, int &a, int &b) {
+            top->hpos = h; top->eval();
+            a = pixel(); b = pixel();
+        };
+        int a, b;
+        reset_chip();
+        simple_screen();
+        wr(0x08E >> 1, 0x2C41);              // start $041 ...
+        wr(0x1E4 >> 1, 0x0020);              // ... DIWHIGH start H8: $141
+        wr_plane(0, 0xFFFF); clock_px(0x9F, a, b);
+        wr_plane(0, 0xFFFF); clock_px(0xA0, a, b);   // reads $13F, $140
+        ck16("with H8 set the start is $141: $140 is border", b, 0x123);
+        wr_plane(0, 0xFFFF); clock_px(0xA1, a, b);
+        ck16("and $141 is in", a, 0x456);
+        wr(0x08E >> 1, 0x2C41);              // DIWSTRT again: H8 back to 0
+        wr_plane(0, 0xFFFF); clock_px(0x9F, a, b);
+        wr_plane(0, 0xFFFF); clock_px(0xA0, a, b);
+        ck16("rewriting DIWSTRT clears it again", b, 0x456);
+        wr(0x090 >> 1, 0x2C41);              // stop $141 (OCS ninth bit)
+        wr_plane(0, 0xFFFF); clock_px(0xA0, a, b);
+        wr_plane(0, 0xFFFF); clock_px(0xA1, a, b);   // reads $141, $142
+        ck16("DIWSTOP's ninth bit is set without DIWHIGH: $141 is out", a, 0x123);
+        wr(0x1E4 >> 1, 0x0000);              // stop H8 cleared: $041
+        wr_plane(0, 0xFFFF); clock_px(0xA0, a, b);
+        wr_plane(0, 0xFFFF); clock_px(0xA1, a, b);
+        ck16("and DIWHIGH bit 13 clears it", a, 0x456);
+    }
+
     printf("\n%s: %d failure(s)\n", fails ? "FAILED" : "passed", fails);
     delete top;
     return fails ? 1 : 0;

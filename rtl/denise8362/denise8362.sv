@@ -165,7 +165,7 @@ module denise8362 #(
         .addr(addr), .we(we), .din(din),
         .planes(planes), .pf1(pf1), .pf2(pf2), .dblpf(dblpf),
         .sprdat(sprdat), .attach(attach),
-        .pf_ena(window), .spr_ena(window | brdsprt),
+        .pf_ena(win_pix), .spr_ena(win_pix | brdsprt),
         .pf2of(pf2of), .bplam(bplam),
         .esprm(esprm), .osprm(osprm),
         .index(index), .killehb(killehb)
@@ -326,12 +326,75 @@ module denise8362 #(
                   : spr_new | (pix_en & (spr_kk != 3'd0)
                                & ((spr_kk & ((3'd1 << sh) - 3'd1)) == 3'd0));
 
+    // ---- THE HORIZONTAL WINDOW, AT PIXEL RESOLUTION --------------------
+    //
+    // DIWSTRT, DIWSTOP and (ECS) DIWHIGH are Denise's registers too: the
+    // horizontal fields are in lores pixels and the beam counter Agnus
+    // sends is in colour clocks, two lores pixels each. `window` from
+    // Agnus covers every colour clock holding a window pixel, so it is a
+    // superset by up to a pixel at each edge; the pixel is decided here,
+    // the way a sprite's HSTART is -- even, on the clock hpos reaches
+    // it; odd, on the next lores pixel. So a sprite parked at
+    // HSTART = DIWSTOP starts on the pixel the window closes on and is
+    // never seen, which is what software parking sprites relies on. The
+    // window used to be whole colour clocks, one lores pixel right of
+    // where it belongs: Pinball Illusions' parked sprites showed as a
+    // dashed column at the right edge.
+    localparam logic [8:0] A_DIWSTRT = 9'h08E;
+    localparam logic [8:0] A_DIWSTOP = 9'h090;
+    localparam logic [8:0] A_DIWHIGH = 9'h1E4;   // ECS
+    logic [8:0] dw_start, dw_stop;
+    always_ff @(posedge clk) begin
+        if (rst) begin
+            dw_start <= 9'h000;
+            dw_stop  <= 9'h100;
+        end else if (we) begin
+            // Writing either register restores the OCS ninth bit, as on
+            // Agnus: DIWHIGH is optional and software that never writes
+            // it gets the OCS window.
+            if (addr == A_DIWSTRT[8:1]) dw_start <= {1'b0, din[7:0]};
+            if (addr == A_DIWSTOP[8:1]) dw_stop  <= {1'b1, din[7:0]};
+            if (ECS != 0 && addr == A_DIWHIGH[8:1]) begin
+                dw_start[8] <= din[5];
+                dw_stop[8]  <= din[13];
+            end
+        end
+    end
+    // A lores pixel enable, made the way spr_en is: the clock itself
+    // and then every (pulses a clock / 2)th playfield pulse.
+    wire [1:0] lo_sh = 2'(pf_res - 2'd1);
+    wire       lo_en = (lo_sh == 2'd0) ? pix_en
+                     : spr_new | (pix_en & (spr_kk != 3'd0)
+                                  & ((spr_kk & ((3'd1 << lo_sh) - 3'd1)) == 3'd0));
+    // WHICH PIXEL IS ON SCREEN. A sprite at an even HSTART starts on the
+    // edge that ends the clock's first cycle (spr_new), and one at an odd
+    // HSTART on the next lores pixel; so after the spr_new edge the
+    // clock's first lores pixel is showing and after its next lores
+    // pixel, the second. spr_hq and h2 both change on those edges and
+    // together name the pixel showing -- including during spr_new
+    // itself, when hpos has already moved on but the previous clock's
+    // second pixel is still out.
+    logic h2;
+    always_ff @(posedge clk) begin
+        if (rst)          h2 <= 1'b0;
+        else if (spr_new) h2 <= 1'b0;
+        else if (lo_en)   h2 <= 1'b1;
+    end
+    // An ODD edge falls inside a colour clock: the opening clock's first
+    // pixel and the closing clock's second are not in the window. And in
+    // the spr_new cycle of the opening clock Agnus already says "in"
+    // while the pixel before the window is still showing.
+    wire h_kill = (dw_start[0] && spr_hq == {1'b0, dw_start[8:1]} && !h2)
+                | (spr_new     && hpos   == {1'b0, dw_start[8:1]})
+                | (dw_stop[0]  && spr_hq == {1'b0, dw_stop[8:1]}  &&  h2);
+    wire win_pix = window & ~h_kill;
+
     // BRDRBLNK blanks the border instead of filling it with COLOR00 --
     // which is what a Workbench screen on an A600 looks like, and what
     // genlock needs. The colour table still produces colour 0; the
     // blank is a separate output, because on the real chip it is the
     // /ZD pin's business and not a colour.
-    assign blank = (brdrblnk & ~window) | ext_blanked;
+    assign blank = (brdrblnk & ~win_pix) | ext_blanked;
 
     // ---- /ZD, and what it carries ---------------------------------------------
     //
@@ -353,7 +416,7 @@ module denise8362 #(
     // meant.
     wire background = (index == 8'd0);
 
-    wire zd_zero = window ? background : ~brdntran;
+    wire zd_zero = win_pix ? background : ~brdntran;
 
     assign zd = (ECS == 0) ? 1'b0
               : zdclken    ? pix_en        // a clock for the genlock
