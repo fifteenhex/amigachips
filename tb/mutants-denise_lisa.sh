@@ -352,14 +352,14 @@ s = s.replace("    wire [TW-1:0] tap = TW\x27(7\x27(wide) * 7\x27d16 - 7\x27d1);
 '
 
 mutate "a wide sprite shows sixteen pixels" denise8362/denise_sprites.sv '
-s = s.replace("                    count <= 7\x27(wide) * 7\x27d16;",
-              "                    count <= 7\x27d16;")
+s = s.replace("count   <= 7\x27(wide) * 7\x27d16;", "count   <= 7\x27d16;")
 '
 
-mutate "a wide sprite shows the whole register however little was fetched" denise8362/denise_sprites.sv '
-s = s.replace("                    count <= 7\x27(wide) * 7\x27d16;",
-              "                    count <= 7\x27(WIDTH);")
-'
+# "A wide sprite shows the whole register however little was fetched"
+# (count = WIDTH) became an equivalent mutant with the holding registers:
+# the shifter is loaded whole from them and zeros follow the fetched
+# words, so the extra count shows nothing, and a new match no longer
+# waits for the count to run out.
 
 mutate "the sprite width is read from the bitplane field of FMODE" denise8362/denise_sprites.sv '
 s = s.replace("            unique case (fmode_s[3:2])", "            unique case (fmode_s[1:0])")
@@ -370,8 +370,8 @@ s = s.replace("                2\x27b11: wide = 3\x27d4;", "                2\x2
 '
 
 mutate "each word of a fetch overwrites the last" denise8362/denise_sprites.sv '
-s = s.replace("                    shift_a <= WIDTH\x27({shift_a, din});",
-              "                    shift_a <= WIDTH\x27(din);")
+s = s.replace("                    hold_a  <= WIDTH\x27({hold_a, din});",
+              "                    hold_a  <= WIDTH\x27(din);")
 '
 
 mutate "the sprites do not see FMODE at all" denise8362/denise_sprites.sv '

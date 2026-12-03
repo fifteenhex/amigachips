@@ -106,9 +106,20 @@ module denise_sprites #(
     wire [2:0] spr_n    = addr[5:3];
     wire [1:0] spr_r    = addr[2:1];
 
+    // hpos one clock ago: a match is taken on the clock it changes.
+    logic [8:0] hq;
+    always_ff @(posedge clk) hq <= hpos;
+
     for (genvar n = 0; n < 8; n++) begin : g_spr
         logic [8:0]  hstart;
         logic [WIDTH-1:0] shift_a, shift_b;
+        // THE HOLDING REGISTERS. DATA and DATB are written here, and an
+        // HSTART match copies them into the shifters, which then empty
+        // as they display. Writing straight into the shifters (as this
+        // did) left nothing to show at a second match on the same line --
+        // copper sprite reuse -- and made a CPU-written sprite (DMA off,
+        // DATA written once) show on one line instead of every line.
+        logic [WIDTH-1:0] hold_a, hold_b;
         // Words of this fetch assembled so far, per half.
         logic [2:0]       wc_a, wc_b;
         // Wide enough for 64 pixels on AGA, not just 16.
@@ -134,6 +145,9 @@ module denise_sprites #(
             end
         end
 
+        logic armed_q;
+        always_ff @(posedge clk) armed_q <= !rst && armed;
+
         // Armed by a write to DATA, disarmed by a write to CTL.
         always_ff @(posedge clk) begin
             if (rst)
@@ -148,6 +162,8 @@ module denise_sprites #(
             if (rst) begin
                 shift_a <= '0;
                 shift_b <= '0;
+                hold_a  <= '0;
+                hold_b  <= '0;
                 wc_a    <= 3'd0;
                 wc_b    <= 3'd0;
                 count   <= 7'd0;
@@ -158,11 +174,11 @@ module denise_sprites #(
                 // pixels, so it has to end up at the top of the
                 // shifter by the time the last word arrives.
                 if (wr_data) begin
-                    shift_a <= WIDTH'({shift_a, din});
+                    hold_a  <= WIDTH'({hold_a, din});
                     wc_a    <= (wc_a + 3'd1 >= wide) ? 3'd0 : wc_a + 3'd1;
                 end
                 if (wr_datb) begin
-                    shift_b <= WIDTH'({shift_b, din});
+                    hold_b  <= WIDTH'({hold_b, din});
                     wc_b    <= (wc_b + 3'd1 >= wide) ? 3'd0 : wc_b + 3'd1;
                 end
 
@@ -178,16 +194,26 @@ module denise_sprites #(
                 // colour-clock counter, which is what this did, put
                 // every sprite at twice its programmed position and
                 // made anything past lores pixel 454 unreachable.
-                if (armed && count == 7'd0 && !pend
+                // The match is taken once, on the clock hpos arrives at
+                // HSTART (or the sprite is armed while it is there) --
+                // not on every clock of that colour clock -- and
+                // a match while the shifter is still emptying restarts it
+                // from the holding registers, as the hardware does.
+                if (armed && !pend && (hpos != hq || !armed_q)
                     && hpos == {1'b0, hstart[8:1]}) begin
                     if (hstart[0])
                         // Half a clock later. The next pixel starts it.
                         pend <= 1'b1;
-                    else
-                        count <= 7'(wide) * 7'd16;
+                    else begin
+                        count   <= 7'(wide) * 7'd16;
+                        shift_a <= hold_a;
+                        shift_b <= hold_b;
+                    end
                 end else if (pend && pix_en) begin
-                    pend  <= 1'b0;
-                    count <= 7'(wide) * 7'd16;
+                    pend    <= 1'b0;
+                    count   <= 7'(wide) * 7'd16;
+                    shift_a <= hold_a;
+                    shift_b <= hold_b;
                 end else if (pix_en && count != 7'd0) begin
                     shift_a <= {shift_a[WIDTH-2:0], 1'b0};
                     shift_b <= {shift_b[WIDTH-2:0], 1'b0};

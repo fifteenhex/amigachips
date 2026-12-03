@@ -29,15 +29,17 @@ s = s.replace("""            else if (wr_ctl)
 '
 
 mutate "sprites display without being armed" denise8362/denise_sprites.sv '
-s = s.replace("""                if (armed && count == 7\x27d0 && !pend
-                    && hpos == {1\x27b0, hstart[8:1]}) begin""",
-"""                if (count == 7\x27d0 && !pend
-                    && hpos == {1\x27b0, hstart[8:1]}) begin""")
+s = s.replace("                if (armed && !pend && (hpos != hq || !armed_q)",
+              "                if (!pend && (hpos != hq || !armed_q)")
 '
 
 mutate "sprites are 15 pixels wide" denise8362/denise_sprites.sv '
-s = s.replace("                    count <= 7\x27(wide) * 7\x27d16;",
-              "                    count <= 7\x27(wide) * 7\x27d16 - 7\x27d1;")
+s = s.replace("""                    pend    <= 1\x27b0;
+                    count   <= 7\x27(wide) * 7\x27d16;""", """                    pend    <= 1\x27b0;
+                    count   <= 7\x27(wide) * 7\x27d16 - 7\x27d1;""")
+s = s.replace("""                    else begin
+                        count   <= 7\x27(wide) * 7\x27d16;""", """                    else begin
+                        count   <= 7\x27(wide) * 7\x27d16 - 7\x27d1;""")
 '
 
 mutate "HSTART ignores its low bit from SPRnCTL" denise8362/denise_sprites.sv '
@@ -51,19 +53,19 @@ s = s.replace("            assign attach[n/2] = att;", "            assign attac
 
 mutate "sprite data planes swapped" denise8362/denise_sprites.sv '
 s = s.replace("""                if (wr_data) begin
-                    shift_a <= WIDTH\x27({shift_a, din});
+                    hold_a  <= WIDTH\x27({hold_a, din});
                     wc_a    <= (wc_a + 3\x27d1 >= wide) ? 3\x27d0 : wc_a + 3\x27d1;
                 end
                 if (wr_datb) begin
-                    shift_b <= WIDTH\x27({shift_b, din});
+                    hold_b  <= WIDTH\x27({hold_b, din});
                     wc_b    <= (wc_b + 3\x27d1 >= wide) ? 3\x27d0 : wc_b + 3\x27d1;
                 end""",
 """                if (wr_data) begin
-                    shift_b <= WIDTH\x27({shift_b, din});
+                    hold_b  <= WIDTH\x27({hold_b, din});
                     wc_b    <= (wc_b + 3\x27d1 >= wide) ? 3\x27d0 : wc_b + 3\x27d1;
                 end
                 if (wr_datb) begin
-                    shift_a <= WIDTH\x27({shift_a, din});
+                    hold_a  <= WIDTH\x27({hold_a, din});
                     wc_a    <= (wc_a + 3\x27d1 >= wide) ? 3\x27d0 : wc_a + 3\x27d1;
                 end""")
 '
@@ -115,18 +117,23 @@ mutate "an odd HSTART starts the sprite half a clock early" denise8362/denise_sp
 s = s.replace("""                    if (hstart[0])
                         // Half a clock later. The next pixel starts it.
                         pend <= 1\x27b1;
-                    else
-                        count <= 7\x27(wide) * 7\x27d16;""",
-"""                    count <= 7\x27(wide) * 7\x27d16;""")
+                    else begin""",
+"""                    begin""")
 '
 
 mutate "the odd pixel never arrives" denise8362/denise_sprites.sv '
-s = s.replace("""                end else if (pend && pix_en) begin
-                    pend  <= 1\x27b0;
-                    count <= 7\x27(wide) * 7\x27d16;""",
-"""                end else if (1\x27b0) begin
-                    pend  <= 1\x27b0;
-                    count <= 7\x27(wide) * 7\x27d16;""")
+s = s.replace("                end else if (pend && pix_en) begin",
+              "                end else if (1\x27b0) begin")
+'
+
+mutate "DATA is written straight into the shifter: no holding register" denise8362/denise_sprites.sv '
+s = s.replace("                    hold_a  <= WIDTH\x27({hold_a, din});", "                    hold_a  <= WIDTH\x27({hold_a, din});\n                    shift_a <= WIDTH\x27({shift_a, din});")
+s = s.replace("""                        count   <= 7\x27(wide) * 7\x27d16;
+                        shift_a <= hold_a;""", """                        count   <= 7\x27(wide) * 7\x27d16;""")
+'
+
+mutate "a match retriggers on every clock of the colour clock" denise8362/denise_sprites.sv '
+s = s.replace("                if (armed && !pend && (hpos != hq || !armed_q)", "                if (armed && !pend")
 '
 
 mut_summary

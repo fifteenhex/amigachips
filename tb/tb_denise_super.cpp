@@ -210,9 +210,11 @@ int main(int argc, char **argv) {
     // SPR0CTL would disarm it, but a sprite already DISPLAYING keeps
     // going for its sixteen pixels -- arming is the trigger, not a
     // gate, which is the real chip's behaviour and is checked in
-    // tb_denise_sprites. Loading transparent data is the way to make it
-    // show nothing now.
-    wrb(0x144, 0x0000);                  // SPR0DATA = transparent
+    // tb_denise_sprites. And a DATA write goes to the holding register,
+    // not into the shifter it is emptying, so the way to have nothing
+    // showing is to let those sixteen pixels go by.
+    for (int i = 0; i < 16; i++) (void)pixel();
+    wr_plane(0, 0xFFFF);                 // and a playfield to keep out
     ck16("and the playfield is still absent from the border",
          pixel(), 0x123);
 

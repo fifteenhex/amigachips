@@ -239,6 +239,35 @@ int main(int argc, char **argv) {
             on, 16);
     }
 
+    // ---- THE HOLDING REGISTERS ---------------------------------------------
+    //
+    // DATA and DATB are holding registers: an HSTART match COPIES them to
+    // the shifters. So a second match on the same line -- the copper
+    // moving HSTART on -- shows the same data again, and a sprite whose
+    // DATA was written once by the CPU shows at every match.
+    printf("\nthe holding registers\n");
+    reset_chip();
+    arm(0, 50, 0x8001, 0x0000);
+    set_hpos(50);
+    ckx("the first match shows the data", top->sprdat & 0x3, 0x1);
+    for (int i = 0; i < 16; i++) (void)next_pixel();
+    ckx("and the sprite has finished", top->sprdat & 0x3, 0x0);
+    wr_pos(0, (uint16_t)(120 >> 1));    // the copper moves HSTART on
+    set_hpos(120);
+    ckx("a second match on the line shows it again", top->sprdat & 0x3, 0x1);
+    int last = 0;
+    for (int i = 0; i < 16; i++) last = next_pixel();
+    ckx("all sixteen pixels of it", last & 0x3, 0x1);
+    // A DATA write while the sprite is showing goes to the holding
+    // register and leaves the pixels on the way out alone.
+    reset_chip();
+    arm(0, 50, 0xFFFF, 0x0000);
+    set_hpos(50);
+    (void)next_pixel();
+    wr_data(0, 0x0000);
+    ckx("a DATA write mid-sprite does not change what is showing",
+        top->sprdat & 0x3, 0x1);
+
     printf("\n%s: %d failure(s)\n", fails ? "FAILED" : "passed", fails);
     delete top;
     return fails ? 1 : 0;
