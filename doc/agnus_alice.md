@@ -164,10 +164,11 @@ Workbench screen and a CD32 eight-plane screen at eight clocks a slot:
 no overruns, and every word the memory's own. Default 0: the chip as it
 is.
 
-A gap the wide sprite test found, recorded rather than fixed:
-`agnus_sprdma` fetches a wide sprite's POS and CTL a word each, where an
-AGA wide sprite takes a whole fetch unit for each, so its data pointer is
-not aligned to the fetch width.
+A gap the wide sprite test found, since fixed (e408aac): `agnus_sprdma`
+fetched a wide sprite's POS and CTL a word each, where an AGA wide sprite
+takes a whole fetch unit for each, so its data pointer was not aligned to
+the fetch width. Every fetch is now as wide as FMODE says, control words
+included; see the FMODE notes above and `agnus_sprdma.sv`.
 
 ## The defect this chip's testbench found
 
