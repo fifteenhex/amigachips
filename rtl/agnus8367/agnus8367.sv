@@ -443,7 +443,7 @@ module agnus8367 #(
     // ---- the copper ------------------------------------------------------------
     logic [20:1] cop_dma_addr;
 
-    agnus_copper u_copper (
+    agnus_copper #(.ECS(ECS)) u_copper (
         .clk(clk), .rst(rst),
         .we(reg_we), .addr(reg_addr), .din(reg_din),
         .dma_ena(1'b1),           // gated by the allocator's COPEN

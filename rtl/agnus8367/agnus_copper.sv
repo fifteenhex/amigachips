@@ -39,11 +39,22 @@
 // copper lists that hang.
 //
 // CDANG, COPCON bit 1, is "copper danger": the copper may normally only
-// write registers from $080 upwards, and with CDANG it may also write
-// $040..$07E -- the blitter. Registers below $040 are never writable by
-// the copper. Without this restriction a stray copper list could
-// reprogram the DMA controller or the interrupt mask, which is exactly
-// what the restriction exists to prevent.
+// write registers from $080 upwards. With CDANG an OCS Agnus may also
+// write $040..$07E -- the blitter -- and an ECS or AGA one may write
+// everything (minimig's agnus_copper.v, "ECS/OCS CDANG behaviour").
+//
+// A MOVE TO A REGISTER IT MAY NOT WRITE HALTS THE COPPER until the next
+// COPJMP strobe or the next vertical blank; it does not skip the move
+// and carry on. That is the restriction's whole point: a list that has
+// gone wrong -- a pointer into memory that is not a copper list --
+// stops at its first illegal move instead of executing whatever words
+// follow. Zool 2 AGA points the copper at a list in fast RAM, which
+// Alice reads as chip RAM garbage; carrying on past the first illegal
+// move reached a write of BPLCON0 with ERSY set, which holds the beam
+// counters for a genlock that is not there, and no vertical blank ever
+// came again. minimig halts too ("when an illegal register is loaded
+// by MOVE, the copper must halt until the next strobe or vertical
+// blank").
 //
 // THE RESOLUTION LIMITS ARE REAL. The beam position is compared as
 // {vpos[7:0], hpos[7:0]} -- the horizontal counter is already in colour
@@ -62,7 +73,10 @@
 
 `default_nettype none
 
-module agnus_copper (
+module agnus_copper #(
+    // 0 = OCS: CDANG opens $040..$07E. 1 = ECS or AGA: CDANG opens all.
+    parameter int ECS = 0
+) (
     input  var logic         clk,
     input  var logic         rst,
 
@@ -134,7 +148,8 @@ module agnus_copper (
         ST_EXEC,       // decide what it was
         ST_WAIT,       // hold until the beam arrives
         ST_WAKE,       // the cycle a finished WAIT costs before the next fetch
-        ST_SKIPPED     // throw away the next instruction
+        ST_SKIPPED,    // throw away the next instruction
+        ST_HALT        // an illegal MOVE: wait for COPJMP or vertical blank
     } state_t;
 
     state_t state;
@@ -162,12 +177,12 @@ module agnus_copper (
 
     // ---- CDANG -------------------------------------------------------------
     //
-    // $080 and above always; $040..$07E only with CDANG; never below
-    // $040. The addresses here are word addresses (bits 8..1), so $040
-    // is 8'h20 and $080 is 8'h40.
+    // $080 and above always; with CDANG, $040 and above on OCS and
+    // everything on ECS. The addresses here are word addresses (bits
+    // 8..1), so $040 is 8'h20 and $080 is 8'h40.
     wire [8:1] move_dest = ir1[8:1];
     wire       dest_ok   = (move_dest >= 8'h40)
-                         | (cdang & (move_dest >= 8'h20));
+                         | (cdang & ((ECS != 0) | (move_dest >= 8'h20)));
 
     always_ff @(posedge clk) begin
         if (rst) begin
@@ -228,13 +243,16 @@ module agnus_copper (
                             state     <= ST_FETCH1;
                         end else if (!ir1[0]) begin
                             // MOVE. The write happens unless CDANG
-                            // forbids the destination.
+                            // forbids the destination, and then the
+                            // copper halts.
                             if (dest_ok) begin
                                 cop_we   <= 1'b1;
                                 cop_addr <= move_dest;
                                 cop_data <= dma_data;
+                                state    <= ST_FETCH1;
+                            end else begin
+                                state    <= ST_HALT;
                             end
-                            state <= ST_FETCH1;
                         end else if (!dma_data[0]) begin
                             // WAIT. Latch the mask and hold.
                             wait_mask <= mask;
@@ -278,6 +296,8 @@ module agnus_copper (
                         state   <= ST_FETCH1;
                     end
                 end
+
+                ST_HALT: dma_req <= 1'b0;
 
                 default: state <= ST_FETCH1;
 

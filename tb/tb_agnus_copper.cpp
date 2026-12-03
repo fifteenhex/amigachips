@@ -8,11 +8,13 @@
 // the corners:
 //
 //   * CDANG. The copper may normally write only $080 and up; with CDANG
-//     it may also write $040..$07E, and NEVER below $040. That
-//     restriction is what stops a stray copper list reprogramming the
-//     DMA controller or the interrupt mask, so a core that ignores it
-//     will happily run a list that bricks the machine -- and will look
-//     more permissive, not broken.
+//     an OCS Agnus may also write $040..$07E, and NEVER below $040 (ECS
+//     and AGA: everything, tb_agnus_copper_ecs.cpp). A MOVE it may not
+//     make HALTS the copper until COPJMP or vertical blank. That is what
+//     stops a stray copper list reprogramming the DMA controller or the
+//     interrupt mask, so a core that ignores it will happily run a list
+//     that bricks the machine -- and will look more permissive, not
+//     broken.
 //   * BFD, bit 15 of a WAIT's second word, means "blitter finished
 //     DISABLE": with it CLEAR the wait also requires the blitter to be
 //     idle. The sense is the opposite of what the name suggests and is a
@@ -147,42 +149,55 @@ int main(int argc, char **argv) {
     wr(A_COPCON, 0x0000);               // CDANG clear
     // $096 is DMACON, and it is ABOVE $080 -- so the copper may write
     // it, which is how a list turns bitplane DMA on and off mid-screen.
-    // The register that is never writable has to be one below $040;
-    // $02A is VPOS.
     load_list({MOVE1(0x180), 0x111,     // allowed
+               MOVE1(0x096), 0x8100,    // allowed
                MOVE1(0x040), 0x222,     // BLTCON0 -- needs CDANG
-               MOVE1(0x02A), 0x333,     // VPOS -- never allowed
+               MOVE1(0x182), 0x555,     // after an illegal move: never
                WAIT1(255, 0x7F), WAIT2(0x7F, 0x7F, true)});
     run(80);
-    bool wrote_180 = false, wrote_040 = false, wrote_02a = false;
-    for (auto &w : writes) {
-        if (w.first == (0x180 >> 1)) wrote_180 = true;
-        if (w.first == (0x040 >> 1)) wrote_040 = true;
-        if (w.first == (0x02A >> 1)) wrote_02a = true;
-    }
-    ck("a write to $180 is allowed", wrote_180);
-    ck("a write to $040 is refused without CDANG", !wrote_040);
-    ck("and $02A is refused too", !wrote_02a);
+    auto wrote = [](int reg) {
+        for (auto &w : writes) if (w.first == (reg >> 1)) return true;
+        return false;
+    };
+    ck("a write to $180 is allowed", wrote(0x180));
+    ck("and DMACON at $096", wrote(0x096));
+    ck("a write to $040 is refused without CDANG", !wrote(0x040));
+    // AN ILLEGAL MOVE HALTS THE COPPER (minimig: "the copper must halt
+    // until the next strobe or vertical blank"). Skipping the move and
+    // carrying on is what let a list pointing at garbage set ERSY and
+    // freeze the beam (Zool 2 AGA).
+    ck("and the copper halts there: the next MOVE never happens",
+       !wrote(0x182));
+    ck("asking for no more slots", !top->dma_req);
 
-    // With CDANG, $040 is allowed but $096 still is not.
+    // Halted, it stays halted -- until COPJMP1, which starts the list
+    // again from the top.
+    writes.clear();
+    run(80);
+    ck("still halted 80 clocks later", writes.empty());
+    wr(A_COPJMP1, 0x0000);
+    run(80);
+    ck("COPJMP1 restarts a halted copper", wrote(0x180));
+    ck("which halts again at the same move", !wrote(0x182));
+
+    // ...and the start of vertical blank restarts it too.
+    writes.clear();
+    top->vblank_start = 1; clk1(); top->vblank_start = 0;
+    run(80);
+    ck("vertical blank restarts a halted copper", wrote(0x180));
+
+    // With CDANG an OCS Agnus may write $040 and up, and $02A (VPOS)
+    // is still refused -- and halts.
     reset_chip();
     wr(A_COPCON, 0x0002);               // CDANG set
     load_list({MOVE1(0x040), 0x222,
                MOVE1(0x02A), 0x333,
-               MOVE1(0x096), 0x444,
+               MOVE1(0x180), 0x444,
                WAIT1(255, 0x7F), WAIT2(0x7F, 0x7F, true)});
     run(80);
-    wrote_040 = wrote_02a = false;
-    bool wrote_096 = false;
-    for (auto &w : writes) {
-        if (w.first == (0x040 >> 1)) wrote_040 = true;
-        if (w.first == (0x02A >> 1)) wrote_02a = true;
-        if (w.first == (0x096 >> 1)) wrote_096 = true;
-    }
-    ck("with CDANG, $040 is allowed", wrote_040);
-    ck("but $02A is still refused -- nothing below $040 ever is",
-       !wrote_02a);
-    ck("and DMACON at $096 is allowed either way", wrote_096);
+    ck("with CDANG, $040 is allowed", wrote(0x040));
+    ck("but on OCS $02A is still refused", !wrote(0x02A));
+    ck("and halts the copper", !wrote(0x180));
 
     // A FINISHED WAIT COSTS A SLOT. The copper wakes in its next slot
     // and only then fetches, so from the beam arriving to the next

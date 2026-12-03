@@ -41,7 +41,7 @@ BLOCKS := cia8520 cia8520_bus gary5719 \
           denise_bitplanes denise_sprites denise_priority \
           denise_collision denise_colortable denise_mouse denise8362 \
           denise_super denise_lisa denise_burst denise_opts \
-          agnus_beam agnus_copper agnus_blitter agnus_dma \
+          agnus_beam agnus_copper agnus_copper_ecs agnus_blitter agnus_dma \
           agnus_bpldma agnus_ptrdma agnus_sprdma \
           agnus8367 agnus_fat agnus_ecs agnus_alice agnus_alice_wide \
           kbd6570 gayle gayle_a600 gayle_pcmcia akiko akiko_mem akiko_io akiko_decode akiko_cd akiko_i2s ramsey dmac dmac_a3000 fatgary amber buster superbuster bridgette bridgette_8242 budgie budgie_clocks budgie_xbus
@@ -87,6 +87,10 @@ SRC_dmac_a3000    := rtl/dmac/dmac_a3000.sv $(SRC_dmac)
 
 SRC_agnus_beam    := rtl/agnus8367/agnus_beam.sv
 SRC_agnus_copper  := rtl/agnus8367/agnus_copper.sv
+# The copper again, as ECS and AGA build it: CDANG opens every register.
+SRC_agnus_copper_ecs := $(SRC_agnus_copper)
+TOP_agnus_copper_ecs := agnus_copper
+GFLAGS_agnus_copper_ecs := -GECS=1
 SRC_agnus_blitter := rtl/agnus8367/agnus_blitter.sv
 SRC_agnus_dma     := rtl/agnus8367/agnus_dma.sv
 SRC_agnus_bpldma  := rtl/agnus8367/agnus_bpldma.sv

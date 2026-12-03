@@ -13,18 +13,28 @@ mut_init
 
 mutate "CDANG ignored: the copper may write anything" agnus8367/agnus_copper.sv '
 s = s.replace("""    wire       dest_ok   = (move_dest >= 8\x27h40)
-                         | (cdang & (move_dest >= 8\x27h20));""",
+                         | (cdang & ((ECS != 0) | (move_dest >= 8\x27h20)));""",
 """    wire       dest_ok   = 1\x27b1;""")
 '
 
 mutate "CDANG always on" agnus8367/agnus_copper.sv '
-s = s.replace("                         | (cdang & (move_dest >= 8\x27h20));",
-              "                         | (move_dest >= 8\x27h20);")
+s = s.replace("                         | (cdang & ((ECS != 0) | (move_dest >= 8\x27h20)));",
+              "                         | ((ECS != 0) | (move_dest >= 8\x27h20));")
 '
 
-mutate "the copper may write below $040 with CDANG" agnus8367/agnus_copper.sv '
-s = s.replace("                         | (cdang & (move_dest >= 8\x27h20));",
+mutate "the copper may write below \$040 with CDANG on OCS" agnus8367/agnus_copper.sv '
+s = s.replace("                         | (cdang & ((ECS != 0) | (move_dest >= 8\x27h20)));",
               "                         | cdang;")
+'
+
+mutate "an illegal MOVE is skipped instead of halting the copper" agnus8367/agnus_copper.sv '
+s = s.replace("                                state    <= ST_HALT;",
+              "                                state    <= ST_FETCH1;")
+'
+
+mutate "a halted copper keeps asking for slots" agnus8367/agnus_copper.sv '
+s = s.replace("                ST_HALT: dma_req <= 1\x27b0;",
+              "                ST_HALT: dma_req <= 1\x27b1;")
 '
 
 mutate "BFD sense inverted" agnus8367/agnus_copper.sv '
