@@ -148,12 +148,15 @@ module denise8362 #(
         .bplcon0_out(bplcon0_out)
     );
 
+    // The sprite pixel enable: see SPRES below, where it is made.
+    logic spr_en;
+
     // 64-bit shifters on AGA, where FMODE can make a sprite fetch
     // four words; sixteen on every earlier part, which has no FMODE.
     denise_sprites #(.WIDTH((AGA != 0) ? 64 : 16)) u_spr (
         .clk(clk), .rst(rst),
         .addr(addr), .we(we), .din(din),
-        .pix_en(pix_en), .hpos(hpos),
+        .pix_en(spr_en), .hpos(hpos),
         .sprdat(sprdat), .attach(attach), .active(spr_active)
     );
 
@@ -280,6 +283,48 @@ module denise8362 #(
     // on, for the same reason as SHRES -- the pixel rate comes from
     // outside this chip.
     assign spres = (AGA != 0) ? bplcon3[7:6] : 2'd0;
+
+    // A SPRITE IS LORES WHATEVER THE PLAYFIELD IS: sixteen 140 ns pixels
+    // on every part, and on AGA unless SPRES says otherwise (00 is the
+    // ECS behaviour: lores, or hires on a super-hires screen). Shifting the
+    // sprites on the playfield's pixel enable drew them half as wide on
+    // a hires screen and a quarter on super-hires -- Lemmings' 32-pixel
+    // pointer, two attached pairs side by side, came out as two 8-pixel
+    // halves with a gap between them. So the playfield's enable is
+    // divided down: count its pulses within each colour clock (hpos
+    // steps once a clock) and keep one in `ratio`.
+    wire [1:0] pf_res  = shres ? 2'd3 : hires ? 2'd2 : 2'd1;   // as SPRES codes
+    wire [1:0] spr_res = (spres != 2'd0) ? spres : (shres ? 2'd2 : 2'd1);
+    // pulses a clock: lores 2, hires 4, super-hires 8; the ratio is the
+    // playfield's over the sprites', and a sprite faster than the
+    // playfield (which no mode asks for) runs at the playfield's rate.
+    wire [1:0] sh = (pf_res > spr_res) ? 2'(pf_res - spr_res) : 2'd0;
+    // When sprites run slower than the playfield, the first sprite pixel
+    // of a clock is the clock itself (spr_new) rather than its first
+    // playfield pulse: a sprite STARTS on the clock hpos reaches HSTART,
+    // so the one ending beside it has to take its last step then too, or
+    // two sprites drawn side by side get a hires-pixel seam (Lemmings'
+    // pointer). After that, the playfield pulses of the clock are counted
+    // (spr_kk, the one in the spr_new cycle being 0) and every `1 << sh`th
+    // is a sprite pixel. At the playfield's own rate nothing changes.
+    logic [8:0] spr_hq;
+    logic [2:0] spr_k;
+    wire        spr_new = (hpos != spr_hq);
+    wire [2:0]  spr_kk  = spr_new ? 3'd0 : spr_k;
+    always_ff @(posedge clk) begin
+        if (rst) begin
+            spr_hq <= '0;
+            spr_k  <= 3'd0;
+        end else if (spr_new) begin
+            spr_hq <= hpos;
+            spr_k  <= pix_en ? 3'd1 : 3'd0;
+        end else if (pix_en) begin
+            spr_k  <= spr_k + 3'd1;
+        end
+    end
+    assign spr_en = (sh == 2'd0) ? pix_en
+                  : spr_new | (pix_en & (spr_kk != 3'd0)
+                               & ((spr_kk & ((3'd1 << sh) - 3'd1)) == 3'd0));
 
     // BRDRBLNK blanks the border instead of filling it with COLOR00 --
     // which is what a Workbench screen on an A600 looks like, and what

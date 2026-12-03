@@ -433,4 +433,21 @@ mutate "AGA scroll: BPLCON1 high byte not stored" denise8362/denise_bitplanes.sv
 s = s.replace("            if (wr_bplcon1) bplcon1 <= (PLANES >= 8) ? din : {8\x27d0, din[7:0]};", "            if (wr_bplcon1) bplcon1 <= {8\x27d0, din[7:0]};")
 '
 
+mutate "sprites shift at the playfield rate" denise8362/denise8362.sv '
+s = s.replace("    assign spr_en = (sh == 2\x27d0) ? pix_en", "    assign spr_en = 1\x27b1 ? pix_en")
+'
+
+mutate "SPRES is ignored" denise8362/denise8362.sv '
+s = s.replace("    wire [1:0] spr_res = (spres != 2\x27d0) ? spres : (shres ? 2\x27d2 : 2\x27d1);",
+              "    wire [1:0] spr_res = (shres ? 2\x27d2 : 2\x27d1);")
+'
+
+mutate "the second sprite pixel of a clock comes a playfield pulse early" denise8362/denise8362.sv '
+s = s.replace("((spr_kk & ((3\x27d1 << sh) - 3\x27d1)) == 3\x27d0)", "(spr_kk[0] == 1\x27b1)")
+'
+
+mutate "a clock does not start a sprite pixel" denise8362/denise8362.sv '
+s = s.replace("                  : spr_new | (pix_en & (spr_kk != 3\x27d0)", "                  : (pix_en & (spr_kk != 3\x27d0)")
+'
+
 mut_summary

@@ -916,6 +916,32 @@ int main(int argc, char **argv) {
         int on = 0;
         while (on < 100 && pixel24() == 0xFF0000) on++;
         ckx("sixteen pixels and then it stops", on, 16);
+
+        // A SPRITE IS LORES ON A HIRES SCREEN: with SPRES 00 its sixteen
+        // pixels are 140 ns each whatever the playfield is, so on a hires
+        // playfield the same sprite covers THIRTY-TWO pixels. Shifting
+        // it at the playfield's rate drew it half as wide (Lemmings).
+        // The beam moves on as it would -- a clock every four hires
+        // pixels -- because a sprite pixel is half a clock.
+        auto hires_run = [&](uint16_t con3) {
+            wr(A_BPLCON3, con3);
+            wr(A_BPLCON0, 0x8000);           // hires, no planes
+            top->hpos = 0x1FF; top->eval();
+            wrb(0x142, 0x0000);
+            wrb(0x146, 0x0000);
+            wrb(0x144, 0xFFFF);              // arms it
+            int h = 0x01F, n = 0, run = 0;
+            for (int k = 0; k < 400; k++) {
+                if (k % 4 == 0) { top->hpos = ++h; top->eval(); }
+                if (pixel24() == 0xFF0000) n++; else if (n) break;
+            }
+            (void)run;
+            return n;
+        };
+        ckx("on a hires screen it covers thirty-two pixels", hires_run(0x0C00), 32);
+        ckx("with SPRES = hires it is sixteen", hires_run(0x0C80), 16);
+        wr(A_BPLCON3, 0x0C00);
+        wr(A_BPLCON0, 0x0000);
         // Fresh data, with the beam nowhere near HSTART. The sprite is
         // armed and loaded and must still show nothing.
         wrb(0x144, 0xFFFF);
