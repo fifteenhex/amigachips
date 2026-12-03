@@ -261,6 +261,35 @@ int main(int argc, char **argv) {
     line(51, false, false, 0xAAAA, 0x5555);
     ckx("and the sprite did not start: VSTOP won", n_writes, 0);
 
+    // ---- a multiplexed sprite whose VSTART is the last one's VSTOP -----------
+    //
+    // The VSTOP line fetches the next entry's POS and CTL, so a VSTART of
+    // that same line arrives after the line's start was compared. The
+    // hardware compares continuously (WinUAE sprstartstop on every POS
+    // and CTL write), so the next entry starts on the following line.
+    // Comparing only at line start lost it for the whole frame.
+    printf("\na multiplexed sprite whose VSTART is the last one's VSTOP\n");
+    reset_chip();
+    top->dma_ena = 1; top->eval();
+    line(25, true, true, (uint16_t)(30 << 8), (uint16_t)(40 << 8));
+    line(30, false, false, 0xAAAA, 0x5555);
+    // VSTOP 40: the next entry, VSTART 40 and VSTOP 45.
+    line(40, false, false, (uint16_t)(40 << 8), (uint16_t)(45 << 8));
+    clear_writes();
+    line(41, false, false, 0xBBBB, 0x6666);
+    ckx("it starts on the next line: two data words", n_writes, 2);
+    ck("as data, not position", w_data >= 0 && w_pos < 0);
+    // ...and a list entry with VSTART = VSTOP still never starts, even
+    // when it arrives this way.
+    reset_chip();
+    top->dma_ena = 1; top->eval();
+    line(25, true, true, (uint16_t)(30 << 8), (uint16_t)(40 << 8));
+    line(30, false, false, 0xAAAA, 0x5555);
+    line(40, false, false, (uint16_t)(40 << 8), (uint16_t)(40 << 8));
+    clear_writes();
+    line(41, false, false, 0xBBBB, 0x6666);
+    ckx("but one with VSTART = VSTOP = that line does not", n_writes, 0);
+
     // ---- the ninth bits ------------------------------------------------------
     //
     // A sprite's vertical position is nine bits and SPRxPOS holds eight

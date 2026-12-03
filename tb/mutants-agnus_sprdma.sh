@@ -230,4 +230,12 @@ s = s.replace("    assign dma_more = ack_any & (sub[ack_n] > 3\x27d1);",
               "    assign dma_more = ack_any & (sub[0] > 3\x27d1);")
 '
 
+mutate "a VSTART that arrives during its own line is never seen" agnus8367/agnus_sprdma.sv '
+s = s.replace("            else if (vprev == vstart[n] && vprev != vstop[n])", "            else if (1\x27b0)")
+'
+
+mutate "a mid-line VSTART starts a sprite whose VSTOP is the same line" agnus8367/agnus_sprdma.sv '
+s = s.replace("            else if (vprev == vstart[n] && vprev != vstop[n])", "            else if (vprev == vstart[n])")
+'
+
 mut_summary

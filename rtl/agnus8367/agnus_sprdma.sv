@@ -125,6 +125,14 @@ module agnus_sprdma (
     // of them arrives.
     logic [7:0] next_active;
     logic [7:0] next_ctl;
+    // The line that has just ended. A VSTART that names it arrived
+    // DURING it -- in the control words fetched at the previous sprite's
+    // VSTOP, or from a copper or CPU write -- after this line's start had
+    // already been compared. The hardware compares continuously (WinUAE
+    // sprstartstop on every POS/CTL write), so such a sprite starts on
+    // the next line; comparing only at line start, a multiplexed sprite
+    // whose VSTART is the previous one's VSTOP never started at all.
+    logic [8:0] vprev;
 
     always_comb begin
         for (int n = 0; n < 8; n++) begin
@@ -133,6 +141,8 @@ module agnus_sprdma (
             if (vblank || vpos == vstop[n])
                 next_active[n] = 1'b0;
             else if (vpos == vstart[n])
+                next_active[n] = 1'b1;
+            else if (vprev == vstart[n] && vprev != vstop[n])
                 next_active[n] = 1'b1;
             else
                 next_active[n] = active[n];
@@ -150,6 +160,7 @@ module agnus_sprdma (
         if (rst) begin
             active   <= 8'h00;
             ctl_line <= 8'h00;
+            vprev    <= 9'h1FF;
             for (int n = 0; n < 8; n++) begin
                 vstart[n] <= 9'd0;
                 vstop[n]  <= 9'd0;
@@ -160,6 +171,7 @@ module agnus_sprdma (
             if (line_start) begin
                 active   <= next_active;
                 ctl_line <= next_ctl;
+                vprev    <= vpos;
                 for (int n = 0; n < 8; n++) begin
                     words[n] <= (dma_ena && (next_ctl[n] || next_active[n]))
                               ? 2'd2 : 2'd0;
