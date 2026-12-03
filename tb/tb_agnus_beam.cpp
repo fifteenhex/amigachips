@@ -90,7 +90,26 @@ int main(int argc, char **argv) {
     Verilated::commandArgs(argc, argv);
     top = new Vagnus_beam;
 
-    printf("PAL: 227 colour clocks by 312 lines\n");
+    // VERTICAL BLANK ENDS AT LINE 26 ON PAL AND 21 ON NTSC (WinUAE
+    // include/custom.h, minimig agnus_beamcounter.v). One value for both
+    // kept NTSC's lines 21..25 blank, sprites included.
+    printf("vertical blank: 26 lines on PAL, 21 on NTSC\n");
+    for (int ntsc = 0; ntsc <= 1; ntsc++) {
+        reset_chip(ntsc, false);
+        int first_open = -1, vblend_line = -1;
+        for (int i = 0; i < 227 * 40 && first_open < 0; i++) {
+            colour();
+            if (top->vblend && vblend_line < 0) vblend_line = top->vpos;
+            if (top->vpos < 40 && !top->vblank) first_open = top->vpos;
+        }
+        ckint(ntsc ? "NTSC: the first line out of vertical blank is 21"
+                   : "PAL: the first line out of vertical blank is 26",
+              first_open, ntsc ? 21 : 26);
+        ckint(ntsc ? "and vblend marks line 20" : "and vblend marks line 25",
+              vblend_line, ntsc ? 20 : 25);
+    }
+
+    printf("\nPAL: 227 colour clocks by 312 lines\n");
     reset_chip(false, false);
     // One line.
     int n = 0;

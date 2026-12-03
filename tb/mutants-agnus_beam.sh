@@ -259,4 +259,9 @@ mutate "the hold is never reported" agnus8367/agnus_beam.sv '
 s = s.replace("    assign held = h_held;", "    assign held = 1\x27b0;")
 '
 
+mutate "NTSC vertical blank is as long as PAL's" agnus8367/agnus_beam.sv '
+s = s.replace("    wire [10:0] vbl_end_fixed = pal_mode ? 11\x27(VBLANK_END) : 11\x27(VBLANK_END_NTSC);",
+              "    wire [10:0] vbl_end_fixed = 11\x27(VBLANK_END);")
+'
+
 mut_summary

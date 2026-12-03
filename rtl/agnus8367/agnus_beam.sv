@@ -69,7 +69,12 @@ module agnus_beam #(
     parameter int VSYNC_START = 2,
     parameter int VSYNC_END   = 5,
     parameter int HBLANK_END  = 54,     // display can start after this
-    parameter int VBLANK_END  = 26
+    // The first line after vertical blank: 26 on PAL and 21 on NTSC
+    // (WinUAE include/custom.h, minimig agnus_beamcounter.v). One value
+    // for both lost NTSC's lines 21..25 to the blank -- sprites there and
+    // a late sprite list reload, for every game that switches to 60 Hz.
+    parameter int VBLANK_END  = 26,
+    parameter int VBLANK_END_NTSC = 21
 ) (
     input  var logic        clk,
     input  var logic        rst,
@@ -637,13 +642,14 @@ module agnus_beam #(
     wire       vser     = (h >= (hs_start - hs_width)) & (h < hs_start);
 
     assign csync = (hsync | vsync) & ~vser;
+    wire [10:0] vbl_end_fixed = pal_mode ? 11'(VBLANK_END) : 11'(VBLANK_END_NTSC);
     wire [10:0] vbl_last = (varbeamen && varvben) ? (vbstop - 11'd1)
-                                                 : 11'(VBLANK_END - 1);
+                                                 : (vbl_end_fixed - 11'd1);
 
     assign vblend = (v == vbl_last);
 
     assign hblank = varbeamen             ? hblank_prog : (h < 9'(HBLANK_END));
-    assign vblank = (varbeamen && varvben) ? vblank_prog : (v < 11'(VBLANK_END));
+    assign vblank = (varbeamen && varvben) ? vblank_prog : (v < vbl_end_fixed);
 
     // ---- reads ---------------------------------------------------------------
     //
