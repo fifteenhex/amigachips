@@ -82,4 +82,11 @@ s = s.replace("""            end else if (jmp2) begin
 mutate "copper DMA cannot be disabled" agnus8367/agnus_copper.sv '
 s = s.replace("            end else if (!dma_ena) begin", "            end else if (1\x27b0) begin")
 '
+mutate "a finished WAIT goes straight to the next fetch" agnus8367/agnus_copper.sv '
+s = s.replace("""                    if (wait_done)
+                        state <= ST_WAKE;""",
+"""                    if (wait_done)
+                        state <= ST_FETCH1;""")
+'
+
 mut_summary

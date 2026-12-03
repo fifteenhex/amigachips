@@ -304,6 +304,12 @@ module agnus_dma #(
     // One grant per colour clock, in the manual's order: refresh first
     // because DRAM cannot wait, then the fixed-slot devices, then the
     // copper, then the blitter, then the CPU with whatever is left.
+    // THE COPPER ONLY GETS THE OTHER PARITY: the HRM's slot chart gives
+    // refresh, disk, audio and sprites one parity and the copper only the
+    // other, so a copper fetch takes at least two colour clocks a word.
+    // Granting it every free clock ran copper lists twice as fast as the
+    // chip, and -- with WAIT's wake-up cycle -- compared the second half
+    // of the PAL idiom WAIT $FFDF / WAIT $2C01 on line 255.
     always_comb begin
         dsk_ack = 1'b0;
         aud_ack = 4'b0000;
@@ -334,7 +340,7 @@ module agnus_dma #(
             bpl_ack = 1'b1;
         end else if (is_sprite && spren && spr_req[spr_n]) begin
             spr_ack[spr_n] = 1'b1;
-        end else if (copen && cop_req) begin
+        end else if (copen && cop_req && !even_slot) begin
             cop_ack = 1'b1;
         end else if (blten && blt_req && !blitter_yields) begin
             blt_ack = 1'b1;

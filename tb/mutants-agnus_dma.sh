@@ -19,13 +19,13 @@ s = s.replace("""        end else if (is_bpl && bplen && bpl_req) begin""",
 '
 
 mutate "the blitter outranks the copper" agnus8367/agnus_dma.sv '
-s = s.replace("""        end else if (copen && cop_req) begin
+s = s.replace("""        end else if (copen && cop_req && !even_slot) begin
             cop_ack = 1\x27b1;
         end else if (blten && blt_req && !blitter_yields) begin
             blt_ack = 1\x27b1;""",
 """        end else if (blten && blt_req && !blitter_yields) begin
             blt_ack = 1\x27b1;
-        end else if (copen && cop_req) begin
+        end else if (copen && cop_req && !even_slot) begin
             cop_ack = 1\x27b1;""")
 '
 
@@ -153,6 +153,11 @@ s = s.replace("    wire fixed = ~beam_held;",
 mutate "a held beam still decodes refresh" agnus8367/agnus_dma.sv '
 s = s.replace("    wire is_refresh = fixed & even_slot & (ref_off < 9\x27d8);",
               "    wire is_refresh = even_slot & (ref_off < 9\x27d8);")
+'
+
+mutate "the copper takes either parity" agnus8367/agnus_dma.sv '
+s = s.replace("        end else if (copen && cop_req && !even_slot) begin",
+              "        end else if (copen && cop_req) begin")
 '
 
 mut_summary

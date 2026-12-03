@@ -292,20 +292,24 @@ int main(int argc, char **argv) {
     }
     top->bpu = 4;
 
-    // With the copper asking as well, it takes them instead -- it
-    // outranks the 68000.
+    // With the copper asking as well, it takes the odd slots instead --
+    // it outranks the 68000 -- but ONLY the odd ones: the HRM's slot
+    // chart gives the copper one parity, the one the fixed-slot devices
+    // do not use, so the CPU keeps every free even clock.
     reset_chip();
     wr(A_DMACON, SET | DMAEN | COPEN);
     top->cop_req = 1; top->cpu_req = 1;
-    int cop2 = 0, cpu2 = 0;
+    int cop2 = 0, cpu2 = 0, cop_even = 0, cpu_odd = 0;
     for (int h = 0; h < 227; h++) {
         at(h);
-        if (top->cop_ack) cop2++;
-        if (top->cpu_ack) cpu2++;
+        if (top->cop_ack) { cop2++; if (!(h & 1)) cop_even++; }
+        if (top->cpu_ack) { cpu2++; if (h & 1) cpu_odd++; }
         clk1(true);
     }
     ck("a busy copper takes the odd slots from the CPU",
-       cop2 > 100 && cpu2 == 0);
+       cop2 > 100 && cpu_odd == 0);
+    ckint("and never an even one", cop_even, 0);
+    ck("so the CPU keeps the free even clocks", cpu2 > 80);
 
     // Exactly one client is granted per colour clock.
     reset_chip();

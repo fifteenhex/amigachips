@@ -52,10 +52,12 @@ static uint16_t ram[4096];
 // What the copper wrote, in order.
 static std::vector<std::pair<int, uint16_t>> writes;
 
+static int grants;       // slots granted, for timing checks
 static void service_dma() {
     if (top->dma_req && !top->dma_ack) {
         top->dma_data = ram[top->dma_addr & 0xFFF];
         top->dma_ack = 1;
+        grants++;
     } else {
         top->dma_ack = 0;
     }
@@ -181,6 +183,23 @@ int main(int argc, char **argv) {
     ck("but $02A is still refused -- nothing below $040 ever is",
        !wrote_02a);
     ck("and DMACON at $096 is allowed either way", wrote_096);
+
+    // A FINISHED WAIT COSTS A SLOT. The copper wakes in its next slot
+    // and only then fetches, so from the beam arriving to the next
+    // MOVE's write is three grants -- wake, first word, second word --
+    // not two. It is what makes WAIT $FFDF / WAIT $2C01 compare the
+    // second WAIT on line 256 (Super Stardust's screen bottom).
+    printf("\na finished WAIT costs a slot\n");
+    reset_chip();
+    set_beam(5, 0);
+    load_list({WAIT1(10, 0), WAIT2(0x7F, 0x7F, true), MOVE1(0x180), 0x123,
+               WAIT1(255, 0x7F), WAIT2(0x7F, 0x7F, true)});
+    run(40);
+    grants = 0;
+    set_beam(10, 0);
+    for (int i = 0; i < 60 && writes.empty(); i++) clk1();
+    ck("the MOVE after the WAIT happens", !writes.empty());
+    ckx("three grants from the beam arriving to the MOVE's write", grants, 3);
 
     printf("\nWAIT\n");
     reset_chip();

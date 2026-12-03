@@ -133,6 +133,7 @@ module agnus_copper (
         ST_FETCH2,     // get the second word
         ST_EXEC,       // decide what it was
         ST_WAIT,       // hold until the beam arrives
+        ST_WAKE,       // the cycle a finished WAIT costs before the next fetch
         ST_SKIPPED     // throw away the next instruction
     } state_t;
 
@@ -251,7 +252,31 @@ module agnus_copper (
                 ST_WAIT: begin
                     dma_req <= 1'b0;
                     if (wait_done)
-                        state <= ST_FETCH1;
+                        state <= ST_WAKE;
+                end
+
+                // A FINISHED WAIT COSTS A COPPER CYCLE before the next
+                // fetch: the comparison is registered and the copper
+                // wakes up in its next slot, not in the cycle the beam
+                // arrives (minimig's agnus_copper.v keeps the same dummy
+                // cycle, "needed for copperlists that wait for vertical
+                // beamcounter rollover"). That is what makes the PAL
+                // idiom WAIT $FFDF / WAIT $2C01 work: woken at $DE, the
+                // copper spends $E0, fetches at $E2 and the next line,
+                // and compares the second WAIT on line 256 -- low byte
+                // $00, still short of $2C. Without the cycle the second
+                // WAIT was compared on line 255, passed at once, and
+                // Super Stardust's "display off at line $12C" landed on
+                // line 256, cutting the bottom 45 lines off its screen.
+                // The slot is taken and not used, as minimig's is not
+                // given to anyone else either.
+                ST_WAKE: begin
+                    dma_addr <= pc;
+                    dma_req  <= 1'b1;
+                    if (dma_ack) begin
+                        dma_req <= 1'b0;
+                        state   <= ST_FETCH1;
+                    end
                 end
 
                 default: state <= ST_FETCH1;
