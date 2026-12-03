@@ -216,10 +216,14 @@ module denise_priority #(
                 end
             end
         end else begin
-            // One playfield: the planes are the index.
+            // One playfield: the planes are the index, and its priority
+            // against the sprites is PF2P's, not PF1P's -- WinUAE and
+            // minimig both. Kickstart's $24 sets the two fields equal,
+            // which hid this; a game with PF1P != PF2P got every sprite
+            // on the wrong side of its playfield.
             pf_index = 8'(planes_b);
             pf_on    = (planes_b != {PLANES{1'b0}});
-            pf_pri   = pf1p;
+            pf_pri   = pf2p;
         end
     end
 

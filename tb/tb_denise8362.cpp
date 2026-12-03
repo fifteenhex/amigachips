@@ -356,7 +356,7 @@ int main(int argc, char **argv) {
     reset_chip();
     wr_color(0, 0x0000);
     wr_color(1, 0x0456);
-    wr(A_BPLCON2, 0x0004);               // PF1P = 4
+    wr(A_BPLCON2, 0x0024);               // PF1P = PF2P = 4
     wr(A_BPLCON0, 0x6000);               // BPU = 6
     wr_plane(5, 0xFFFF);
     wr_plane(0, 0xFFFF);                 // BPL1DAT last: loads them all
@@ -374,7 +374,7 @@ int main(int argc, char **argv) {
     reset_chip();
     wr_color(0, 0x0123);
     wr_color(1, 0x0456);
-    wr(A_BPLCON2, 0x0004);               // PF1P = 4
+    wr(A_BPLCON2, 0x0024);               // PF1P = PF2P = 4
     wr(A_BPLCON0, 0x1000);               // one bitplane
     wr_plane(0, 0xFFFF);                 // every pixel set
     ck16("inside the window a set pixel is colour 1", pixel(), 0x456);

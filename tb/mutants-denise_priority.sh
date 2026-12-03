@@ -60,4 +60,10 @@ s = s.replace("""        else if (pf_on)
 """        else if (1\x27b1)
             index = pf_final;""")
 '
+mutate "a single playfield takes PF1P against the sprites" denise8362/denise_priority.sv '
+s = s.replace("""            pf_on    = (planes_b != {PLANES{1\x27b0}});
+            pf_pri   = pf2p;""", """            pf_on    = (planes_b != {PLANES{1\x27b0}});
+            pf_pri   = pf1p;""")
+'
+
 mut_summary

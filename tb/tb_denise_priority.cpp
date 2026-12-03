@@ -111,13 +111,16 @@ int main(int argc, char **argv) {
 
     printf("\nplayfield priority against each sprite pair\n");
     //
-    // THE RULE: pair g is in front of the playfield iff g < P.
-    // Swept over every pair and every priority value.
+    // THE RULE: pair g is in front of the playfield iff g < P, and in a
+    // SINGLE playfield P is PF2P (bits 5..3), not PF1P -- WinUAE and
+    // minimig both. PF1P is set to something else each time, so a core
+    // reading it gets a different answer. Swept over every pair and
+    // every priority value.
     bool pri_ok = true;
     for (int p = 0; p <= 7; p++) {
         for (int g = 0; g < 4; g++) {
             reset_chip();
-            wr(A_BPLCON2, (uint16_t)p);     // PF1P = p, single playfield
+            wr(A_BPLCON2, (uint16_t)((p << 3) | (7 - p)));  // PF2P = p
             top->planes = 0x05;             // a visible playfield pixel
             set_pair(g, 2);
             bool sprite_wins = (g < p);
@@ -130,7 +133,7 @@ int main(int argc, char **argv) {
         }
     }
     if (pri_ok)
-        printf("  ok   sprite pair g wins iff g < P, for all 32 combinations\n");
+        printf("  ok   sprite pair g wins iff g < PF2P, for all 32 combinations\n");
 
     // A transparent playfield loses to a sprite whatever the priority.
     reset_chip();
@@ -196,7 +199,7 @@ int main(int argc, char **argv) {
     // the way out, not a reset.
     printf("\nthe border\n");
     reset_chip();
-    wr(A_BPLCON2, 0x0004);               // PF1P = 4: playfield in front
+    wr(A_BPLCON2, 0x0024);               // PF2P = PF1P = 4: playfield in front
     top->planes = 0x15;
     ckx("inside the window the playfield shows", index(), 0x15);
     top->pf_ena = 0;

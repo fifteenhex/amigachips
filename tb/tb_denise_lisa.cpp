@@ -119,7 +119,7 @@ static void set_bank(int bank, bool loct = false) {
 
 // Eight bitplanes, playfield in front, with a given index showing.
 static void show_index(int index) {
-    wr(A_BPLCON2, 0x0004);               // PF1P = 4
+    wr(A_BPLCON2, 0x0024);               // PF1P = PF2P = 4
     // BPU = 8: bits 14..12 are the low three bits and bit 4 the fourth.
     wr(A_BPLCON0, (uint16_t)(((8 & 7) << 12) | ((8 >> 3) << 4)));
     for (int p = 7; p >= 1; p--)
@@ -375,7 +375,7 @@ int main(int argc, char **argv) {
     wr_color(17, 0x0F0F);                // sprite pair 0's first colour
     set_bank(1);
     wr_color(17, 0x00F0);                // index 49, if BPLAM applied
-    wr(A_BPLCON2, 0x0004);               // PF1P = 4: sprites in front
+    wr(A_BPLCON2, 0x0024);               // PF1P = PF2P = 4: sprites in front
     wr(A_BPLCON0, (uint16_t)(((8 & 7) << 12) | ((8 >> 3) << 4)));
     // BPLAM is BPLCON4's HIGH byte and the sprites' palette offsets are
     // its low one, so a write has to carry both: $2011 is BPLAM $20
@@ -788,7 +788,7 @@ int main(int argc, char **argv) {
     wr(A_BPLCON0, (uint16_t)(((8 & 7) << 12) | ((8 >> 3) << 4) | 0x0400));
     set_bank(0);
     wr_color(17, 0x0F0F);                // so a visible sprite is obvious
-    wr(A_BPLCON2, 0x0004);               // PF1P = 4: the sprite in front
+    wr(A_BPLCON2, 0x0024);               // PF1P = PF2P = 4: the sprite in front
     wr(0x098 >> 1, 0x0000);              // CLXCON: no planes required
     // Both extra planes enabled and both asked to be 1; plane 7 IS and
     // plane 8 is not, so the odd playfield matches and the even one
@@ -854,7 +854,7 @@ int main(int argc, char **argv) {
             wr_color(0, 0x0000);             // background: black
             wr_color(17, 0x0F00);            // the sprite: red
             wr(A_BPLCON4, 0x0011);           // ESPRM/OSPRM at their reset value
-            wr(A_BPLCON2, 0x0004);           // PF1P = 4: sprites in front
+            wr(A_BPLCON2, 0x0024);           // PF1P = PF2P = 4: sprites in front
             wr(A_BPLCON0, 0x0000);           // no bitplanes at all
             wrb(0x1FC, fmode);
             top->hpos = 0x1FF; top->eval();  // nowhere near HSTART yet

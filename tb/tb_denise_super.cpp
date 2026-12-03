@@ -97,7 +97,7 @@ static void reset_chip() {
 static void simple_screen() {
     wr_color(0, 0x0123);
     wr_color(1, 0x0456);
-    wr(A_BPLCON2, 0x0004);               // PF1P = 4
+    wr(A_BPLCON2, 0x0024);               // PF1P = PF2P = 4
     wr(A_BPLCON0, 0x1000);               // one plane, ECSENA clear
     wr_plane(0, 0xFFFF);
 }
@@ -193,7 +193,7 @@ int main(int argc, char **argv) {
     wrb(0x144, 0xFFFF);                  // SPR0DATA: arms it
     wrb(0x146, 0x0000);                  // SPR0DATB
 
-    // With the playfield in front (PF1P = 4 > pair 0), the sprite is
+    // With the playfield in front (PF2P = 4 > pair 0), the sprite is
     // behind it inside the window -- so the border is where it shows.
     top->window = 0; top->eval();
     ck16("in the border, with BRDSPRT clear, there is no sprite",
@@ -204,7 +204,7 @@ int main(int argc, char **argv) {
     ck16("with ECSENA the sprite shows in the border", pixel(), 0x789);
     // The playfield does NOT come back with it: that is the whole point
     // of a separate bit. Checked with the sprite DISARMED, because with
-    // PF1P = 4 the sprite is in front of the playfield -- pair 0 is in
+    // PF2P = 4 the sprite is in front of the playfield -- pair 0 is in
     // front iff 0 < 4 -- so a border containing both shows the sprite
     // either way and says nothing about the playfield.
     // SPR0CTL would disarm it, but a sprite already DISPLAYING keeps
