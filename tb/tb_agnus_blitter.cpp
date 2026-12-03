@@ -423,9 +423,13 @@ int main(int argc, char **argv) {
                       sh);
     }
 
-    // THE CARRY IS CLEARED BETWEEN LINES. Line two must not inherit the
-    // last word of line one, or a shifted blit smears its right edge
-    // onto the next row's left edge.
+    // THE CARRY RUNS ACROSS LINES, for the whole blit: the bits shifted
+    // out of line one's last word come in at the start of line two
+    // (WinUAE and minimig both; only the start of a blit clears it). This
+    // is why a shifted bob is blitted one word wider with BLTALWM/BLTAFWM
+    // masking the spare word -- the masks, not the hardware, keep the
+    // right edge off the next row. This test used to require the
+    // opposite.
     {
         reset_chip();
         const int SH = 4;
@@ -441,10 +445,33 @@ int main(int argc, char **argv) {
         wr(A_BLTSIZE, (2 << 6) | 1);     // two lines, one word each
         finish();
         uint16_t l1 = (uint16_t)((((uint32_t)0 << 16) | 0xF00F) >> SH);
-        uint16_t l2 = (uint16_t)((((uint32_t)0 << 16) | 0x00F0) >> SH);
+        uint16_t l2 = (uint16_t)((((uint32_t)0xF00F << 16) | 0x00F0) >> SH);
         ckx("line one is shifted with no carry in", ram[0xF00], l1);
-        ckx("and so is line two -- the carry is cleared between lines",
+        ckx("and line two takes line one's shifted-out bits",
             ram[0xF01], l2);
+    }
+
+    // ...but a NEW blit starts with the carry clear: the next blit's
+    // first word must not take the last blit's shifted-out bits.
+    {
+        reset_chip();
+        const int SH = 4;
+        ram[0xE00] = 0xF00F;
+        ram[0xE01] = 0x0000;
+        ram[0xF02] = 0xDEAD;
+        wr(A_BLTCON1, 0x0000);
+        wr(A_BLTAFWM, 0xFFFF); wr(A_BLTALWM, 0xFFFF);
+        wr(A_BLTCON0, (uint16_t)((SH << 12) | 0x09F0));
+        set_ptr(A_BLTAPTH, A_BLTAPTL, 0xE00);
+        set_ptr(A_BLTDPTH, A_BLTDPTL, 0xF00);
+        wr(A_BLTAMOD, 0); wr(A_BLTDMOD, 0);
+        wr(A_BLTSIZE, (1 << 6) | 1);     // one word: leaves $F00F's low bits
+        finish();
+        set_ptr(A_BLTAPTH, A_BLTAPTL, 0xE01);
+        set_ptr(A_BLTDPTH, A_BLTDPTL, 0xF02);
+        wr(A_BLTSIZE, (1 << 6) | 1);     // a zero word, a fresh blit
+        finish();
+        ckx("a new blit starts with the shift carry clear", ram[0xF02], 0x0000);
     }
 
     // ---- BZERO --------------------------------------------------------------

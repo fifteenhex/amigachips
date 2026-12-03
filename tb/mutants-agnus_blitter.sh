@@ -64,9 +64,17 @@ mutate "no shift carry between words" agnus8367/agnus_blitter.sv '
 s = s.replace("                        a_prev <= a_masked;", "                        a_prev <= 16\x27d0;")
 '
 
-mutate "the shift carry is not cleared between lines" agnus8367/agnus_blitter.sv '
-s = s.replace("""                            a_prev <= 16\x27d0;
-                            b_prev <= 16\x27d0;""", "")
+mutate "the shift carry is cleared between lines" agnus8367/agnus_blitter.sv '
+s = s.replace("""                            // start of a blit clears them.
+""", """                            // start of a blit clears them.
+                            a_prev <= 16\x27d0;
+                            b_prev <= 16\x27d0;
+""")
+'
+
+mutate "a new blit inherits the last one\x27s shift carry" agnus8367/agnus_blitter.sv '
+s = s.replace("""                a_prev      <= 16\x27d0;
+                b_prev      <= 16\x27d0;""", "")
 '
 
 mutate "BZERO is inverted" agnus8367/agnus_blitter.sv '

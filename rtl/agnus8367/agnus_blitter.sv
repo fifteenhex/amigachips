@@ -587,8 +587,13 @@ module agnus_blitter #(
                                                      : ptr[1] + mod_words(modl[1]);
                             if (usec) ptr[0] <= desc ? ptr[0] - mod_words(modl[0])
                                                      : ptr[0] + mod_words(modl[0]);
-                            a_prev <= 16'd0;
-                            b_prev <= 16'd0;
+                            // The shift carry is NOT cleared here: the
+                            // bits shifted out of a line's last word come
+                            // in at the start of the next, for the whole
+                            // blit (WinUAE, minimig). Clearing them gave a
+                            // shifted blit a different left-edge column
+                            // on every line after the first. Only the
+                            // start of a blit clears them.
 
                             if (line_left <= 16'd1) begin
                                 busy  <= 1'b0;
