@@ -147,6 +147,14 @@ module paula_uart (
                     tx_cnt <= tx_cnt - 16'd1;
                 end
             end
+
+            // A SERDAT write fills the buffer: TBE reads 0 until the
+            // shifter takes the word (above). Last, so a write in the
+            // clock the shifter takes the previous word leaves it 0 --
+            // the new word is pending. It used to be set and never
+            // cleared, so a polled writer (exec's RawPutChar, Linux's
+            // amiserial console) wrote over a word still waiting.
+            if (wr_dat) tbe <= 1'b0;
         end
     end
 

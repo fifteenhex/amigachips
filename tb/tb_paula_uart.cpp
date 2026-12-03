@@ -113,6 +113,27 @@ int main(int argc, char **argv) {
     ck("which follows the pin", (rd(A_SERDATR) & 0x0800) == 0);
     top->rxd = 1; colour(2);
 
+    // TBE IS THE BUFFER, NOT THE LINE: a SERDAT write clears it and the
+    // shifter taking the word sets it again. It used to stay set, so a
+    // writer polling it (exec's RawPutChar, Linux's amiserial console)
+    // overwrote a word that was still waiting.
+    printf("\nTBE: a written word that has not reached the shifter\n");
+    reset_chip();
+    wr(A_SERDAT, 0x100 | 0x41);
+    colour(2);                          // the shifter takes the first word
+    ck("the first word went straight to the shifter: TBE",
+       (rd(A_SERDATR) & 0x2000) != 0);
+    ck("and the line is busy: no TSRE", (rd(A_SERDATR) & 0x1000) == 0);
+    wr(A_SERDAT, 0x100 | 0x42);
+    ck("a second word waits in the buffer: TBE clear",
+       (rd(A_SERDATR) & 0x2000) == 0);
+    colour(BITCLK * 6);
+    ck("still waiting half way through the first",
+       (rd(A_SERDATR) & 0x2000) == 0);
+    colour(BITCLK * 8);
+    ck("taken when the first word ends: TBE set again",
+       (rd(A_SERDATR) & 0x2000) != 0);
+
     printf("\ntransmitting, with the stop bit software appends\n");
     reset_chip();
     clear_seen();

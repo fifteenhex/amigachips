@@ -121,4 +121,8 @@ mutate "SERPER and SERDAT are the same register" paula8364/paula_uart.sv '
 s = s.replace("            if (wr_per) serper <= din;", "            if (wr_dat) serper <= din;")
 '
 
+mutate "a SERDAT write leaves TBE set" paula8364/paula_uart.sv '
+s = s.replace("            if (wr_dat) tbe <= 1\x27b0;", "")
+'
+
 mut_summary
