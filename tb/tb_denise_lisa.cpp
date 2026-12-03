@@ -599,6 +599,30 @@ int main(int argc, char **argv) {
         for (; i < 200; i++) if (pixel24() == 0xFF0000) break;
         ckx("with BPLCON1 3 on top: 27 later", i, 27);
     }
+    // ...but MODULO THE UNIT: the scroll is the grid's phase (WinUAE
+    // copies the load when the count masked to the unit equals BPLCON1),
+    // not a delay added after it. Loaded 20 lores pixels into a 64-pixel
+    // unit with a scroll of 32 (BPLCON1 bit 11): 44 + 32 = 76 is past
+    // the next grid point, so it is shown 12 later, not 76. Banshee's
+    // playfield sat a whole unit late without this.
+    reset_chip();
+    wr(A_BPLCON1, 0x0800);
+    {
+        set_bank(0);
+        wr_color(0, 0x0000);
+        wr_color(1, 0x0F00);
+        wr(A_BPLCON2, 0x0004);
+        wr(A_BPLCON0, 0x1000);
+        wrb(0x1FC, 0x0003);
+        top->hpos = (0x100 + 20) / 2; top->eval();
+        for (int w = 0; w < 4; w++) wr_plane(0, w == 0 ? 0x8000 : 0x0000);
+        int i = 0;
+        for (; i < 200; i++) {
+            if (pixel24() == 0xFF0000) break;
+            if ((i & 1) == 1) { top->hpos = (top->hpos + 1) & 0x1FF; top->eval(); }
+        }
+        ckx("a 32-pixel scroll 20 into the unit: 12 later, modulo the unit", i, 12);
+    }
 
     // ---- AGA's eight-bit scroll -------------------------------------------
     //

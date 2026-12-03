@@ -319,7 +319,17 @@ module denise_bitplanes #(
         // pixel is the delay's own unit, a hires one two of them, a lores
         // one four -- the bits below the unit are dropped, as the real
         // part drops them.
-        wire [9:0]  sh  = 10'(dly) + {2'b00, wext, 2'b00};
+        // A WIDE LOAD IS COPIED INTO THE SHIFTERS ON A GRID WHOSE PHASE
+        // IS THE SCROLL: WinUAE copies when the horizontal count, masked
+        // to the fetch unit, equals BPLCON1's delay (drawing.cpp,
+        // `dhv == bplcon1_shift_full`). So the scroll is not added after
+        // the alignment but is part of it, modulo the unit. Adding it on
+        // top put a scrolled wide screen up to a whole unit late: Banshee
+        // (lores, FMODE 3, DDFSTRT \$48, BPLCON1 \$AA00) sat 49 pixels right
+        // of its window with a black band between it and its panel.
+        wire [9:0]  sh_sum = 10'(dly) + {2'b00, wext, 2'b00};
+        wire [9:0]  sh  = (unit_lo == 9'd0) ? sh_sum
+                        : (sh_sum & (10'({unit_lo, 2'b00}) - 10'd1));
         wire [7:0]  px  = shres_mode ? ((sh > 10'd255) ? 8'd255 : 8'(sh))
                         : hires      ? 8'(sh >> 1)
                                      : 8'(sh >> 2);

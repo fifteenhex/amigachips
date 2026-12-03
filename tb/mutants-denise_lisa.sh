@@ -394,7 +394,7 @@ s = s.replace("""                         ? (ham8 ? AW\x27({2\x27b00, index[7:2]
 '
 
 mutate "a wide load is shown at once, off the grid" denise8362/denise_bitplanes.sv '
-s = s.replace("        wire [9:0]  sh  = 10\x27(dly) + {2\x27b00, wext, 2\x27b00};", "        wire [9:0]  sh  = 10\x27(dly);")
+s = s.replace("        wire [9:0]  sh_sum = 10\x27(dly) + {2\x27b00, wext, 2\x27b00};", "        wire [9:0]  sh_sum = 10\x27(dly);")
 '
 
 mutate "the grid is the lores one in hires too" denise8362/denise_bitplanes.sv '
@@ -448,6 +448,10 @@ s = s.replace("((spr_kk & ((3\x27d1 << sh) - 3\x27d1)) == 3\x27d0)", "(spr_kk[0]
 
 mutate "a clock does not start a sprite pixel" denise8362/denise8362.sv '
 s = s.replace("                  : spr_new | (pix_en & (spr_kk != 3\x27d0)", "                  : (pix_en & (spr_kk != 3\x27d0)")
+'
+
+mutate "a wide load adds the scroll after the grid, not modulo the unit" denise8362/denise_bitplanes.sv '
+s = s.replace("        wire [9:0]  sh  = (unit_lo == 9\x27d0) ? sh_sum", "        wire [9:0]  sh  = 1\x27b1 ? sh_sum")
 '
 
 mut_summary
