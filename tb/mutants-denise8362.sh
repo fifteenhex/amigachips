@@ -39,8 +39,8 @@ s = s.replace("    wire six_planes   = (bpu == 4\x27d6);",
 '
 
 mutate "sprites never reach the collision detector" denise8362/denise8362.sv '
-s = s.replace("        .pix_en(pix_en), .planes(planes), .spr_active(spr_active),",
-              "        .pix_en(pix_en), .planes(planes), .spr_active(8\x27b0),")
+s = s.replace("        .spr_active(spr_active & {8{(win_pix & bpl_on) | brdsprt}}),",
+              "        .spr_active(8\x27b0),")
 '
 
 mutate "the colour table gets the raw planes, not the priority index" denise8362/denise8362.sv '
@@ -65,8 +65,8 @@ s = s.replace("                    & ~(killehb & (ECS != 0));", "               
 '
 
 mutate "the playfield is visible in the border" denise8362/denise8362.sv '
-s = s.replace("        .pf_ena(win_pix), .spr_ena(win_pix | brdsprt),",
-              "        .pf_ena(1\x27b1), .spr_ena(win_pix | brdsprt),")
+s = s.replace("        .pf_ena(win_pix & bpl_on), .spr_ena((win_pix & bpl_on) | brdsprt),",
+              "        .pf_ena(1\x27b1), .spr_ena((win_pix & bpl_on) | brdsprt),")
 '
 
 mutate "line_start never reaches the colour table" denise8362/denise8362.sv '
@@ -173,6 +173,21 @@ s = s.replace("        else if (lo_en)   h2 <= 1\x27b1;", "        else if (lo_e
 mutate "DIWSTOP leaves the ninth bit clear" denise8362/denise8362.sv '
 s = s.replace("            if (addr == A_DIWSTOP[8:1]) dw_stop  <= {1\x27b1, din[7:0]};",
               "            if (addr == A_DIWSTOP[8:1]) dw_stop  <= {1\x27b0, din[7:0]};")
+'
+
+mutate "sprites are shown before the line's first BPL1DAT" denise8362/denise8362.sv '
+s = s.replace("        .pf_ena(win_pix & bpl_on), .spr_ena((win_pix & bpl_on) | brdsprt),",
+              "        .pf_ena(win_pix & bpl_on), .spr_ena(win_pix | brdsprt),")
+'
+
+mutate "a line start does not take the BPL1DAT permission away" denise8362/denise8362.sv '
+s = s.replace("        if (rst || line_start)               bpl_on <= 1\x27b0;",
+              "        if (rst)                             bpl_on <= 1\x27b0;")
+'
+
+mutate "hidden sprites still collide" denise8362/denise8362.sv '
+s = s.replace("        .spr_active(spr_active & {8{(win_pix & bpl_on) | brdsprt}}),",
+              "        .spr_active(spr_active),")
 '
 
 mut_summary

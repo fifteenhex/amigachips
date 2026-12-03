@@ -387,6 +387,7 @@ int main(int argc, char **argv) {
     // CLOCKS -- two lores pixels each -- so the beam is at $20. See the
     // comparison in denise_sprites.sv.
     top->hpos = 0x020; top->eval();
+    wrb(0x110, 0x0000);                  // BPL1DAT: the line shows nothing before one
     wrb(0x140, 0x0020);                  // SPR0POS
     wrb(0x142, 0x0000);                  // SPR0CTL
     wrb(0x144, 0xFFFF);                  // SPR0DATA: arms it
@@ -826,6 +827,7 @@ int main(int argc, char **argv) {
     // fine for the pixels but makes the test harder to read than it
     // needs to be.
     top->hpos = 0x020; top->eval();
+    wrb(0x110, 0x0000);                  // BPL1DAT: the line shows nothing before one
     wrb(0x140, 0x0020);                  // SPR0POS
     wrb(0x142, 0x0000);                  // SPR0CTL
     wrb(0x144, 0xFFFF);                  // SPR0DATA: arms sprite 0
@@ -882,6 +884,7 @@ int main(int argc, char **argv) {
             wr(A_BPLCON0, 0x0000);           // no bitplanes at all
             wrb(0x1FC, fmode);
             top->hpos = 0x1FF; top->eval();  // nowhere near HSTART yet
+            wrb(0x110, 0x0000);                  // BPL1DAT: the line shows nothing before one
             wrb(0x140, 0x0020);              // SPR0POS: HSTART $040
             wrb(0x142, 0x0000);              // SPR0CTL: disarm, HSTART bit 0 = 0
             // The fetch: `words` writes to each half, DATA last so the
@@ -930,6 +933,7 @@ int main(int argc, char **argv) {
         wr(A_BPLCON0, 0x0000);
         wrb(0x1FC, 0x0000);                  // FMODE 0: one word
         top->hpos = 0x1FF; top->eval();
+        wrb(0x110, 0x0000);                  // BPL1DAT: the line shows nothing before one
         wrb(0x140, 0x0020);                  // SPR0POS: HSTART $040
         wrb(0x142, 0x0000);
         wrb(0x146, 0x0000);

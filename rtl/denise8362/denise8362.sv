@@ -160,12 +160,26 @@ module denise8362 #(
         .sprdat(sprdat), .attach(attach), .active(spr_active)
     );
 
+    // NOTHING IS SHOWN ON A LINE UNTIL ITS FIRST BPL1DAT WRITE: the
+    // playfield and the sprites both wait for it, and it lasts to the end
+    // of the line (WinUAE bpl1dat_enable_sprites and the playfield's
+    // bpl1dat_trigger; minimig's display_ena, "sprites are visible between
+    // first write to BPL1DAT and end of scanline"). BRDSPRT still lets
+    // sprites into the border. Without it, a sprite on a line with no
+    // bitplane DMA -- a parked one, or a gap in the fetch -- was shown.
+    localparam logic [8:0] A_BPL1DAT = 9'h110;
+    logic bpl_on;
+    always_ff @(posedge clk) begin
+        if (rst || line_start)               bpl_on <= 1'b0;
+        else if (we && addr == A_BPL1DAT[8:1]) bpl_on <= 1'b1;
+    end
+
     denise_priority #(.PLANES(PLANES)) u_pri (
         .clk(clk), .rst(rst),
         .addr(addr), .we(we), .din(din),
         .planes(planes), .pf1(pf1), .pf2(pf2), .dblpf(dblpf),
         .sprdat(sprdat), .attach(attach),
-        .pf_ena(win_pix), .spr_ena(win_pix | brdsprt),
+        .pf_ena(win_pix & bpl_on), .spr_ena((win_pix & bpl_on) | brdsprt),
         .pf2of(pf2of), .bplam(bplam),
         .esprm(esprm), .osprm(osprm),
         .index(index), .killehb(killehb)
@@ -178,7 +192,14 @@ module denise8362 #(
         .clk(clk), .rst(rst),
         .addr(addr), .we(we), .din(din), .dout(dout_collision),
         .dout_oe(oe_collision),
-        .pix_en(pix_en), .planes(planes), .spr_active(spr_active),
+        // Only what is shown collides: bitplanes inside the window after
+        // the line's first BPL1DAT, sprites where they are not hidden
+        // (WinUAE counts bitplane collisions only under denise_hdiw and
+        // bpl1dat_trigger). A parked sprite over a hidden fetched word
+        // reported a hit.
+        .pix_en(pix_en),
+        .planes(planes & {PLANES{win_pix & bpl_on}}),
+        .spr_active(spr_active & {8{(win_pix & bpl_on) | brdsprt}}),
         .dblpf(dblpf)
     );
 

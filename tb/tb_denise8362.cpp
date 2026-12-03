@@ -205,6 +205,7 @@ int main(int argc, char **argv) {
     wr_color(17, 0x0F0);                // sprite pair 0, value 1
     // Arm sprite 0 at LORES PIXEL 40, which is colour clock 20: HSTART
     // is in lores pixels and `hpos` counts colour clocks.
+    wrb(0x110, 0x0000);                  // BPL1DAT: the line shows nothing before one
     wrb(0x140, 40 >> 1);
     wrb(0x142, 40 & 1);
     wrb(0x146, 0x0000);                  // DATB
@@ -215,6 +216,7 @@ int main(int argc, char **argv) {
     // And the same sprite registers a collision.
     reset_chip();
     wr(A_CLXCON, 0x0000);               // sprites only, no planes
+    wrb(0x110, 0x0000);                  // BPL1DAT: the line shows nothing before one
     wrb(0x140, 40 >> 1); wrb(0x142, 40 & 1);
     wrb(0x146, 0x0000); wrb(0x144, 0x8000);
     wrb(0x150, 40 >> 1); wrb(0x152, 40 & 1);   // sprite 2
@@ -225,6 +227,31 @@ int main(int argc, char **argv) {
     // (0,1), (2,3), (4,5), (6,7) -- so this is CLXDAT bit 9, not 10.
     ck16("and pairs 0 and 1 collided", (uint16_t)(rd(A_CLXDAT) & 0x0200),
          0x0200);
+
+    // NOTHING IS SHOWN ON A LINE BEFORE ITS FIRST BPL1DAT (WinUAE, minimig):
+    // a sprite on a line with no bitplane DMA stays hidden, and does not
+    // collide either. The line's start takes the permission away again.
+    printf("\nsprites wait for the line's first BPL1DAT\n");
+    for (int variant = 0; variant < 2; variant++) {
+        reset_chip();
+        wr(A_BPLCON0, 0x1000);
+        wr(A_BPLCON2, 0x0024);
+        wr_color(0, 0x000);
+        wr_color(17, 0x0F0);
+        wr(A_CLXCON, 0x0000);
+        if (variant == 1) { wrb(0x110, 0x0000); line_start(); }
+        wrb(0x140, 40 >> 1); wrb(0x142, 40 & 1);
+        wrb(0x146, 0x0000); wrb(0x144, 0x8000);
+        wrb(0x150, 40 >> 1); wrb(0x152, 40 & 1);
+        wrb(0x156, 0x0000); wrb(0x154, 0x8000);
+        top->hpos = 20; top->eval(); clk1();
+        ck16(variant ? "a BPL1DAT on the previous line does not count"
+                     : "with no BPL1DAT on the line the sprite is hidden",
+             top->rgb, 0x000);
+        (void)pixel();
+        ck16(variant ? "nor for collisions" : "and collides with nothing",
+             (uint16_t)(rd(A_CLXDAT) & 0x0200), 0x0000);
+    }
 
     // ---- the readable registers ------------------------------------------
     printf("\nonly collision and the mouse answer reads\n");
@@ -448,6 +475,7 @@ int main(int argc, char **argv) {
             wr(A_BPLCON0, 0x0000);
             wr(0x08E >> 1, 0x2C81);
             wr(0x090 >> 1, 0x2CC1);
+            wrb(0x110, 0x0000);                  // BPL1DAT: the line shows nothing before one
             wrb(0x140, hs >> 1);
             wrb(0x142, hs & 1);
             wrb(0x146, 0x0000);

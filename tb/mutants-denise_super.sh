@@ -92,18 +92,18 @@ s = s.replace("    wire [PLANES-1:0] planes_b = pf_ena ? planes : {PLANES{1\x27b
 '
 
 mutate "sprites are always visible in the border" denise8362/denise8362.sv '
-s = s.replace("        .pf_ena(win_pix), .spr_ena(win_pix | brdsprt),",
-              "        .pf_ena(win_pix), .spr_ena(1\x27b1),")
+s = s.replace("        .pf_ena(win_pix & bpl_on), .spr_ena((win_pix & bpl_on) | brdsprt),",
+              "        .pf_ena(win_pix & bpl_on), .spr_ena(1\x27b1),")
 '
 
 mutate "BRDSPRT lets the playfield into the border too" denise8362/denise8362.sv '
-s = s.replace("        .pf_ena(win_pix), .spr_ena(win_pix | brdsprt),",
-              "        .pf_ena(win_pix | brdsprt), .spr_ena(win_pix | brdsprt),")
+s = s.replace("        .pf_ena(win_pix & bpl_on), .spr_ena((win_pix & bpl_on) | brdsprt),",
+              "        .pf_ena((win_pix & bpl_on) | brdsprt), .spr_ena((win_pix & bpl_on) | brdsprt),")
 '
 
 mutate "BRDSPRT does nothing" denise8362/denise8362.sv '
-s = s.replace("        .pf_ena(win_pix), .spr_ena(win_pix | brdsprt),",
-              "        .pf_ena(win_pix), .spr_ena(win_pix),")
+s = s.replace("        .pf_ena(win_pix & bpl_on), .spr_ena((win_pix & bpl_on) | brdsprt),",
+              "        .pf_ena(win_pix & bpl_on), .spr_ena(win_pix & bpl_on),")
 '
 
 # ---- KILLEHB and SHRES --------------------------------------------------
