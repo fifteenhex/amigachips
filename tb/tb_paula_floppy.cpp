@@ -412,6 +412,33 @@ int main(int argc, char **argv) {
     }
     dma_delay = 0;
 
+    // A BLOCK OF LENGTH ZERO raises DSKBLK at once, or on the sync match
+    // with WORDSYNC, and moves nothing: Rob Northen Copylock starts its
+    // DMA so and waits for the interrupt. WinUAE and minimig both.
+    printf("\na block of length zero\n");
+    reset_chip();
+    wr(A_DSKLEN, 0x8000);
+    clear_seen();
+    wr(A_DSKLEN, 0x8000);
+    colour(4);
+    ck("without WORDSYNC DSKBLK fires at once", seen_dskblk);
+    ck("and nothing reached memory", words_to_memory.empty());
+    ck16("DMA turned itself off", (uint16_t)(rd(A_DSKBYTR) & 0x4000), 0x0000);
+    reset_chip();
+    wr(A_ADKCON, SET | ADK_WORDSYNC);
+    wr(A_DSKSYNC, 0x4489);
+    wr(A_DSKLEN, 0x8000);
+    clear_seen();
+    wr(A_DSKLEN, 0x8000);
+    send_word(0xAAAA);
+    send_word(0x5555);
+    ck("with WORDSYNC it waits for the sync", !seen_dskblk);
+    send_word(0x4489);
+    colour(4);
+    ck("and fires on it", seen_dskblk);
+    ck("still moving nothing", words_to_memory.empty());
+    wr(A_ADKCON, ADK_WORDSYNC);
+
     printf("\nthe block finishes\n");
     reset_chip();
     wr(A_DSKLEN, 0x8000 | 3);           // three words

@@ -441,6 +441,16 @@ module paula_floppy #(
                     len_cnt <= len_cnt - 14'd1;
                 end
             end
+            // A BLOCK OF LENGTH ZERO finishes at once -- or, reading with
+            // WORDSYNC, on the sync match -- and moves nothing. WinUAE
+            // (DSKLEN, and again at the sync) and minimig both raise
+            // DSKBLK for it; Rob Northen Copylock starts its DMA that way
+            // and waits for the interrupt, so without it the game hangs.
+            else if (dma_active && len_cnt == 14'd0 && !len_zero_done &&
+                     (dsklen_write || !wordsync || synced)) begin
+                len_zero_done <= 1'b1;
+                int_dskblk    <= 1'b1;
+            end
         end
     end
 

@@ -98,9 +98,13 @@ s = s.replace("    assign wr_gate = writing;", "    assign wr_gate = 1\x27b0;")
 
 # ---- the length counter ---------------------------------------------------
 
-mutate "the block never finishes" paula8364/paula_floppy.sv '
+# "The block never finishes" (the last-word test disabled) became an
+# equivalent mutant when a length-zero block learned to finish: the
+# counter then runs on to zero and that branch ends the block a clock
+# later. A block that ends a word early is the off-by-one that remains.
+mutate "the block finishes a word early" paula8364/paula_floppy.sv '
 s = s.replace("                if (len_cnt <= 14\x27d1) begin",
-              "                if (len_cnt == 14\x27d0 && 1\x27b0) begin")
+              "                if (len_cnt <= 14\x27d2) begin")
 '
 
 mutate "DMA is not turned off at the end of a block" paula8364/paula_floppy.sv '
@@ -229,6 +233,14 @@ s = s.replace("                    if (rdq_n != 3\x27d1) dma_req <= 1\x27b1;", "
 
 mutate "a taken word does not leave the queue" paula8364/paula_floppy.sv '
 s = s.replace("                    rdq_r <= rdq_r + 2\x27d1;", "")
+'
+
+mutate "a block of length zero never finishes" paula8364/paula_floppy.sv '
+s = s.replace("            else if (dma_active && len_cnt == 14\x27d0 && !len_zero_done &&", "            else if (1\x27b0 &&")
+'
+
+mutate "a length-zero read ignores WORDSYNC" paula8364/paula_floppy.sv '
+s = s.replace("                     (dsklen_write || !wordsync || synced)) begin", "                     1\x27b1) begin")
 '
 
 mut_summary
