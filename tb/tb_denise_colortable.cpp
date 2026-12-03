@@ -61,6 +61,7 @@ static void line_start() {
 static void reset_chip() {
     top->rst = 1; top->we = 0; top->addr = 0; top->din = 0;
     top->pix_en = 0; top->index = 0; top->ham = 0; top->ehb = 0;
+    top->spr_sel = 0; top->pf_idx = 0;
     top->line_start = 0;
     clk1(); clk1();
     top->rst = 0; clk1();
@@ -158,6 +159,22 @@ int main(int argc, char **argv) {
     top->ham = 1; top->ehb = 1;          // HAM wins
     line_start();
     ck12("with both set, HAM takes precedence", pixel(0x27), 0x700);
+
+    // A SPRITE OVER HAM IS A PLAIN COLOUR, and the hold register keeps
+    // following the playfield underneath it. Decoding the winning index
+    // made a pointer over a HAM picture a HAM modify (index 17 is "blue
+    // = 1") and the hold register carried that along the line.
+    printf("\na sprite over HAM\n");
+    reset_chip();
+    for (int n = 0; n < 16; n++) wr_color(n, (uint16_t)(n * 0x111));
+    wr_color(17, 0x0F0);
+    top->ham = 1;
+    line_start();
+    ck12("a HAM set pixel, colour 15", pixel(0x0F), 0xFFF);
+    top->spr_sel = 1; top->pf_idx = 0x20;   // under the sprite: red := 0
+    ck12("a sprite pixel is its own colour, not a HAM modify", pixel(17), 0x0F0);
+    top->spr_sel = 0; top->pf_idx = 0;
+    ck12("and the hold followed the playfield under it", pixel(0x30), 0x00F);
 
     printf("\n%s: %d failure(s)\n", fails ? "FAILED" : "passed", fails);
     delete top;

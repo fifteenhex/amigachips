@@ -71,6 +71,8 @@ module denise_colortable #(
 
     input  var logic        pix_en,      // one pulse per pixel
     input  var logic [7:0]  index,       // the pixel's colour index
+    input  var logic        spr_sel,     // ...and it is a sprite's
+    input  var logic [7:0]  pf_idx,      // the playfield's index under a sprite
     input  var logic        ham,         // BPLCON0 HOMOD, with 6 or 8 planes
     input  var logic        ham8,        // ...and it is the 8-plane kind
     input  var logic        ehb,         // 6 planes, not HAM, not dual pf
@@ -172,11 +174,22 @@ module denise_colortable #(
     // entries and the mask happens by itself, which is why no test
     // here could see this: the only build with 256 registers is the
     // one inside Lisa.
+    // HAM AND EHB ARE THE PLAYFIELD'S: they are decoded from the
+    // playfield's index (pf_idx), and a sprite's colour is a plain lookup
+    // of its own index. Decoding the winning index instead turned a
+    // pointer over a HAM picture into a HAM modify -- the wrong colour,
+    // and the hold register smearing it along the line -- and halved AGA
+    // sprite colours above 31 in EHB.
+    // The index HAM and EHB decode: the winner's, unless a sprite won,
+    // and then the playfield's underneath it. (A user with no sprites --
+    // the QEMU bridge -- drives `index` alone and gets what it always did.)
+    wire [7:0] dix = spr_sel ? pf_idx : index;
     wire [AW-1:0] rd_adr = (AGA != 0)
-                         ? (ham8 ? AW'({2'b00, index[7:2]})
-                                 : (ehb ? AW'({3'b000, index[4:0]})
-                                        : AW'(index)))
-                         : AW'(index[4:0]);
+                         ? (ham8 ? AW'({2'b00, dix[7:2]})
+                                 : (ehb ? AW'({3'b000, dix[4:0]})
+                                        : AW'(dix)))
+                         : AW'(dix[4:0]);
+    wire [AW-1:0] sp_adr = (AGA != 0) ? AW'(index) : AW'(index[4:0]);
 
     wire [23:0] base = ctable[rd_adr];
 
@@ -186,29 +199,29 @@ module denise_colortable #(
         if (ham && ham8 && (AGA != 0)) begin
             // HAM8: the code is at the BOTTOM and the value is the top
             // six bits, which replace the top six of one component.
-            unique case (index[1:0])
+            unique case (dix[1:0])
                 2'b00: next = base;
                 // Six bits replace the TOP six of one component and
                 // the bottom two are held with the rest -- so a HAM8
                 // picture's components creep rather than jumping, which
                 // is why HAM8 looks as good as it does.
-                2'b01: next = {hold[23:8],  index[7:2], hold[1:0]};   // blue
-                2'b10: next = {index[7:2],  hold[17:0]};              // red
-                2'b11: next = {hold[23:16], index[7:2], hold[9:0]};   // green
+                2'b01: next = {hold[23:8],  dix[7:2], hold[1:0]};   // blue
+                2'b10: next = {dix[7:2],  hold[17:0]};              // red
+                2'b11: next = {hold[23:16], dix[7:2], hold[9:0]};   // green
             endcase
         end else if (ham) begin
             // HAM6, as on every earlier part: the code is at the top
             // and the four value bits go into both halves of the
             // component, which is what keeps an OCS HAM picture looking
             // the same on AGA.
-            unique case (index[5:4])
+            unique case (dix[5:4])
                 2'b00: next = base;    // see the note above
-                2'b01: next = {hold[23:8], index[3:0], index[3:0]};
-                2'b10: next = {index[3:0], index[3:0], hold[15:0]};
-                2'b11: next = {hold[23:16], index[3:0], index[3:0],
+                2'b01: next = {hold[23:8], dix[3:0], dix[3:0]};
+                2'b10: next = {dix[3:0], dix[3:0], hold[15:0]};
+                2'b11: next = {hold[23:16], dix[3:0], dix[3:0],
                                hold[7:0]};
             endcase
-        end else if (ehb && index[5]) begin
+        end else if (ehb && dix[5]) begin
             // Half brightness: each component shifted down one.
             next = {1'b0, base[23:17], 1'b0, base[15:9], 1'b0, base[7:1]};
         end else begin
@@ -230,8 +243,9 @@ module denise_colortable #(
     // The twelve-bit output is the top nibble of each component, which
     // is what an OCS or ECS part has on its pins -- and is exactly the
     // value an OCS-style write put there.
-    assign rgb   = {next[23:20], next[15:12], next[7:4]};
-    assign rgb24 = next;
+    wire [23:0] shown = spr_sel ? ctable[sp_adr] : next;
+    assign rgb   = {shown[23:20], shown[15:12], shown[7:4]};
+    assign rgb24 = shown;
 
 endmodule
 

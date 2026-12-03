@@ -75,6 +75,12 @@ module denise_priority #(
     input  var logic        spr_ena,
 
     output var logic [7:0]  index,      // the colour index for this pixel
+    // A SPRITE WON THIS PIXEL, and the playfield's own index whatever won:
+    // HAM and EHB are decoded from the playfield only (WinUAE, minimig),
+    // so the colour table needs to know which it is looking at, and the
+    // HAM hold register keeps following the playfield under a sprite.
+    output var logic        spr_sel,
+    output var logic [7:0]  pf_idx,
     output var logic        killehb     // BPLCON2 bit 9, ECS: no EHB
 );
 
@@ -239,6 +245,9 @@ module denise_priority #(
     // without rewriting the palette, and a sprite's colours are not
     // part of that. It is zero on anything before AGA.
     wire [7:0] pf_final = pf_index ^ ((PLANES >= 8) ? bplam : 8'h00);
+
+    assign spr_sel = sprite_in_front | (~pf_on & any_sprite & spr_ena);
+    assign pf_idx  = pf_on ? pf_final : 8'd0;
 
     always_comb begin
         if (sprite_in_front)

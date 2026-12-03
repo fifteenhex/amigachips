@@ -134,6 +134,8 @@ module denise8362 #(
     logic [3:0]  attach;
     logic [7:0]  spr_active;
     logic [7:0]  index;
+    logic        idx_spr;
+    logic [7:0]  idx_pf;
     logic [15:0] dout_collision, dout_mouse, dout_colour;
     logic        oe_collision, oe_mouse, oe_colour;
     logic        killehb;
@@ -182,7 +184,8 @@ module denise8362 #(
         .pf_ena(win_pix & bpl_on), .spr_ena((win_pix & bpl_on) | brdsprt),
         .pf2of(pf2of), .bplam(bplam),
         .esprm(esprm), .osprm(osprm),
-        .index(index), .killehb(killehb)
+        .index(index), .killehb(killehb),
+        .spr_sel(idx_spr), .pf_idx(idx_pf)
     );
 
     // Collision detection is over six planes up to ECS and eight on
@@ -225,7 +228,7 @@ module denise8362 #(
     denise_colortable #(.AGA(AGA)) u_col (
         .clk(clk), .rst(rst),
         .addr(addr), .we(we), .din(din),
-        .pix_en(pix_en), .index(index),
+        .pix_en(pix_en), .index(index), .spr_sel(idx_spr), .pf_idx(idx_pf),
         .ham(ham_mode), .ham8(ham8_mode),
         .ehb(ehb_mode), .line_start(line_start),
         .bank(bank), .loct(loct),

@@ -64,12 +64,12 @@ s = s.replace("    wire       loct  = (AGA != 0) ? bplcon3[9]     : 1\x27b0;",
 '
 
 mutate "the 12-bit output takes the low nibbles" denise8362/denise_colortable.sv '
-s = s.replace("    assign rgb   = {next[23:20], next[15:12], next[7:4]};",
-              "    assign rgb   = {next[19:16], next[11:8], next[3:0]};")
+s = s.replace("    assign rgb   = {shown[23:20], shown[15:12], shown[7:4]};",
+              "    assign rgb   = {shown[19:16], shown[11:8], shown[3:0]};")
 '
 
 mutate "the components are interleaved wrongly" denise8362/denise_colortable.sv '
-s = s.replace("    assign rgb24 = next;",
+s = s.replace("    assign rgb24 = shown;",
               "    assign rgb24 = {next[7:0], next[15:8], next[23:16]};")
 '
 
@@ -86,9 +86,9 @@ s = s.replace("    wire [2:0] bank  = (AGA != 0) ? bplcon3[15:13] : 3\x27d0;",
 '
 
 mutate "the index only reaches the first 32 registers" denise8362/denise_colortable.sv '
-s = s.replace("""                                 : (ehb ? AW\x27({3\x27b000, index[4:0]})
-                                        : AW\x27(index)))""",
-"""                                 : AW\x27({3\x27b000, index[4:0]}))""")
+s = s.replace("""                                 : (ehb ? AW\x27({3\x27b000, dix[4:0]})
+                                        : AW\x27(dix)))""",
+"""                                 : AW\x27({3\x27b000, dix[4:0]}))""")
 '
 
 mutate "a read ignores the bank" denise8362/denise_colortable.sv '
@@ -127,25 +127,25 @@ s = s.replace("    wire ham8_mode    = eight_planes & homod;",
 '
 
 mutate "HAM8\x27s code and value swap places" denise8362/denise_colortable.sv '
-s = s.replace("            unique case (index[1:0])", "            unique case (index[7:6])")
+s = s.replace("            unique case (dix[1:0])", "            unique case (dix[7:6])")
 '
 
 mutate "HAM8 code 00 uses the whole index" denise8362/denise_colortable.sv '
-s = s.replace("""                         ? (ham8 ? AW\x27({2\x27b00, index[7:2]})
-                                 : (ehb ? AW\x27({3\x27b000, index[4:0]})
-                                        : AW\x27(index)))""",
-"""                         ? (ehb ? AW\x27({3\x27b000, index[4:0]})
-                                : AW\x27(index))""")
+s = s.replace("""                         ? (ham8 ? AW\x27({2\x27b00, dix[7:2]})
+                                 : (ehb ? AW\x27({3\x27b000, dix[4:0]})
+                                        : AW\x27(dix)))""",
+"""                         ? (ehb ? AW\x27({3\x27b000, dix[4:0]})
+                                : AW\x27(dix))""")
 '
 
 mutate "HAM8 replaces the wrong component" denise8362/denise_colortable.sv '
-s = s.replace("                2\x27b01: next = {hold[23:8],  index[7:2], hold[1:0]};   // blue",
-              "                2\x27b01: next = {index[7:2],  hold[17:0]};              // blue")
+s = s.replace("                2\x27b01: next = {hold[23:8],  dix[7:2], hold[1:0]};   // blue",
+              "                2\x27b01: next = {dix[7:2],  hold[17:0]};              // blue")
 '
 
 mutate "HAM8 holds nothing" denise8362/denise_colortable.sv '
-s = s.replace("                2\x27b01: next = {hold[23:8],  index[7:2], hold[1:0]};   // blue",
-              "                2\x27b01: next = {16\x27h0000, index[7:2], 2\x27b00};         // blue")
+s = s.replace("                2\x27b01: next = {hold[23:8],  dix[7:2], hold[1:0]};   // blue",
+              "                2\x27b01: next = {16\x27h0000, dix[7:2], 2\x27b00};         // blue")
 '
 
 mutate "eight planes do not mean HAM" denise8362/denise8362.sv '
@@ -386,11 +386,11 @@ s = s.replace("        else if (we && addr == A_FMODE_S[8:1] && WIDTH > 16)",
 # table is 32 entries and the mask happens by itself, which is exactly
 # why the fault lived here undisturbed.
 mutate "EHB looks the index up unmasked" denise8362/denise_colortable.sv '
-s = s.replace("""                         ? (ham8 ? AW\x27({2\x27b00, index[7:2]})
-                                 : (ehb ? AW\x27({3\x27b000, index[4:0]})
-                                        : AW\x27(index)))""",
-"""                         ? (ham8 ? AW\x27({2\x27b00, index[7:2]})
-                                 : AW\x27(index))""")
+s = s.replace("""                         ? (ham8 ? AW\x27({2\x27b00, dix[7:2]})
+                                 : (ehb ? AW\x27({3\x27b000, dix[4:0]})
+                                        : AW\x27(dix)))""",
+"""                         ? (ham8 ? AW\x27({2\x27b00, dix[7:2]})
+                                 : AW\x27(dix))""")
 '
 
 mutate "a wide load is shown at once, off the grid" denise8362/denise_bitplanes.sv '
