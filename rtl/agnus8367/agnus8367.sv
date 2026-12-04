@@ -258,7 +258,7 @@ module agnus8367 #(
     wire         bpl_dma_ack;
     logic        bpl_dma_more;
     logic [2:0]  fetch_plane;
-    logic        bpagem;
+    logic        bpagem, sscan2;
     logic [2:0]  spr_words;
     logic [2:0]  bpl_words;
     logic [4:0]  bpl_start;
@@ -274,7 +274,7 @@ module agnus8367 #(
         .dma_addr(bpl_dma_addr),
         .dma_ack(bpl_dma_ack),
         .fetch_plane(fetch_plane),
-        .bpagem(bpagem), .spr_words(spr_words),
+        .bpagem(bpagem), .sscan2(sscan2), .spr_words(spr_words),
         .bpl_words(bpl_words), .bpl_start(bpl_start),
         .hard_disable(harddis),
         .display_window(display_window),
@@ -420,7 +420,7 @@ module agnus8367 #(
         .vpos(vpos[8:0]), .line_start(line_start),
         .vblank(vblank), .vblend(vblend),
         .dma_ena(spr_dma_ena),
-        .words_wide(spr_words),
+        .words_wide(spr_words), .sscan2(sscan2),
         .dma_req(spr_dma_req), .dma_more(spr_dma_more),
         .dma_ack(spr_ack), .dma_din(mem_din),
         .rga_we(spr_rga_we), .rga_addr(spr_rga_addr),

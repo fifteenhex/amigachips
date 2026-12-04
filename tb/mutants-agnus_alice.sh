@@ -346,12 +346,12 @@ s = s.replace("""                if (page_now) begin
 # address its row.
 
 mutate "BPAGEM is read from the bitplane width bits" agnus8367/agnus_bpldma.sv '
-s = s.replace("    assign bpagem = (PLANES >= 8) & fmode[15];",
-              "    assign bpagem = (PLANES >= 8) & fmode[0];")
+s = s.replace("    assign bpagem = (PLANES >= 8) & fmode[1];",
+              "    assign bpagem = (PLANES >= 8) & fmode[15];")
 '
 
 mutate "BPAGEM is always set" agnus8367/agnus_bpldma.sv '
-s = s.replace("    assign bpagem = (PLANES >= 8) & fmode[15];", "    assign bpagem = 1'"'"'b1;")
+s = s.replace("    assign bpagem = (PLANES >= 8) & fmode[1];", "    assign bpagem = 1'"'"'b1;")
 '
 
 # ---- the fetch window in units of the fetch -------------------------------

@@ -18,7 +18,7 @@
 //   * 2 MB of chip RAM, so nothing wraps below that.
 //
 //   * FMODE: the WIDE FETCH, for bitplanes (bits 1..0) and for sprites
-//     (bits 3..2), and BPAGEM (bit 15). A 64-bit fetch is four words of
+//     (bits 3..2), and BPAGEM (bit 1). A 64-bit fetch is four words of
 //     one plane in the slot a single word used to take, which is where
 //     AGA's bandwidth comes from.
 //
@@ -795,7 +795,9 @@ int main(int argc, char **argv) {
 
     // ---- BPAGEM: chip RAM page mode -------------------------------------------
     //
-    // FMODE bit 15. A DRAM access is a row and then a column, and a row
+    // FMODE bit 1 -- so FMODE 2 and 3 page, and FMODE 1 (BPL32) does
+    // not. (It was bit 15 here until the AGA audit: both references put
+    // BPAGEM at bit 1, and bit 15 is SSCAN2.) A DRAM access is a row and then a column, and a row
     // that is already open need not be addressed again -- which is what
     // makes a wide fetch fit in the slot a narrow one used to take.
     //
@@ -808,7 +810,7 @@ int main(int argc, char **argv) {
     CLKS_PER_CCK = 40;
 
     reset_chip();
-    wr(A_FMODE, 0x0003);                 // 64-bit fetches, BPAGEM clear
+    wr(A_FMODE, 0x0001);                 // 32-bit fetches, BPAGEM clear
     set_up_display(1);
     ras_falls = 0; cas_falls = 0;
     for (int i = 0; i < 227 * 60; i++) colour();
@@ -818,16 +820,19 @@ int main(int argc, char **argv) {
     ckx("and without it, every word addresses its row", ras_off, cas_off);
 
     reset_chip();
-    wr(A_FMODE, 0x8003);                 // the same fetch, BPAGEM set
+    wr(A_FMODE, 0x0002);                 // the same width, BPAGEM set
     set_up_display(1);
     ras_falls = 0; cas_falls = 0;
     for (int i = 0; i < 227 * 60; i++) colour();
     int ras_on = ras_falls, cas_on = cas_falls;
-    ck("with it, far fewer rows are addressed", ras_on * 3 < cas_on);
+    ck("with it, fewer rows are addressed", ras_on < cas_on);
     ck("but some still are -- a row has to be opened at all",
        ras_on > 0);
     ckx("and the same planes are written: this is timing, not data",
         writes, writes_off);
+    ckx("one row addressed per two-word fetch", ras_on * 2, cas_on);
+    ckx("exactly as many column strobes as without page mode",
+        cas_on, cas_off);
 
     printf("\nthe column still advances on every paged access\n");
     // Holding the row open is the saving; strobing the same COLUMN
@@ -835,14 +840,14 @@ int main(int argc, char **argv) {
     // One plane fetching consecutive words means every column differs
     // from the one before it.
     reset_chip();
-    wr(A_FMODE, 0x8003);
+    wr(A_FMODE, 0x0003);                 // 64-bit, and BPAGEM with it
     set_up_display(1);
     ras_falls = 0; cas_falls = 0; last_col = -1; same_col = 0;
     for (int i = 0; i < 227 * 60; i++) colour();
     ck("columns were strobed", cas_falls > 0);
     ckx("and no two consecutively were the same", same_col, 0);
     // One row strobe per four-word fetch, which is the whole saving.
-    ckx("one row addressed per four-word fetch", ras_on * 4, cas_on);
+    ckx("one row addressed per four-word fetch", ras_falls * 4, cas_falls);
 
     // AND NO EXTRA COLUMN STROBES, which is the check that found a real
     // bug: the controller used to decide about paging one cycle too
@@ -851,8 +856,6 @@ int main(int argc, char **argv) {
     // same column of every four-word fetch. The fix was to hold the row
     // through idle and decide a cycle later -- which is also what a real
     // controller does, a row staying open until something wants another.
-    ckx("exactly as many column strobes as without page mode",
-        cas_on, cas_off);
 
     printf("\nand a row boundary still forces a row address\n");
     // A DRAM row here is 1024 words, and a four-word fetch that
@@ -865,7 +868,7 @@ int main(int argc, char **argv) {
     // MORE row strobes than one that does not. Nothing else about the
     // two runs differs.
     reset_chip();
-    wr(A_FMODE, 0x8003);
+    wr(A_FMODE, 0x0003);
     wr(A_DIWSTRT, 0x2C81); wr(A_DIWSTOP, 0xF4C1);
     wr(A_DDFSTRT, 0x0038); wr(A_DDFSTOP, 0x00D0);
     wr(A_BPLCON0, 0x1000);               // one plane
@@ -877,7 +880,7 @@ int main(int argc, char **argv) {
     int ras_aligned = ras_falls, cas_aligned = cas_falls;
 
     reset_chip();
-    wr(A_FMODE, 0x8003);
+    wr(A_FMODE, 0x0003);
     wr(A_DIWSTRT, 0x2C81); wr(A_DIWSTOP, 0xF4C1);
     wr(A_DDFSTRT, 0x0038); wr(A_DDFSTOP, 0x00D0);
     wr(A_BPLCON0, 0x1000);
@@ -898,7 +901,7 @@ int main(int argc, char **argv) {
     // controller holding a row open across unrelated accesses. With
     // only the copper running, every fetch must address its row.
     reset_chip();
-    wr(A_FMODE, 0x8003);                 // BPAGEM set, and ignored here
+    wr(A_FMODE, 0x0003);                 // BPAGEM set, and ignored here
     wr(A_COP1LCH, 0x0000);
     wr(A_COP1LCL, 0x1000);
     wr(A_COPJMP1, 0x0000);
@@ -908,7 +911,7 @@ int main(int argc, char **argv) {
     ck("the copper fetched", cas_falls > 0);
     ckx("and every fetch addressed its row", ras_falls, cas_falls);
 
-    printf("\nand a one-word fetch has nothing to save\n");
+    printf("\nand a one-word fetch has nothing to save; bit 15 is not page mode\n");
     // With FMODE 0 each fetch is a single word, so there is no second
     // word in the same slot to page to -- and the row does not survive
     // to the NEXT bitplane slot either, because refresh and the CPU
@@ -917,7 +920,7 @@ int main(int argc, char **argv) {
     // saving, which is exactly what makes a 64-bit fetch affordable
     // and is all it claims to be.
     reset_chip();
-    wr(A_FMODE, 0x8000);                 // BPAGEM with a 16-bit fetch
+    wr(A_FMODE, 0x8000);                 // bit 15 is SSCAN2: no page mode
     set_up_display(1);
     ras_falls = 0; cas_falls = 0;
     for (int i = 0; i < 227 * 60; i++) colour();

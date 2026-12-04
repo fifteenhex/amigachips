@@ -186,10 +186,10 @@ lint_off -rule UNUSEDSIGNAL -file "*/denise8362.sv" -match "*'bplcon4'[7:0]*"
 // fetching half of the chipset. See doc/agnus_alice.md.
 lint_off -rule UNUSEDSIGNAL -file "*/denise_bitplanes.sv" -match "*'fmode'[15:2]*"
 
-// All four of FMODE's fields are implemented: the bitplane fetch width
-// (1..0), the SPRITE fetch width (3..2, handed to agnus_sprdma),
-// BSCAN2 (14) and BPAGEM (15, chip RAM page mode, handed to the memory
-// controller). Bits 13..4 are not assigned to anything in any document
+// All of FMODE's fields are implemented: the bitplane fetch width
+// (1..0, bit 1 being BPAGEM, chip RAM page mode, handed to the memory
+// controller), the SPRITE fetch width (3..2, handed to agnus_sprdma),
+// BSCAN2 (14) and SSCAN2 (15, sprite scan doubling, to agnus_sprdma). Bits 13..4 are not assigned to anything in any document
 // found so far -- writable and read back, as every spare bit in this
 // project is, so software that sets one still gets it back.
 lint_off -rule UNUSEDSIGNAL -file "*/agnus_bpldma.sv" -match "*'fmode'[13:4]*"
@@ -210,9 +210,10 @@ lint_off -rule UNUSEDSIGNAL -file "*/agnus8367.sv" -match "*'dmacon'*"
 
 // The sprite engine watches writes to SPRxPOS and SPRxCTL for the
 // vertical comparison, which is bits 15..8 of each and bits 2 and 1 of
-// the control word. The rest of a sprite register -- the horizontal
-// start, ATTACH, and all of SPRxDATA and SPRxDATB -- is Denise's.
-lint_off -rule UNUSEDSIGNAL -file "*/agnus_sprdma.sv" -match "*'din'[7:3,0]*"
+// the control word, and bit 7 of SPRxPOS for SSCAN2. The rest of a
+// sprite register -- the horizontal start, ATTACH, and all of SPRxDATA
+// and SPRxDATB -- is Denise's.
+lint_off -rule UNUSEDSIGNAL -file "*/agnus_sprdma.sv" -match "*'din'[6:3,0]*"
 
 // A flop with BOTH a declaration initialiser and a process assignment.
 // That is how you get a power-on value on an FPGA: Xilinx and Intel

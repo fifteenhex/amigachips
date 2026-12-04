@@ -95,6 +95,7 @@ module agnus_bpldma #(
     // rtl/amigachips.vlt's waiver for this file, and it is followed
     // here rather than re-derived.
     output var logic         bpagem,
+    output var logic         sscan2,        // FMODE bit 15, for agnus_sprdma
 
     // FMODE bits 3..2, the SPRITE fetch width -- the same three widths
     // as the bitplane fetch and the same reason. Brought out for
@@ -167,7 +168,8 @@ module agnus_bpldma #(
     // with a wide fetch: there is nothing to page through otherwise.
     assign bpl_words = words;
 
-    assign bpagem = (PLANES >= 8) & fmode[15];
+    assign bpagem = (PLANES >= 8) & fmode[1];
+    assign sscan2 = (PLANES >= 8) & fmode[15];
 
     always_comb begin
         if (PLANES < 8)

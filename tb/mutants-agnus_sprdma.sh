@@ -96,8 +96,8 @@ s = s.replace("                              ? 2\x27d2 : 2\x27d0;",
 '
 
 mutate "SPREN does not gate the fetch" agnus8367/agnus_sprdma.sv '
-s = s.replace("                    words[n] <= (dma_ena && (next_ctl[n] || next_active[n]))",
-              "                    words[n] <= ((next_ctl[n] || next_active[n]))")
+s = s.replace("                    words[n] <= (dma_ena && (next_ctl[n] ||",
+              "                    words[n] <= ((next_ctl[n] ||")
 '
 
 mutate "VSTART and VSTOP swap in the control word" agnus8367/agnus_sprdma.sv '
@@ -236,6 +236,18 @@ s = s.replace("            else if (vprev == vstart[n] && vprev != vstop[n])", "
 
 mutate "a mid-line VSTART starts a sprite whose VSTOP is the same line" agnus8367/agnus_sprdma.sv '
 s = s.replace("            else if (vprev == vstart[n] && vprev != vstop[n])", "            else if (vprev == vstart[n])")
+'
+
+mutate "SSCAN2 is ignored" agnus8367/agnus_sprdma.sv '
+s = s.replace("!(sscan2 && dbl[n] && (vpos[0] != vstart[n][0]))", "1\x27b1")
+'
+
+mutate "SSCAN2 doubles every sprite, POS bit 7 or not" agnus8367/agnus_sprdma.sv '
+s = s.replace("!(sscan2 && dbl[n] && (vpos[0] != vstart[n][0]))", "!(sscan2 && (vpos[0] != vstart[n][0]))")
+'
+
+mutate "SSCAN2 fetches on the wrong parity" agnus8367/agnus_sprdma.sv '
+s = s.replace("!(sscan2 && dbl[n] && (vpos[0] != vstart[n][0]))", "!(sscan2 && dbl[n] && (vpos[0] == vstart[n][0]))")
 '
 
 mut_summary

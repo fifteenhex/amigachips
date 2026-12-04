@@ -79,6 +79,11 @@ module agnus_sprdma (
     // sprite takes CTL from a padding word and its data from the middle
     // of its list -- the suspect for Galaga AGA's garbled game screen.
     input  var logic [2:0]   words_wide,
+    // FMODE bit 15, SSCAN2: a sprite with SPRxPOS bit 7 set fetches its
+    // data only on lines of its VSTART's parity, and Lisa shows each line
+    // twice from her holding registers (WinUAE: `dblscan && fmode & 0x8000
+    // && (vpos & 1) != (vstart & 1)` skips the fetch).
+    input  var logic         sscan2,
 
     // ---- the slot allocator ----
     output var logic [7:0]   dma_req,
@@ -133,6 +138,7 @@ module agnus_sprdma (
     // the next line; comparing only at line start, a multiplexed sprite
     // whose VSTART is the previous one's VSTOP never started at all.
     logic [8:0] vprev;
+    logic [7:0] dbl;         // SPRxPOS bit 7: scan doubling, under SSCAN2
 
     always_comb begin
         for (int n = 0; n < 8; n++) begin
@@ -161,6 +167,7 @@ module agnus_sprdma (
             active   <= 8'h00;
             ctl_line <= 8'h00;
             vprev    <= 9'h1FF;
+            dbl      <= 8'h00;
             for (int n = 0; n < 8; n++) begin
                 vstart[n] <= 9'd0;
                 vstop[n]  <= 9'd0;
@@ -173,7 +180,9 @@ module agnus_sprdma (
                 ctl_line <= next_ctl;
                 vprev    <= vpos;
                 for (int n = 0; n < 8; n++) begin
-                    words[n] <= (dma_ena && (next_ctl[n] || next_active[n]))
+                    words[n] <= (dma_ena && (next_ctl[n] ||
+                                             (next_active[n] &&
+                                              !(sscan2 && dbl[n] && (vpos[0] != vstart[n][0])))))
                               ? 2'd2 : 2'd0;
                     // Every fetch is as wide as FMODE says, control
                     // words included.
@@ -199,6 +208,7 @@ module agnus_sprdma (
                         if (words[n] == 2'd2) begin
                             // SPRxPOS carries VSTART's LOW eight bits.
                             vstart[n][7:0] <= dma_din[15:8];
+                            dbl[n]         <= dma_din[7];
                         end else begin
                             // SPRxCTL carries VSTOP's low eight, and
                             // the NINTH bit of each: bit 2 is VSTART's
@@ -217,8 +227,10 @@ module agnus_sprdma (
             // ...and the same from a CPU or copper write, because the
             // engine watches the registers as well as its own fetches.
             if (we && in_spr) begin
-                if (spr_r == 2'd0)
+                if (spr_r == 2'd0) begin
                     vstart[spr_n][7:0] <= din[15:8];
+                    dbl[spr_n]         <= din[7];
+                end
                 if (spr_r == 2'd1) begin
                     vstop[spr_n][7:0] <= din[15:8];
                     vstart[spr_n][8]  <= din[2];

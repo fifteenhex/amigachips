@@ -123,6 +123,7 @@ static void reset_chip() {
     top->dma_ena = 0; top->dma_ack = 0; top->dma_din = 0;
     // One word a DATA fetch, which is every part before AGA.
     top->words_wide = 1;
+    top->sscan2 = 0;
     clear_writes();
     clk1(); clk1();
     top->rst = 0; clk1();
@@ -289,6 +290,33 @@ int main(int argc, char **argv) {
     clear_writes();
     line(41, false, false, 0xBBBB, 0x6666);
     ckx("but one with VSTART = VSTOP = that line does not", n_writes, 0);
+
+    // ---- SSCAN2: sprite scan doubling ----------------------------------------
+    //
+    // FMODE bit 15 with SPRxPOS bit 7 set: the sprite fetches new data only
+    // on the lines of its VSTART's parity, and Lisa shows each line twice
+    // from her holding registers (WinUAE skips the fetch on the others).
+    // Without bit 7, or without SSCAN2, it fetches every line.
+    printf("\nSSCAN2: a scan-doubled sprite fetches every other line\n");
+    for (int variant = 0; variant < 3; variant++) {
+        reset_chip();
+        top->dma_ena = 1;
+        top->sscan2 = (variant != 2); top->eval();
+        uint16_t pos = (uint16_t)((30 << 8) | (variant == 1 ? 0x0000 : 0x0080));
+        line(25, true, true, pos, (uint16_t)(40 << 8));
+        int fetched = 0;
+        for (int v = 30; v < 34; v++) {
+            clear_writes();
+            line(v, false, false, 0xAAAA, 0x5555);
+            if (n_writes == 2) fetched |= 1 << (v - 30);
+        }
+        if (variant == 0)
+            ckx("with SSCAN2 and POS bit 7: lines 30 and 32 only", fetched, 0x5);
+        else if (variant == 1)
+            ckx("without POS bit 7: every line", fetched, 0xF);
+        else
+            ckx("without SSCAN2: every line", fetched, 0xF);
+    }
 
     // ---- the ninth bits ------------------------------------------------------
     //

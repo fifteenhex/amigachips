@@ -109,8 +109,8 @@ s = s.replace("            dma_req[n] = (words[n] != 2\x27d0);",
 # however the lists are set up, and that is what lets software take the
 # slots back for bitplanes.
 mutate "the sprite engine ignores SPREN" agnus8367/agnus_sprdma.sv '
-s = s.replace("                    words[n] <= (dma_ena && (next_ctl[n] || next_active[n]))",
-              "                    words[n] <= ((next_ctl[n] || next_active[n]))")
+s = s.replace("                    words[n] <= (dma_ena && (next_ctl[n] ||",
+              "                    words[n] <= ((next_ctl[n] ||")
 ' agnus8367/agnus_dma.sv '
 s = s.replace("        end else if (is_sprite && spren && spr_req[spr_n]) begin",
               "        end else if (is_sprite && spr_req[spr_n]) begin")

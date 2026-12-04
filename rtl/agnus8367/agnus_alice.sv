@@ -33,13 +33,20 @@
 //              fetch. Implemented in rtl/agnus8367/agnus_bpldma.sv,
 //              with Lisa assembling the words at the other end (see
 //              rtl/denise8362/denise_bitplanes.sv).
-//   bit 14     BSCAN2, the alternating modulo. Implemented.
-//   bit 15     BPAGEM, chip RAM page mode: a DRAM row already open is
-//              not addressed again, which is what makes a wide fetch
-//              affordable. Implemented -- agnus_bpldma decodes it,
+//   bit 1      BPAGEM, chip RAM page mode for the bitplanes: a DRAM row
+//              already open is not addressed again, which is what makes
+//              a wide fetch affordable -- so FMODE 2 and 3 page and
+//              FMODE 1 (BPL32) does not. agnus_bpldma decodes it,
 //              agnus8367 resolves it against WHICH client was granted
-//              the slot, and the DRAM controller in agnus_fat.sv acts
-//              on it.
+//              the slot, and the DRAM controller in agnus_fat.sv acts on
+//              it. (It was decoded from bit 15 until the AGA audit: both
+//              references put BPAGEM at bit 1 and SSCAN2 at bit 15.)
+//   bit 14     BSCAN2, the alternating modulo. Implemented.
+//   bit 15     SSCAN2, sprite scan doubling: a sprite whose SPRxPOS
+//              bit 7 is set fetches new data only on the lines of its
+//              VSTART's parity and shows each line twice (WinUAE).
+//              Implemented in agnus_sprdma.sv; Lisa's holding registers
+//              do the showing twice.
 //
 // WHAT IS NOT HERE:
 //
