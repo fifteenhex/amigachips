@@ -38,11 +38,8 @@ s = s.replace("                    if ({shifter[14:0], rd_data} == dsksync) begi
 '
 
 mutate "sync match does not set the word boundary" paula8364/paula_floppy.sv '
-s = s.replace("""                            synced  <= 1\x27b1;
-                            // Restart the word boundary AFTER the sync
-                            // word: the sync word itself is not stored.
-                            bit_cnt <= 5\x27d0;""",
-"""                            synced  <= 1\x27b1;""")
+s = s.replace("""                        if (wordsync) bit_cnt <= 5\x27d0;
+                        else if (!synced) bit_cnt <= 5\x27d0;""", "")
 '
 
 mutate "sync compares the PREVIOUS word, one bit late" paula8364/paula_floppy.sv '
@@ -241,6 +238,10 @@ s = s.replace("            else if (dma_active && len_cnt == 14\x27d0 && !len_ze
 
 mutate "a length-zero read ignores WORDSYNC" paula8364/paula_floppy.sv '
 s = s.replace("                     (dsklen_write || !wordsync || synced)) begin", "                     1\x27b1) begin")
+'
+
+mutate "WORDSYNC re-aligns only on the first sync of a block" paula8364/paula_floppy.sv '
+s = s.replace("                        if (wordsync) bit_cnt <= 5\x27d0;", "                        if (wordsync && !synced) bit_cnt <= 5\x27d0;")
 '
 
 mut_summary

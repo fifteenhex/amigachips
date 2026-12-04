@@ -439,6 +439,34 @@ int main(int argc, char **argv) {
     ck("still moving nothing", words_to_memory.empty());
     wr(A_ADKCON, ADK_WORDSYNC);
 
+    // WORDSYNC RE-ALIGNS ON EVERY SYNC, not only the first of a block
+    // (WinUAE): a loader reading several sectors in one DMA, or a read
+    // across the end of the track, would carry on misaligned otherwise.
+    printf("\nWORDSYNC re-aligns on every sync in a block\n");
+    reset_chip();
+    wr(A_ADKCON, SET | ADK_WORDSYNC);
+    wr(A_DSKSYNC, 0x4489);
+    wr(A_DSKLEN, 0x8000 | 6);
+    wr(A_DSKLEN, 0x8000 | 6);
+    clear_seen();
+    send_word(0x4489);                   // the block starts here
+    send_word(0x0F0F);
+    send_word(0x3333);
+    send_bit(1); send_bit(0); send_bit(1);   // three stray bits
+    send_word(0x4489);                   // the next sector's sync, off the grid
+    send_word(0x7070);
+    send_word(0x0FF0);
+    send_word(0x6666);
+    // (the data holds no other copy of the sync word, at any bit offset)
+    for (int i = 0; i < 40; i++) send_bit(i & 1);
+    ck("six words arrived", words_to_memory.size() == 6);
+    if (words_to_memory.size() == 6) {
+        ck("the two before the stray bits", words_to_memory[0] == 0x0F0F && words_to_memory[1] == 0x3333);
+        ck("and after the second sync, aligned again",
+           words_to_memory[3] == 0x7070 && words_to_memory[4] == 0x0FF0 && words_to_memory[5] == 0x6666);
+    }
+    wr(A_ADKCON, ADK_WORDSYNC);
+
     printf("\nthe block finishes\n");
     reset_chip();
     wr(A_DSKLEN, 0x8000 | 3);           // three words

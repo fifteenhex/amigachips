@@ -376,12 +376,17 @@ module paula_floppy #(
                     // is the clock that sets it.
                     if ({shifter[14:0], rd_data} == dsksync) begin
                         int_dsksyn <= 1'b1;
-                        if (!synced) begin
-                            synced  <= 1'b1;
-                            // Restart the word boundary AFTER the sync
-                            // word: the sync word itself is not stored.
-                            bit_cnt <= 5'd0;
-                        end
+                        synced     <= 1'b1;
+                        // Restart the word boundary AFTER the sync word,
+                        // on EVERY match and not only the first of a
+                        // block (WinUAE). A loader reading several sectors
+                        // in one DMA, or a read crossing the end of the
+                        // track, would otherwise carry on misaligned from
+                        // the second sync. The first sync word itself is
+                        // not stored (the store is gated on `synced`); a
+                        // later one is stored, as the sector data it is.
+                        if (wordsync) bit_cnt <= 5'd0;
+                        else if (!synced) bit_cnt <= 5'd0;
                     end
                 end
             end
