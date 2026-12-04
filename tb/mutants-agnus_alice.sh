@@ -76,7 +76,7 @@ s = s.replace("            next_plane <= (bpu == 4\x27d0) ? 3\x27d0 : 3\x27(bpu 
 '
 
 mutate "the modulo misses the top two planes" agnus8367/agnus_bpldma.sv '
-s = s.replace("                    if (4\x27(i) < bpu)", "                    if (4\x27(i) < 4\x27d6)")
+s = s.replace("                            + ((mod_apply && 4\x27(i) < bpu) ? mod_words(mod_for(i)) : 20\x27d0);", "                            + ((mod_apply && 4\x27(i) < 4\x27d6) ? mod_words(mod_for(i)) : 20\x27d0);")
 '
 
 # ---- FMODE's wide fetch --------------------------------------------------

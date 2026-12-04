@@ -246,15 +246,51 @@ module agnus_bpldma #(
                 if (addr == A_DDFSTOP[8:1]) ddfstop <= din[7:0];
             end
 
-            // End of a displayed line: advance every active pointer by
-            // its modulo. In words, not bytes -- the registers are byte
-            // offsets and a pointer is a word address.
-            if (line_end && v_in) begin
-                for (int i = 0; i < PLANES; i++)
-                    if (4'(i) < bpu)
-                        ptr[i] <= ptr[i] + mod_words(mod_for(i));
-            end else if (dma_ack) begin
-                ptr[fetch_plane] <= ptr[fetch_plane] + 20'd1;
+            // THE MODULO GOES ON AT THE END OF THE FETCH, AND ONLY IF
+            // THERE WAS ONE: when the fetch window has closed and the last
+            // word of the last fetch is in, if bitplane DMA ran on this
+            // line at all (WinUAE domod, minimig mod). In words, not bytes
+            // -- the registers are byte offsets and a pointer is a word
+            // address. It used to go on at line end whatever happened, so
+            // a copper split that reloads BPLxPT after DDFSTOP (WAIT
+            // $xxE1, MOVE BPLxPT) got the modulo added on top of its new
+            // value, and pointers crept on lines inside the window with
+            // bitplane DMA off. A word fetched in the same clock still
+            // counts: both are added.
+            for (int i = 0; i < PLANES; i++)
+                if ((dma_ack && 3'(i) == fetch_plane) || (mod_apply && 4'(i) < bpu))
+                    ptr[i] <= ptr[i]
+                            + ((dma_ack && 3'(i) == fetch_plane) ? 20'd1 : 20'd0)
+                            + ((mod_apply && 4'(i) < bpu) ? mod_words(mod_for(i)) : 20'd0);
+        end
+    end
+
+    // Whether bitplane DMA ran on this line, and a modulo owed since the
+    // window closed; it is paid when no wide fetch is part way through.
+    // Paid once a line: words of the last group still arriving after it
+    // are the line's own fetches, not a reason to pay again.
+    logic win_q, fetched, mod_pend, paid;
+    wire  mod_due   = ~paid & (mod_pend | (fetched & ((win_q & ~display_window) | line_end)));
+    wire  mod_apply = mod_due & ((wcnt == 3'd0) | line_end);
+    always_ff @(posedge clk) begin
+        if (rst) begin
+            win_q    <= 1'b0;
+            fetched  <= 1'b0;
+            mod_pend <= 1'b0;
+            paid     <= 1'b0;
+        end else if (line_end) begin
+            win_q    <= display_window;
+            fetched  <= 1'b0;
+            mod_pend <= 1'b0;
+            paid     <= 1'b0;
+        end else begin
+            win_q <= display_window;
+            if (dma_ack) fetched <= 1'b1;
+            if (mod_apply) begin
+                mod_pend <= 1'b0;
+                paid     <= 1'b1;
+            end else begin
+                mod_pend <= mod_due;
             end
         end
     end

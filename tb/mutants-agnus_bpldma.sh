@@ -61,17 +61,16 @@ s = s.replace("            mod_for = (i % 2 == 0) ? mod1 : mod2;",
               "            mod_for = mod1;")
 '
 
-mutate "the modulo is applied on every line" agnus8367/agnus_bpldma.sv '
-s = s.replace("            if (line_end && v_in) begin", "            if (line_end) begin")
-'
+# "The modulo is applied on every line" is covered by the newer
+# "paid at line end whatever happened" at the end of this file.
 
 mutate "the fetch address lags the plane number" agnus8367/agnus_bpldma.sv '
 s = s.replace("    assign dma_addr = ptr[next_plane];", "    assign dma_addr = ptr[0];")
 '
 
 mutate "a pointer does not advance per fetch" agnus8367/agnus_bpldma.sv '
-s = s.replace("                ptr[fetch_plane] <= ptr[fetch_plane] + 20\x27d1;",
-              "                ptr[fetch_plane] <= ptr[fetch_plane];")
+s = s.replace("                            + ((dma_ack && 3\x27(i) == fetch_plane) ? 20\x27d1 : 20\x27d0)",
+              "                            + 20\x27d0")
 '
 # ---- THE UNITS OF THE TWO WINDOWS ----------------------------------------
 #
@@ -161,6 +160,21 @@ s = s.replace("    assign dma_req = display_window & ~line_end;",
 mutate "the window opens on the clock after the odd start" agnus8367/agnus_bpldma.sv '
 s = s.replace("    wire h_in = ({hpos, 1\x27b1} >= {1\x27b0, diw_hstart})",
               "    wire h_in = (hpos_lores >= {1\x27b0, diw_hstart})")
+'
+
+mutate "the modulo is paid at line end whatever happened" agnus8367/agnus_bpldma.sv '
+s = s.replace("    wire  mod_due   = ~paid & (mod_pend | (fetched & ((win_q & ~display_window) | line_end)));",
+              "    wire  mod_due   = line_end;")
+s = s.replace("    wire  mod_apply = mod_due & ((wcnt == 3\x27d0) | line_end);", "    wire  mod_apply = mod_due;")
+'
+
+mutate "the modulo waits for the line end, not the end of the fetch" agnus8367/agnus_bpldma.sv '
+s = s.replace("    wire  mod_due   = ~paid & (mod_pend | (fetched & ((win_q & ~display_window) | line_end)));",
+              "    wire  mod_due   = ~paid & (mod_pend | (fetched & line_end));")
+'
+
+mutate "the modulo is paid again for words arriving after it" agnus8367/agnus_bpldma.sv '
+s = s.replace("    wire  mod_due   = ~paid & (mod_pend", "    wire  mod_due   = (mod_pend")
 '
 
 mut_summary

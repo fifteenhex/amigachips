@@ -161,6 +161,37 @@ int main(int argc, char **argv) {
     ck("a stop byte with bit 7 set means a line below 256",
        !top->diw_line);
 
+    // THE MODULO IS PAID WHEN THE FETCH IS DONE, AND ONLY IF THERE WAS ONE
+    // (WinUAE, minimig). A line inside the window with no fetch -- bitplane
+    // DMA off, here simply no slot -- leaves the pointer alone; and a
+    // pointer the copper reloads after the window has closed (WAIT $xxE1,
+    // MOVE BPLxPT, the usual split) is not given the modulo on top.
+    printf("\nthe modulo is paid at the end of the fetch, if there was one\n");
+    reset_chip();
+    wr(A_DIWSTRT, 0x2C81); wr(A_DIWSTOP, 0xF4C1);
+    wr(A_DDFSTRT, 0x0038); wr(A_DDFSTOP, 0x00D0);
+    set_bpl_ptr(0, 0x5000);
+    wr(A_BPL1MOD, 0x0010);
+    top->bpu = 1;
+    at(0x80, 0x80); settle();
+    end_line();                          // a displayed line, nothing fetched
+    at(0x81, 0x80); settle();
+    fetches.clear(); slot();
+    if (!fetches.empty())
+        ckx("a displayed line with no fetch pays no modulo", (int)fetches[0].second, 0x5000);
+    else fails++;
+    // ...that word was fetched on line $81; now past the window and a
+    // copper reload of the pointer, then the line ends.
+    at(0x81, 0xE1); clk1(); clk1();
+    set_bpl_ptr(0, 0x6000);
+    end_line();
+    at(0x82, 0x80); settle();
+    fetches.clear(); slot();
+    if (!fetches.empty())
+        ckx("a pointer reloaded after the fetch is not given the modulo",
+            (int)fetches[0].second, 0x6000);
+    else fails++;
+
     // ---- the data fetch window ----------------------------------------------
     printf("\nthe data fetch window is not the display window\n");
     reset_chip();
@@ -415,7 +446,8 @@ int main(int argc, char **argv) {
     else fails++;
 
     // No modulo outside the display window: a line that was not
-    // displayed does not advance the pointers.
+    // displayed does not advance the pointers. (A displayed line pays
+    // it once its fetch is done: one word fetched here, then 8 words.)
     reset_chip();
     wr(A_DIWSTRT, 0x2C81); wr(A_DIWSTOP, 0xF4C1);
     wr(A_DDFSTRT, 0x0038); wr(A_DDFSTOP, 0x00D0);
@@ -425,13 +457,14 @@ int main(int argc, char **argv) {
     at(0x20, 0x80);                      // ABOVE the display window
     end_line();
     at(0x80, 0x80);                      // now inside it
+    fetches.clear(); slot();             // one word
     end_line();
     at(0x80, 0x80);
     settle();
     fetches.clear(); slot();
     if (!fetches.empty())
         ckx("a line outside the window did not apply a modulo",
-            (int)fetches[0].second, 0x5000 + 8);
+            (int)fetches[0].second, 0x5000 + 1 + 8);
     else fails++;
 
     printf("\nreset\n");
