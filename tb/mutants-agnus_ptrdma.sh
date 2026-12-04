@@ -16,11 +16,20 @@ s = s.replace("        assign aud_addr[20*n +: 20] = ptr;", "        assign aud_
 '
 
 mutate "an audio reload does nothing" agnus8367/agnus_ptrdma.sv '
-s = s.replace("            else if (aud_reload[n])", "            else if (1\x27b0)")
+s = s.replace("ptr <= aud_reload[n] ? lc : ptr + 20\x27d1;", "ptr <= ptr + 20\x27d1;")
 '
 
 mutate "a reload reloads every channel" agnus8367/agnus_ptrdma.sv '
-s = s.replace("            else if (aud_reload[n])", "            else if (|aud_reload)")
+s = s.replace("ptr <= aud_reload[n] ? lc : ptr + 20\x27d1;", "ptr <= (|aud_reload) ? lc : ptr + 20\x27d1;")
+'
+
+mutate "the reload is applied before the slot fetches (a click a loop)" agnus8367/agnus_ptrdma.sv '
+s = s.replace("""            else if (aud_ack[n])
+                ptr <= aud_reload[n] ? lc : ptr + 20\x27d1;""",
+"""            else if (aud_reload[n])
+                ptr <= lc;
+            else if (aud_ack[n])
+                ptr <= ptr + 20\x27d1;""")
 '
 
 mutate "an audio grant advances every channel" agnus8367/agnus_ptrdma.sv '
@@ -30,12 +39,12 @@ s = s.replace("            else if (aud_ack[n])", "            else if (|aud_ack
 mutate "writing AUDxLC moves the working pointer too" agnus8367/agnus_ptrdma.sv '
 s = s.replace("""            if (rst)
                 ptr <= \x27""" + chr(48) + """;
-            else if (aud_reload[n])""",
+            else if (aud_ack[n])""",
 """            if (rst)
                 ptr <= \x27""" + chr(48) + """;
             else if (wr_lo)
                 ptr[15:1] <= din[15:1];
-            else if (aud_reload[n])""")
+            else if (aud_ack[n])""")
 '
 
 mutate "all audio channels share one location register" agnus8367/agnus_ptrdma.sv '

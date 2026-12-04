@@ -70,9 +70,15 @@ static void grant_aud(int n) {
     top->aud_ack = (uint8_t)(1u << n); clk1();
     top->aud_ack = 0; top->eval();
 }
-static void reload_aud(int n) {
-    top->aud_reload = (uint8_t)(1u << n); clk1();
-    top->aud_reload = 0; top->eval();
+// A SPECIAL grant: the slot with Paula's reload bit set. It fetches from
+// the pointer as it stands and then reloads it. *fetched gets the address
+// presented in the slot.
+static void reload_aud(int n, uint32_t *fetched = nullptr) {
+    top->aud_reload = (uint8_t)(1u << n); top->aud_ack = (uint8_t)(1u << n);
+    top->eval();
+    if (fetched) *fetched = slice20<3>(top->aud_addr, n);
+    clk1();
+    top->aud_reload = 0; top->aud_ack = 0; top->eval();
 }
 static void grant_spr(int n) {
     top->spr_ack = (uint8_t)(1u << n); clk1();
@@ -124,8 +130,12 @@ int main(int argc, char **argv) {
     // what loads it.
     ckx("the working pointer is not AUDxLC until a reload is asked for",
         aud_at(0), 0x00000);
-    reload_aud(0);
-    ckx("a reload copies AUDxLC into the pointer", aud_at(0),
+    top->aud_reload = 1; clk1(); clk1(); top->aud_reload = 0; top->eval();
+    ckx("the reload bit without a slot does nothing", aud_at(0), 0x00000);
+    uint32_t f;
+    reload_aud(0, &f);
+    ckx("a special slot fetches from the pointer as it was", f, 0x00000);
+    ckx("and then copies AUDxLC into the pointer", aud_at(0),
         0x2000);
     grant_aud(0);
     ckx("and a grant advances the pointer", aud_at(0), 0x2001);
@@ -133,9 +143,11 @@ int main(int argc, char **argv) {
     ckx("twice more", aud_at(0), 0x2003);
 
     // THE LOOP. Another reload puts it back to the start, which is how
-    // a sample repeats without the CPU touching anything.
-    reload_aud(0);
-    ckx("another reload starts the sample again", aud_at(0),
+    // a sample repeats without the CPU touching anything -- and the slot
+    // that does it still fetches the sample's LAST word.
+    reload_aud(0, &f);
+    ckx("the loop's special slot fetches the sample's last word", f, 0x2003);
+    ckx("and then the sample starts again", aud_at(0),
         0x2000);
 
     // Writing AUDxLC does NOT move the working pointer: it takes effect
@@ -166,6 +178,12 @@ int main(int argc, char **argv) {
         0x3000 + 0x100);
     ckx("and leaves the advanced one alone", aud_at(2),
         0x3000 + 0x200 + 1);
+    // Paula's special bits are held for the line (a4k_chipset), so one
+    // channel's can be up while another channel's ordinary slot runs.
+    top->aud_reload = 0x2; top->aud_ack = 0x4; clk1();
+    top->aud_reload = 0; top->aud_ack = 0; top->eval();
+    ckx("another channel's reload bit does not reload this one", aud_at(2),
+        0x3000 + 0x200 + 2);
 
     printf("\nthe high word carries the top address bits\n");
     reset_chip();

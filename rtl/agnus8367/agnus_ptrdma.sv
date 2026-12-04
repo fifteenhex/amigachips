@@ -98,15 +98,20 @@ module agnus_ptrdma (
             end
         end
 
+        // THE RELOAD HAPPENS AT THE FETCH, AFTER IT. aud_reload is the
+        // special bit of Paula's request (DMASEN, or the length running
+        // out); the slot fetches from the pointer as it stands and THEN
+        // the pointer becomes AUDxLC instead of advancing -- minimig's
+        // agnus_audiodma does the same, audpt <= dmas ? audlc : audpt+1.
+        // Applied as soon as the bit was seen, the slot fetched AUDxLC's
+        // word in place of the sample's last one: a click on every loop.
+        // The first word after DMA comes on is thrown away by Paula
+        // either way, which is what made the early reload look harmless.
         always_ff @(posedge clk) begin
             if (rst)
                 ptr <= '0;
-            else if (aud_reload[n])
-                // The channel asked for a reload: back to the start of
-                // the sample. This is what makes a loop seamless.
-                ptr <= lc;
             else if (aud_ack[n])
-                ptr <= ptr + 20'd1;
+                ptr <= aud_reload[n] ? lc : ptr + 20'd1;
         end
 
         assign aud_addr[20*n +: 20] = ptr;
