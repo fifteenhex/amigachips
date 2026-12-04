@@ -63,8 +63,17 @@ static void ckx(const char *w, int got, int want) {
 static uint16_t ram[8192];
 static bool seen_irq;
 
+// THE SLOT MODEL. With slot_clks 0 every clock is a memory cycle and a
+// request is answered at once, which is what every functional test here
+// wants. With slot_clks N a memory cycle is N clocks: `cyc` pulses on the
+// first, and a request can only be answered then -- so idle blitter cycles
+// and bus cycles are both counted in cycles, as the HRM's table does.
+static int slot_clks = 0;
+static long tick;
+static bool slot_now() { return slot_clks == 0 || (tick % slot_clks) == 0; }
+
 static void service_dma() {
-    if (top->dma_req && !top->dma_ack) {
+    if (top->dma_req && !top->dma_ack && slot_now()) {
         if (top->dma_wr) ram[top->dma_addr & 0x1FFF] = top->dma_dout;
         else             top->dma_din = ram[top->dma_addr & 0x1FFF];
         top->dma_ack = 1;
@@ -74,11 +83,13 @@ static void service_dma() {
 }
 
 static void clk1() {
+    top->cyc = slot_now();
     service_dma(); top->eval();
     top->clk = 0; top->eval();
     top->clk = 1; top->eval();
     if (top->irq) seen_irq = true;
     top->dma_ack = 0; top->eval();
+    tick++;
 }
 static void run(int n) { for (int i = 0; i < n; i++) clk1(); }
 
@@ -940,6 +951,69 @@ int main(int argc, char **argv) {
         ckx("with SING there is exactly one pixel per row",
             (int)one.size(), rows_one);
         ck("and the rows are the same rows", rows_one == rows_all);
+    }
+
+    // ---- THE PIPELINE: an overlapping blit shifted right in place ----------
+    //
+    // The HRM's "Pipeline Register": word n's destination is written after
+    // word n+1's sources are read, so an ascending blit may shift a line
+    // right by up to a word IN PLACE -- the word under the destination has
+    // already been read when the destination is written. Writing D(n)
+    // before reading A(n+1) corrupted it: the source word it needed had
+    // just been overwritten.
+    printf("\nthe pipeline: an in-place shift right\n");
+    {
+        reset_chip();
+        for (int i = 0; i < 4; i++) ram[0x1200 + i] = (uint16_t)(0x1111 * (i + 1));
+        ram[0x1204] = 0;
+        // A -> D, shift 8, ascending, with D ONE WORD AHEAD of A: the line
+        // moves a word and a half right. D(n) lands on A(n+1)'s address, so
+        // without the pipeline A(n+1) is read after it has been overwritten.
+        wr(A_BLTCON1, 0x0000);
+        wr(A_BLTAFWM, 0xFFFF); wr(A_BLTALWM, 0xFFFF);
+        wr(A_BLTCON0, (uint16_t)((8 << 12) | 0x09F0));
+        set_ptr(A_BLTAPTH, A_BLTAPTL, 0x1200);
+        set_ptr(A_BLTDPTH, A_BLTDPTL, 0x1201);
+        wr(A_BLTAMOD, 0); wr(A_BLTDMOD, 0);
+        wr(A_BLTSIZE, (1 << 6) | 5);
+        finish();
+        // The original words were 1111 2222 3333 4444 0000: shifted right 8
+        // and a word on they are 1111 | 0011 1122 2233 3344 4400.
+        static const uint16_t want[6] = {0x1111, 0x0011, 0x1122, 0x2233, 0x3344, 0x4400};
+        bool ok = true;
+        for (int i = 0; i < 6; i++) if (ram[0x1200 + i] != want[i]) ok = false;
+        if (!ok) printf("       got %04x %04x %04x %04x %04x %04x\n", ram[0x1200], ram[0x1201],
+                        ram[0x1202], ram[0x1203], ram[0x1204], ram[0x1205]);
+        ck("the line moved right over itself, nothing lost", ok);
+    }
+
+    // ---- IDLE CYCLES: the HRM's count of cycles a word --------------------
+    printf("\nidle cycles: a blit takes the HRM's time\n");
+    {
+        auto cycles = [](uint16_t con0, int words) {
+            reset_chip();
+            slot_clks = 8;     // a colour clock is eight master clocks
+            wr(A_BLTCON1, 0x0000);
+            wr(A_BLTAFWM, 0xFFFF); wr(A_BLTALWM, 0xFFFF);
+            wr(A_BLTCON0, con0);
+            set_ptr(A_BLTAPTH, A_BLTAPTL, 0x1400);
+            set_ptr(A_BLTBPTH, A_BLTBPTL, 0x1500);
+            set_ptr(A_BLTCPTH, A_BLTCPTL, 0x1600);
+            set_ptr(A_BLTDPTH, A_BLTDPTL, 0x1700);
+            wr(A_BLTSIZE, (uint16_t)((1 << 6) | words));
+            long t0 = tick;
+            seen_irq = false;
+            for (int i = 0; i < 40000 && !seen_irq; i++) clk1();
+            int c = (int)((tick - t0) / slot_clks);
+            slot_clks = 0;
+            return c;
+        };
+        // 20 words. D only and A D: 2 cycles a word; A B C D: 4.
+        int d = cycles(0x01F0, 20), ad = cycles(0x09F0, 20), abcd = cycles(0x0FF0, 20);
+        printf("       D: %d cycles, AD: %d, ABCD: %d (for 20 words)\n", d, ad, abcd);
+        ck("D only takes two cycles a word, one of them idle", d >= 40 && d <= 44);
+        ck("A D takes two", ad >= 40 && ad <= 44);
+        ck("A B C D takes four", abcd >= 80 && abcd <= 84);
     }
 
     printf("\n%s: %d failure(s)\n", fails ? "FAILED" : "passed", fails);

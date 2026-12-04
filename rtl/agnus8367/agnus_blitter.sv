@@ -68,6 +68,9 @@ module agnus_blitter #(
     input  var logic [15:0]  din,
 
     input  var logic         dma_ena,     // DMACON BLTEN and DMAEN
+    // One pulse per memory cycle (a colour clock): what an IDLE blitter
+    // cycle lasts. The blitter takes no slot in one, so the CPU may.
+    input  var logic         cyc,
 
     // One word per grant. `wr` says whether this is the destination
     // write rather than a source read.
@@ -308,13 +311,51 @@ module agnus_blitter #(
     typedef enum logic [3:0] {
         ST_IDLE,
         ST_RD_A, ST_RD_B, ST_RD_C,
-        ST_WR_D,
+        ST_DSLOT,      // the D cycle: the PREVIOUS word's write (pipeline)
+        ST_LATCH,      // this word's result becomes the pending write
+        ST_PAD,        // idle cycles, to the HRM's count for the channels
+        ST_FINAL,      // the last word's write, after the last reads
         // Line mode's four cycles per pixel: the accumulator, the read,
         // a free cycle while the data propagates, and the write.
         ST_L1, ST_L2, ST_L3, ST_L4
     } state_t;
 
     state_t      state;
+    // The pipeline's pending destination write, and the idle cycles left.
+    logic [15:0] d_pend;
+    logic [20:1] d_pend_addr;
+    logic        d_pend_v, blit_done;
+    logic [1:0]  pad_left;
+
+    // CYCLES A WORD, by the channels in use (HRM, "Blitter Timing"): idle
+    // cycles fill each word out to the count, so a blit takes the time the
+    // chip takes, and the slots it leaves free are the CPU's. Without them
+    // a D-only clear ran at one cycle a word against the HRM's two, and a
+    // program racing the blitter without WaitBlit lost.
+    //   ABCD:  -    D   C   CD  B   BD  BC  BCD A   AD  AC  ACD AB  ABD ABC ABCD
+    //   W   :  2    2   2   3   3   3   3   4   2   2   2   3   3   3   3   4
+    // A word's bus cycles are its reads and, with D, one D cycle (the
+    // previous word's write); the rest are idle.
+    // The first state of a word: the first channel in use, so that an
+    // unused one costs no clock (it would eat into the memory cycle).
+    state_t rd_first, after_a, after_b;
+    always_comb begin
+        rd_first = usea ? ST_RD_A : useb ? ST_RD_B : usec ? ST_RD_C : ST_DSLOT;
+        after_a  = useb ? ST_RD_B : usec ? ST_RD_C : ST_DSLOT;
+        after_b  = usec ? ST_RD_C : ST_DSLOT;
+    end
+    logic [2:0] w_cycles, n_bus;
+    logic [1:0] pad_cycles;
+    always_comb begin
+        unique case ({usea, useb, usec, used})
+            4'b0000, 4'b0001, 4'b0010, 4'b1000,
+            4'b1001, 4'b1010:                    w_cycles = 3'd2;
+            4'b0111, 4'b1111:                    w_cycles = 3'd4;
+            default:                             w_cycles = 3'd3;
+        endcase
+        n_bus      = 3'(usea) + 3'(useb) + 3'(usec) + 3'(used);
+        pad_cycles = 2'(w_cycles - n_bus);
+    end
     logic [15:0] line_left;
     logic [11:0] word_left;
     logic [15:0] a_in, b_in, c_in;
@@ -323,14 +364,21 @@ module agnus_blitter #(
     wire first_word = (word_left == width);
     wire last_word  = (word_left == 12'd1);
 
+    // A channel that is not in use takes its data register, BLTxDAT --
+    // decided here rather than by loading it in a state, because an unused
+    // channel's state is skipped and costs no clock.
+    wire [15:0] a_cur = usea ? a_in : adat;
+    wire [15:0] b_cur = useb ? b_in : bdat;
+    wire [15:0] c_cur = usec ? c_in : cdat;
+
     // Channel A's masks apply only at the ends of a line.
-    wire [15:0] a_masked = a_in
+    wire [15:0] a_masked = a_cur
                          & (first_word ? afwm : 16'hFFFF)
                          & (last_word  ? alwm : 16'hFFFF);
 
     wire [15:0] a_sh = line ? line_a : bshift(a_masked, a_prev, ash, desc);
-    wire [15:0] b_sh = line ? line_b : bshift(b_in, b_prev, bsh, desc);
-    wire [15:0] result = minterm(a_sh, b_sh, c_in, lf);
+    wire [15:0] b_sh = line ? line_b : bshift(b_cur, b_prev, bsh, desc);
+    wire [15:0] result = minterm(a_sh, b_sh, c_cur, lf);
 
     // ---- line mode -----------------------------------------------------------
     //
@@ -440,6 +488,8 @@ module agnus_blitter #(
             a_in <= 16'd0; b_in <= 16'd0; c_in <= 16'd0;
             a_prev <= 16'd0; b_prev <= 16'd0;
             fill_cy <= 1'b0;
+            d_pend <= 16'd0; d_pend_addr <= '0; d_pend_v <= 1'b0;
+            blit_done <= 1'b0; pad_left <= 2'd0;
             ash <= 4'd0; bsh <= 4'd0;
             for (int i = 0; i < 4; i++) ptr[i] <= '0;
         end else begin
@@ -455,11 +505,13 @@ module agnus_blitter #(
                 any_nonzero <= 1'b0;
                 a_prev      <= 16'd0;
                 b_prev      <= 16'd0;
+                d_pend_v    <= 1'b0;
+                blit_done   <= 1'b0;
                 // In line mode the height is the number of PIXELS and
                 // the width is ignored -- software writes 2 because the
                 // chip wants a width of at least one word, and the
                 // blitter never uses it.
-                state       <= line ? ST_L1 : ST_RD_A;
+                state       <= line ? ST_L1 : rd_first;
                 first_lpix  <= 1'b1;
                 first_pixel <= 1'b1;
                 sign        <= bltcon1[6];
@@ -480,11 +532,11 @@ module agnus_blitter #(
                             a_in    <= dma_din;
                             ptr[2]  <= desc ? ptr[2] - 20'd1 : ptr[2] + 20'd1;
                             dma_req <= 1'b0;
-                            state   <= ST_RD_B;
+                            state   <= after_a;
                         end
                     end else begin
                         a_in  <= adat;
-                        state <= ST_RD_B;
+                        state <= after_a;
                     end
                 end
 
@@ -497,11 +549,11 @@ module agnus_blitter #(
                             b_in    <= dma_din;
                             ptr[1]  <= desc ? ptr[1] - 20'd1 : ptr[1] + 20'd1;
                             dma_req <= 1'b0;
-                            state   <= ST_RD_C;
+                            state   <= after_b;
                         end
                     end else begin
                         b_in  <= bdat;
-                        state <= ST_RD_C;
+                        state <= after_b;
                     end
                 end
 
@@ -514,100 +566,131 @@ module agnus_blitter #(
                             c_in    <= dma_din;
                             ptr[0]  <= desc ? ptr[0] - 20'd1 : ptr[0] + 20'd1;
                             dma_req <= 1'b0;
-                            state   <= ST_WR_D;
+                            state   <= ST_DSLOT;
                         end
                     end else begin
                         c_in  <= cdat;
-                        state <= ST_WR_D;
+                        state <= ST_DSLOT;
                     end
                 end
 
-                ST_WR_D: begin
-                    if (used) begin
+                // THE PIPELINE. Word n's destination write happens in word
+                // n+1's cycles, AFTER that word's source reads -- the
+                // HRM's "Pipeline Register": A0 B0 C0 - A1 B1 C1 D0 ...
+                // That is what lets an ascending blit shift right by up
+                // to a word in place: the source word under the
+                // destination has been read before the destination is
+                // written. Writing D(n) before reading A(n+1), as this
+                // did, corrupted overlapping blits.
+                ST_DSLOT: begin
+                    if (used && d_pend_v) begin
                         dma_wr   <= 1'b1;
-                        dma_addr <= ptr[3];
-                        dma_dout <= filled;
+                        dma_addr <= d_pend_addr;
+                        dma_dout <= d_pend;
+                        dma_req  <= 1'b1;
+                        if (dma_ack) begin
+                            dma_req <= 1'b0;
+                            dma_wr  <= 1'b0;
+                            state   <= ST_LATCH;
+                        end
+                    end else if (used) begin
+                        // The first word has nothing to write yet: the D
+                        // cycle is idle.
+                        if (cyc) state <= ST_LATCH;
+                    end else begin
+                        state <= ST_LATCH;
+                    end
+                end
+
+                ST_LATCH: begin
+                    // This word's result is the pending write, at the
+                    // destination pointer as it is now.
+                    d_pend      <= filled;
+                    d_pend_addr <= ptr[3];
+                    d_pend_v    <= used;
+                    // BZERO is about what was WRITTEN, so it is the
+                    // filled word and not the minterm's output. A fill
+                    // can turn an all-zero minterm result into a solid
+                    // word.
+                    if (filled != 16'd0)
+                        any_nonzero <= 1'b1;
+
+                    // The carry crosses into the next word. It does NOT
+                    // need clearing at the end of a line: the selector
+                    // above takes FCI for the first word of each line and
+                    // only looks at this register afterwards, which is
+                    // what makes each line fill independently.
+                    fill_cy <= fchain[16];
+
+                    // The destination pointer's step and its end-of-line
+                    // modulo are applied in ONE assignment, so the later
+                    // of two cannot silently win.
+                    if (used) begin
+                        if (word_left <= 12'd1)
+                            ptr[3] <= desc
+                                    ? ptr[3] - 20'd1 - mod_words(modl[3])
+                                    : ptr[3] + 20'd1 + mod_words(modl[3]);
+                        else
+                            ptr[3] <= desc ? ptr[3] - 20'd1
+                                           : ptr[3] + 20'd1;
+                    end
+
+                    // Carry this word into the next one's shift.
+                    a_prev <= a_masked;
+                    b_prev <= b_cur;
+
+                    // The idle cycles that make up the HRM's count.
+                    pad_left <= pad_cycles;
+
+                    if (word_left <= 12'd1) begin
+                        // End of a line: add the modulos. BLTxMOD is a
+                        // BYTE offset and a pointer is a WORD address, so
+                        // the step is mod/2 words, sign extended.
+                        if (usea) ptr[2] <= desc ? ptr[2] - mod_words(modl[2])
+                                                 : ptr[2] + mod_words(modl[2]);
+                        if (useb) ptr[1] <= desc ? ptr[1] - mod_words(modl[1])
+                                                 : ptr[1] + mod_words(modl[1]);
+                        if (usec) ptr[0] <= desc ? ptr[0] - mod_words(modl[0])
+                                                 : ptr[0] + mod_words(modl[0]);
+                        // The shift carry is NOT cleared here: the bits
+                        // shifted out of a line's last word come in at the
+                        // start of the next, for the whole blit (WinUAE,
+                        // minimig). Only the start of a blit clears them.
+                        if (line_left <= 16'd1) begin
+                            blit_done <= 1'b1;
+                        end else begin
+                            line_left <= line_left - 16'd1;
+                            word_left <= width;
+                        end
+                    end else begin
+                        word_left <= word_left - 12'd1;
+                    end
+                    state <= ST_PAD;
+                end
+
+                ST_PAD: begin
+                    if (pad_left == 2'd0 || (pad_left == 2'd1 && cyc)) begin
+                        pad_left <= 2'd0;
+                        state    <= blit_done ? ST_FINAL : rd_first;
+                    end else if (cyc)
+                        pad_left <= pad_left - 2'd1;
+                end
+
+                ST_FINAL: begin
+                    if (d_pend_v) begin
+                        dma_wr   <= 1'b1;
+                        dma_addr <= d_pend_addr;
+                        dma_dout <= d_pend;
                         dma_req  <= 1'b1;
                     end
-                    if (!used || dma_ack) begin
-                        dma_req <= 1'b0;
-                        dma_wr  <= 1'b0;
-                        // BZERO is about what was WRITTEN, so it is the
-                        // filled word and not the minterm's output. A
-                        // fill can turn an all-zero minterm result into
-                        // a solid word.
-                        if (filled != 16'd0)
-                            any_nonzero <= 1'b1;
-
-                        // The carry crosses into the next word. It
-                        // does NOT need clearing at the end of a line:
-                        // the selector above takes FCI for the first
-                        // word of each line and only looks at this
-                        // register afterwards, which is what makes each
-                        // line fill independently. An earlier version
-                        // reloaded it here as well and the mutation
-                        // that removed the reload could not be made to
-                        // fail -- the two said the same thing.
-                        fill_cy <= fchain[16];
-
-                        // The destination pointer's step and its
-                        // end-of-line modulo are applied in ONE
-                        // assignment. Written as two -- an increment
-                        // here and a modulo add in the end-of-line
-                        // branch below -- the later one silently wins
-                        // and the pointer advances by the modulo alone,
-                        // so every line of a blit lands one word short
-                        // of where it should. The other three channels
-                        // increment in their own read states, so they
-                        // are not affected.
-                        if (used) begin
-                            if (word_left <= 12'd1)
-                                ptr[3] <= desc
-                                        ? ptr[3] - 20'd1 - mod_words(modl[3])
-                                        : ptr[3] + 20'd1 + mod_words(modl[3]);
-                            else
-                                ptr[3] <= desc ? ptr[3] - 20'd1
-                                               : ptr[3] + 20'd1;
-                        end
-
-                        // Carry this word into the next one's shift.
-                        a_prev <= a_masked;
-                        b_prev <= b_in;
-
-                        if (word_left <= 12'd1) begin
-                            // End of a line: add the modulos and start
-                            // the next, or finish.
-                            // BLTxMOD is a BYTE offset and a pointer is a
-                            // WORD address, so the step is mod/2 words,
-                            // sign extended. Adding the byte count
-                            // directly would advance twice as far.
-                            if (usea) ptr[2] <= desc ? ptr[2] - mod_words(modl[2])
-                                                     : ptr[2] + mod_words(modl[2]);
-                            if (useb) ptr[1] <= desc ? ptr[1] - mod_words(modl[1])
-                                                     : ptr[1] + mod_words(modl[1]);
-                            if (usec) ptr[0] <= desc ? ptr[0] - mod_words(modl[0])
-                                                     : ptr[0] + mod_words(modl[0]);
-                            // The shift carry is NOT cleared here: the
-                            // bits shifted out of a line's last word come
-                            // in at the start of the next, for the whole
-                            // blit (WinUAE, minimig). Clearing them gave a
-                            // shifted blit a different left-edge column
-                            // on every line after the first. Only the
-                            // start of a blit clears them.
-
-                            if (line_left <= 16'd1) begin
-                                busy  <= 1'b0;
-                                irq   <= 1'b1;
-                                state <= ST_IDLE;
-                            end else begin
-                                line_left <= line_left - 16'd1;
-                                word_left <= width;
-                                state     <= ST_RD_A;
-                            end
-                        end else begin
-                            word_left <= word_left - 12'd1;
-                            state     <= ST_RD_A;
-                        end
+                    if (!d_pend_v || dma_ack) begin
+                        dma_req   <= 1'b0;
+                        dma_wr    <= 1'b0;
+                        d_pend_v  <= 1'b0;
+                        blit_done <= 1'b0;
+                        busy      <= 1'b0;
+                        irq       <= 1'b1;
+                        state     <= ST_IDLE;
                     end
                 end
 

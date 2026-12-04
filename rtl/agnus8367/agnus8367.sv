@@ -467,6 +467,7 @@ module agnus8367 #(
         .clk(clk), .rst(rst),
         .we(reg_we), .addr(reg_addr), .din(reg_din),
         .dma_ena(1'b1),           // gated by the allocator's BLTEN
+        .cyc(cck),                // an idle blitter cycle is a colour clock
         .dma_req(blt_dma_req), .dma_wr(blt_dma_wr),
         .dma_addr(blt_dma_addr), .dma_dout(blt_dma_dout),
         .dma_din(mem_din), .dma_ack(blt_dma_ack),

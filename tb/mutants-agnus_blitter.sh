@@ -28,14 +28,8 @@ s = s.replace("        mod_words = {{5{m[15]}}, m[15:1]};", "        mod_words =
 '
 
 mutate "the destination pointer skips its last-word step" agnus8367/agnus_blitter.sv '
-s = s.replace("""                            if (word_left <= 12\x27d1)
-                                ptr[3] <= desc
-                                        ? ptr[3] - 20\x27d1 - mod_words(modl[3])
-                                        : ptr[3] + 20\x27d1 + mod_words(modl[3]);""",
-"""                            if (word_left <= 12\x27d1)
-                                ptr[3] <= desc
-                                        ? ptr[3] - mod_words(modl[3])
-                                        : ptr[3] + mod_words(modl[3]);""")
+s = s.replace("? ptr[3] - 20\x27d1 - mod_words(modl[3])", "? ptr[3] - mod_words(modl[3])")
+s = s.replace(": ptr[3] + 20\x27d1 + mod_words(modl[3]);", ": ptr[3] + mod_words(modl[3]);")
 '
 
 mutate "the first-word mask applies to every word" agnus8367/agnus_blitter.sv '
@@ -61,14 +55,14 @@ s = s.replace("                          : 16\x27( {prev, cur} >> sh);",
 '
 
 mutate "no shift carry between words" agnus8367/agnus_blitter.sv '
-s = s.replace("                        a_prev <= a_masked;", "                        a_prev <= 16\x27d0;")
+s = s.replace("                    a_prev <= a_masked;", "                    a_prev <= 16\x27d0;")
 '
 
 mutate "the shift carry is cleared between lines" agnus8367/agnus_blitter.sv '
-s = s.replace("""                            // start of a blit clears them.
-""", """                            // start of a blit clears them.
-                            a_prev <= 16\x27d0;
-                            b_prev <= 16\x27d0;
+s = s.replace("""                        // minimig). Only the start of a blit clears them.
+""", """                        // minimig). Only the start of a blit clears them.
+                        a_prev <= 16\x27d0;
+                        b_prev <= 16\x27d0;
 """)
 '
 
@@ -82,22 +76,20 @@ s = s.replace("    assign zero = ~any_nonzero;", "    assign zero = any_nonzero;
 '
 
 mutate "no blit interrupt" agnus8367/agnus_blitter.sv '
-s = s.replace("                                irq   <= 1\x27b1;", "                                irq   <= 1\x27b0;")
+s = s.replace("                        irq       <= 1\x27b1;", "                        irq       <= 1\x27b0;")
 '
 
-mutate "USEA ignored: channel A always read from memory" agnus8367/agnus_blitter.sv '
-s = s.replace("                ST_RD_A: begin\n                    if (usea) begin",
-              "                ST_RD_A: begin\n                    if (1\x27b1) begin")
+mutate "USEA ignored: an unused channel A does not take BLTADAT" agnus8367/agnus_blitter.sv '
+s = s.replace("    wire [15:0] a_cur = usea ? a_in : adat;", "    wire [15:0] a_cur = a_in;")
 '
 
 mutate "USED ignored: nothing is ever written" agnus8367/agnus_blitter.sv '
-s = s.replace("                ST_WR_D: begin\n                    if (used) begin",
-              "                ST_WR_D: begin\n                    if (1\x27b0) begin")
+s = s.replace("                    if (used && d_pend_v) begin", "                    if (1\x27b0 && d_pend_v) begin")
 '
 # ---- fill mode -----------------------------------------------------------
 
 mutate "the fill chain is not applied" agnus8367/agnus_blitter.sv '
-s = s.replace("                        dma_dout <= filled;", "                        dma_dout <= result;")
+s = s.replace("                    d_pend      <= filled;", "                    d_pend      <= result;")
 '
 
 mutate "inclusive and exclusive fill swap" agnus8367/agnus_blitter.sv '
@@ -137,7 +129,7 @@ s = s.replace("    wire       fci  = bltcon1[2];           // fill carry in",
 '
 
 mutate "BZERO is taken before the fill" agnus8367/agnus_blitter.sv '
-s = s.replace("                        if (filled != 16\x27d0)", "                        if (result != 16\x27d0)")
+s = s.replace("                    if (filled != 16\x27d0)", "                    if (result != 16\x27d0)")
 '
 
 # A LINE IS NEVER FILLED, and two separate things say so: the fill
@@ -168,8 +160,7 @@ s = s.replace("""                        dma_dout <= result;
 # independent model of the algorithm rather than counting pixels.
 
 mutate "a LINE blit is run as a block blit" agnus8367/agnus_blitter.sv '
-s = s.replace("state       <= line ? ST_L1 : ST_RD_A;",
-              "state       <= ST_RD_A;")
+s = s.replace("state       <= line ? ST_L1 : rd_first;", "state       <= rd_first;")
 '
 
 mutate "the accumulator adds the wrong modulo" agnus8367/agnus_blitter.sv '
@@ -340,6 +331,24 @@ s = s.replace("? 16\x27d1024 :", "? 16\x27d1    :")
 
 mutate "BLTSIZH width 0 is one word, not 2048" agnus8367/agnus_blitter.sv '
 s = s.replace("? 12\x27d2048  :", "? 12\x27d1     :")
+'
+
+mutate "no idle cycles: one cycle a channel" agnus8367/agnus_blitter.sv '
+s = s.replace("        pad_cycles = 2\x27(w_cycles - n_bus);", "        pad_cycles = 2\x27d0;")
+'
+
+mutate "a D-only blit takes three cycles a word" agnus8367/agnus_blitter.sv '
+s = s.replace("            4\x27b0000, 4\x27b0001, 4\x27b0010, 4\x27b1000,", "            4\x27b0000, 4\x27b0010, 4\x27b1000,")
+'
+
+mutate "no pipeline: the D cycle writes this word, before the next is read" agnus8367/agnus_blitter.sv '
+s = s.replace("""                    if (used && d_pend_v) begin
+                        dma_wr   <= 1\x27b1;
+                        dma_addr <= d_pend_addr;
+                        dma_dout <= d_pend;""", """                    if (used) begin
+                        dma_wr   <= 1\x27b1;
+                        dma_addr <= ptr[3];
+                        dma_dout <= filled;""")
 '
 
 mut_summary

@@ -81,6 +81,7 @@ AmigaChipsBlitter *amigachips_blitter_new(const AmigaChipsBlitterOps *ops)
     b->top->addr = 0;
     b->top->din = 0;
     b->top->dma_ena = 0;
+    b->top->cyc = 1;          /* every step is a memory cycle (idle cycles last one) */
     b->top->dma_din = 0;
     b->top->dma_ack = 0;
     b->top->eval();
