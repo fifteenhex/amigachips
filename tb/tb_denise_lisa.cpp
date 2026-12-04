@@ -968,6 +968,35 @@ int main(int argc, char **argv) {
         };
         ckx("on a hires screen it covers thirty-two pixels", hires_run(0x0C00), 32);
         ckx("with SPRES = hires it is sixteen", hires_run(0x0C80), 16);
+        // A SPRITE FASTER THAN THE PLAYFIELD: SPRES hires on a LORES
+        // screen. Its sixteen pixels are 70 ns each, so it is half the
+        // width of a lores one -- counted here in super-hires clocks of
+        // fast_en, 32 against 64. It used to be clamped to the playfield's
+        // rate, which drew AGA Intuition's hires pointer twice as wide.
+        auto fast_run = [&](uint16_t con3) {
+            wr(A_BPLCON3, con3);
+            wr(A_BPLCON0, 0x0000);           // lores, no planes
+            top->hpos = 0x1FF; top->eval();
+            wrb(0x142, 0x0000);
+            wrb(0x146, 0x0000);
+            wrb(0x144, 0xFFFF);              // arms it
+            int h = 0x01F, n = 0;
+            for (int k = 0; k < 800; k++) {
+                if (k % 8 == 0) { top->hpos = ++h; }
+                top->fast_en = 1;
+                top->pix_en = (k % 4 == 0);
+                top->eval();
+                bool on = (top->rgb24 == 0xFF0000);
+                clk1();
+                if (on) n++; else if (n) break;
+            }
+            top->fast_en = 0; top->pix_en = 0; top->eval();
+            return n;
+        };
+        ckx("a lores sprite on a lores screen: 64 super-hires clocks", fast_run(0x0C00), 64);
+        ckx("SPRES hires on a lores screen: 32, half as wide", fast_run(0x0C80), 32);
+        ckx("SPRES super-hires: 16", fast_run(0x0CC0), 16);
+
         wr(A_BPLCON3, 0x0C00);
         wr(A_BPLCON0, 0x0000);
         // Fresh data, with the beam nowhere near HSTART. The sprite is

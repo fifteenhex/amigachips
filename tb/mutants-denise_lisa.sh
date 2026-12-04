@@ -434,7 +434,7 @@ s = s.replace("            if (wr_bplcon1) bplcon1 <= (PLANES >= 8) ? din : {8\x
 '
 
 mutate "sprites shift at the playfield rate" denise8362/denise8362.sv '
-s = s.replace("    assign spr_en = (sh == 2\x27d0) ? pix_en", "    assign spr_en = 1\x27b1 ? pix_en")
+s = s.replace("                  : (sh == 2\x27d0) ? pix_en", "                  : 1\x27b1 ? pix_en")
 '
 
 mutate "SPRES is ignored" denise8362/denise8362.sv '
@@ -452,6 +452,14 @@ s = s.replace("                  : spr_new | (pix_en & (spr_kk != 3\x27d0)", "  
 
 mutate "a wide load adds the scroll after the grid, not modulo the unit" denise8362/denise_bitplanes.sv '
 s = s.replace("        wire [9:0]  sh  = (unit_lo == 9\x27d0) ? sh_sum", "        wire [9:0]  sh  = 1\x27b1 ? sh_sum")
+'
+
+mutate "a sprite faster than the playfield is clamped to the playfield" denise8362/denise8362.sv '
+s = s.replace("    assign spr_en = (spr_res > pf_res) ? fast_spr_en", "    assign spr_en = 1\x27b0 ? fast_spr_en")
+'
+
+mutate "a fast sprite shifts on every super-hires pulse whatever SPRES says" denise8362/denise8362.sv '
+s = s.replace("    wire [1:0] fsh = 2\x27(2\x27d3 - spr_res);", "    wire [1:0] fsh = 2\x27d0;")
 '
 
 mut_summary

@@ -59,6 +59,7 @@ module denise_lisa (
 
     // ---- timing, from Agnus ----
     input  var logic        pix_en,      // one pulse per pixel
+    input  var logic        fast_en,     // one per super-hires pixel (SPRES)
     input  var logic [8:0]  hpos,        // the beam's horizontal position
     input  var logic        line_start,  // start of a scanline
 
@@ -138,7 +139,7 @@ module denise_lisa (
         .wide(wide),
         .dout(dout),
         .dout_oe(dout_oe),
-        .pix_en(pix_en),
+        .pix_en(pix_en), .fast_en(fast_en),
         .hpos(hpos),
         .line_start(line_start),
         .window(window),

@@ -141,6 +141,7 @@ module denise_lisa_pins (
 
     // ---- timing, from Alice ----
     input  var  logic        pix_en,
+    input  var  logic        fast_en,      // one per super-hires pixel, for SPRES
     input  var  logic [8:0]  hpos,
     input  var  logic        line_start,
     input  var  logic        window,
@@ -202,6 +203,7 @@ module denise_lisa_pins (
         .dout        (dout),
         .dout_oe     (dout_oe),
         .pix_en      (pix_en),
+        .fast_en     (fast_en),
         .hpos        (hpos),
         .line_start  (line_start),
         .window      (window),

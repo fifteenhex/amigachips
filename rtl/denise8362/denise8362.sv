@@ -68,6 +68,10 @@ module denise8362 #(
 
     // ---- timing, from Agnus ----
     input  var logic        pix_en,      // one pulse per pixel
+    // One pulse per SUPER-HIRES pixel, eight a colour clock: the rate a
+    // sprite FASTER than the playfield shifts at (AGA's SPRES on a lower
+    // resolution screen). A part with no SPRES ties it to pix_en.
+    input  var logic        fast_en,
     input  var logic [8:0]  hpos,        // the beam's horizontal position
     input  var logic        line_start,  // start of a scanline
 
@@ -346,7 +350,25 @@ module denise8362 #(
             spr_k  <= spr_k + 3'd1;
         end
     end
-    assign spr_en = (sh == 2'd0) ? pix_en
+    // A SPRITE FASTER THAN THE PLAYFIELD -- what AGA Intuition asks for
+    // when it puts a hires or super-hires pointer on a lores screen -- is
+    // counted out of fast_en the same way: the clock itself, then every
+    // (8 >> its resolution)th super-hires pulse. It used to be clamped to
+    // the playfield's rate, which drew such a pointer two or four times as
+    // wide as it is.
+    logic [2:0] fk;
+    wire  [2:0] fkk = spr_new ? 3'd0 : fk;
+    always_ff @(posedge clk) begin
+        if (rst)          fk <= 3'd0;
+        else if (spr_new) fk <= fast_en ? 3'd1 : 3'd0;
+        else if (fast_en) fk <= fk + 3'd1;
+    end
+    wire [1:0] fsh = 2'(2'd3 - spr_res);          // log2 pulses per sprite pixel
+    wire       fast_spr_en = spr_new | (fast_en & (fkk != 3'd0)
+                                        & ((fkk & ((3'd1 << fsh) - 3'd1)) == 3'd0));
+
+    assign spr_en = (spr_res > pf_res) ? fast_spr_en
+                  : (sh == 2'd0) ? pix_en
                   : spr_new | (pix_en & (spr_kk != 3'd0)
                                & ((spr_kk & ((3'd1 << sh) - 3'd1)) == 3'd0));
 

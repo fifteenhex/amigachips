@@ -108,7 +108,7 @@ module denise_super (
         .wide(1'b0),
         .dout(dout),
         .dout_oe(dout_oe),
-        .pix_en(pix_en),
+        .pix_en(pix_en), .fast_en(pix_en),   // no SPRES before AGA
         .hpos(hpos),
         .line_start(line_start),
         .window(window),
