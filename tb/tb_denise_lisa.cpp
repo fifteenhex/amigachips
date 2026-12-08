@@ -625,6 +625,57 @@ int main(int argc, char **argv) {
         ckx("a 32-pixel scroll 20 into the unit: 12 later, modulo the unit", i, 12);
     }
 
+    // ---- a load that arrives between two pixel strobes ----------------------
+    //
+    // A lores pixel is four master clocks and a load comes when BPL1DAT's
+    // last word is written, which need not be on a strobe: in the A4000
+    // build a lores FMODE 1 fetch's last word lands two clocks after one.
+    // The shifter has shifted its 32 pixels out by then, and with no
+    // delay to take the pixel from the scroller (BPLCON1 0, loaded on the
+    // grid) those two clocks showed an empty shifter -- colour 0, one
+    // hires pixel wide, every 32 lores pixels. Oscar's AGA title (eight
+    // planes, dual playfield, DDFSTRT $28) had a black line every 64
+    // hires pixels down the sky and holes in the logo. The pixel before
+    // stays up until the load.
+    printf("\na load between two pixel strobes leaves no gap\n");
+    {
+        reset_chip();
+        set_bank(0);
+        wr_color(0, 0x0000);
+        wr_color(1, 0x0F00);
+        wr(A_BPLCON2, 0x0004);
+        wr(A_BPLCON0, 0x1000);
+        wrb(0x1FC, 0x0001);                  // FMODE 1: two words, 32 pixels
+        wr_plane(0, 0xFFFF); wr_plane(0, 0xFFFF);
+        int dark = 0, lit = 0;
+        // a lores line: one strobe every four clocks, the next load two
+        // clocks after a strobe
+        for (int u = 0; u < 3; u++) {
+            for (int px = 0; px < 32; px++) {
+                for (int c = 0; c < 3; c++) {
+                    top->eval();
+                    if (top->rgb24 == 0xFF0000) lit++; else dark++;
+                    clk1();
+                }
+                if (pixel24() == 0xFF0000) lit++; else dark++;
+            }
+            top->eval();
+            if (top->rgb24 == 0xFF0000) lit++; else dark++;
+            clk1();
+            wr_plane(0, 0xFFFF);
+            if (top->rgb24 == 0xFF0000) lit++; else dark++;
+            wr_plane(0, 0xFFFF);             // the load
+            for (int c = 0; c < 1; c++) { top->eval(); if (top->rgb24 == 0xFF0000) lit++; else dark++; clk1(); }
+        }
+        ckx("three units of an all-ones plane: no clock shows colour 0", dark, 0);
+        // ...and the hold does not outlive the data: with no load the
+        // shifter runs out at the next strobe
+        for (int c = 0; c < 3; c++) clk1();
+        int after = 0;
+        for (int px = 0; px < 34; px++) if (pixel24() != 0xFF0000) after++;
+        ckx("then no further load: dark from the 33rd strobe", after, 2);
+    }
+
     // ---- AGA's eight-bit scroll -------------------------------------------
     //
     // BPLCON1's fields are eight bits on Lisa, in super-hires pixels: PF1H

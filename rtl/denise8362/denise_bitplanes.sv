@@ -299,6 +299,30 @@ module denise_bitplanes #(
         end
     end
 
+    // A LOAD NEED NOT COME ON A PIXEL STROBE. It comes when BPL1DAT's
+    // last word is written, and a lores pixel is several clocks long: in
+    // the A4000 build a lores FMODE 1 fetch's last word arrives two
+    // clocks after a strobe. By then the strobe has shifted the unit's
+    // last pixel out, and a plane shown with no delay (tap 0, the
+    // shifter's own output) showed the empty shifter until the load --
+    // colour 0 for a hires pixel at every fetch boundary, which is what
+    // put a black line every 64 hires pixels down Oscar's AGA title. So
+    // between that strobe and the load the pixel before stays up. It is
+    // the scroller's first stage, so it ends at the next strobe whether
+    // a load came or not, and a strobe's own clock is never changed --
+    // nor anything before a unit's last pixel has gone, which is what a
+    // shifter loaded out of turn would hide behind.
+    logic [6:0] shifted;                    // pixels out since the load
+    always_ff @(posedge clk) begin
+        if (rst)
+            shifted <= 7'h7F;
+        else if (load)
+            shifted <= 7'd0;
+        else if (pix_en && shifted != 7'h7F)
+            shifted <= shifted + 7'd1;
+    end
+    wire spent = !pix_en && shifted == 7'(16 * 32'(words));
+
     logic [255:0] scroller [PLANES];
     logic [PLANES-1:0] plane_bit;
 
@@ -312,7 +336,8 @@ module denise_bitplanes #(
 
         // tap[0] is the main shifter's own output -- no delay at all --
         // and tap[n] is the bit from n pixels ago.
-        wire [255:0] tap = {scroller[p][254:0], shifter[p][SW-1]};
+        wire [255:0] tap = {scroller[p][254:0],
+                            spent ? scroller[p][0] : shifter[p][SW-1]};
         wire [7:0]  dly = (p % 2 == 0) ? pf1_h : pf2_h;
         // BPLCON1's delay and the wide-fetch alignment (lores pixels),
         // together, in pixels of the current resolution: a super-hires

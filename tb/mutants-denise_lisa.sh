@@ -316,6 +316,17 @@ s = s.replace("        wire [SW-1:0] fresh = wide ? SW\x27({latch[p], din_hi, di
               "        wire [SW-1:0] fresh = wide ? SW\x27({latch[p], din, din_hi})")
 '
 
+# A load between two strobes: the pixel before stays up until it comes,
+# and only until the next strobe.
+
+mutate "the empty shifter is shown until a late load" denise8362/denise_bitplanes.sv '
+s = s.replace("spent ? scroller[p][0] : shifter[p][SW-1]", "shifter[p][SW-1]")
+'
+
+mutate "the held pixel outlives its strobe" denise8362/denise_bitplanes.sv '
+s = s.replace("wire spent = !pix_en && shifted", "wire spent = shifted")
+'
+
 mutate "a wide write counts as one word" denise8362/denise_bitplanes.sv '
 s = s.replace("                wcount[p] <= (wcount[p] == words - step) ? 3\x27d0\n                                                         : wcount[p] + step;",
               "                wcount[p] <= (wcount[p] == words - step) ? 3\x27d0\n                                                         : wcount[p] + 3\x27d1;")
