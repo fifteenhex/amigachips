@@ -1086,6 +1086,51 @@ int main(int argc, char **argv) {
             ckx("on super-hires an odd HSTART starts four pixels after the even one",
                 o - e, 4);
             ckx("and the next even one eight", shres_start(0x4A) - e, 8);
+        }
+        // AND WHERE EVERY MASTER CLOCK IS A PIXEL, as on the A4000 build's
+        // super-hires screen, the new hpos arrives ON a pixel: the eighth
+        // pulse of a clock is the lores boundary and the beam's step
+        // lands on the first pulse of the next. An even HSTART starts at
+        // that boundary, so its first pixel is two pulses wide like the
+        // rest. Started when hpos arrived, it was one.
+        auto shres_dense = [&](int hstart, uint16_t data, int *width,
+                               uint16_t con3 = 0x0C00) {
+            wr(A_BPLCON3, con3);
+            wr(A_BPLCON0, 0x0040);
+            top->hpos = 0x1FF; top->eval();
+            wrb(0x140, (uint16_t)(hstart >> 1));
+            wrb(0x142, (uint16_t)(hstart & 1));
+            wrb(0x146, 0x0000);
+            wrb(0x144, data);
+            int h = 0x01F, first = -1, n = 0;
+            for (int k = 0; k < 400; k++) {
+                if (k % 8 == 0) top->hpos = ++h;     // no clock without a pixel
+                bool on = pixel24() == 0xFF0000;
+                if (on) { if (first < 0) first = k; n++; }
+                else if (first >= 0) break;
+            }
+            *width = n;
+            return first;
+        };
+        {
+            int w0, w1, w2;
+            int e = shres_dense(0x48, 0x8000, &w0);
+            int o = shres_dense(0x49, 0x8000, &w1);
+            shres_dense(0x48, 0x4000, &w2);
+            ckx("pixel every clock: an even HSTART's first sprite pixel is two wide", w0, 2);
+            ckx("and so is the second", w2, 2);
+            ckx("and an odd HSTART's", w1, 2);
+            ckx("and the odd one starts four pixels after the even one", o - e, 4);
+            int wf;
+            shres_dense(0x48, 0xFFFF, &wf);
+            ckx("sixteen sprite pixels are thirty-two", wf, 32);
+            // SPRES super-hires: a sprite pixel is a playfield pixel, and
+            // one started at the boundary must not start again when hpos
+            // arrives a pixel later.
+            shres_dense(0x48, 0x8000, &wf, 0x0CC0);
+            ckx("a super-hires sprite's first pixel is one wide", wf, 1);
+            shres_dense(0x48, 0xFFFF, &wf, 0x0CC0);
+            ckx("and its sixteen are sixteen", wf, 16);
             wr(A_BPLCON0, 0x0000);
             wr(A_BPLCON3, 0x0C00);
             wrb(0x140, 0x0020);              // back to HSTART $040
@@ -1095,16 +1140,19 @@ int main(int argc, char **argv) {
         // width of a lores one -- counted here in super-hires clocks of
         // fast_en, 32 against 64. It used to be clamped to the playfield's
         // rate, which drew AGA Intuition's hires pointer twice as wide.
-        auto fast_run = [&](uint16_t con3) {
+        // `step` is the master clock of each colour clock on which hpos
+        // changes: 0 here, 1 on the A4000 build, where it is the clock
+        // after the lores boundary.
+        auto fast_run = [&](uint16_t con3, int step = 0) {
             wr(A_BPLCON3, con3);
             wr(A_BPLCON0, 0x0000);           // lores, no planes
             top->hpos = 0x1FF; top->eval();
             wrb(0x142, 0x0000);
             wrb(0x146, 0x0000);
             wrb(0x144, 0xFFFF);              // arms it
-            int h = 0x01F, n = 0;
+            int h = 0x01E, n = 0;              // a whole clock before HSTART
             for (int k = 0; k < 800; k++) {
-                if (k % 8 == 0) { top->hpos = ++h; }
+                if (k % 8 == step) { top->hpos = ++h; }
                 top->fast_en = 1;
                 top->pix_en = (k % 4 == 0);
                 top->eval();
@@ -1118,6 +1166,12 @@ int main(int argc, char **argv) {
         ckx("a lores sprite on a lores screen: 64 super-hires clocks", fast_run(0x0C00), 64);
         ckx("SPRES hires on a lores screen: 32, half as wide", fast_run(0x0C80), 32);
         ckx("SPRES super-hires: 16", fast_run(0x0CC0), 16);
+        // With the A4000's timing a lores sprite starts at the boundary
+        // a clock before hpos changes, and a fast one -- whose pixels are
+        // counted from the clock hpos changes on -- when it changes. The
+        // other way round, the first pixel of each is a clock short.
+        ckx("A4000 timing: a lores sprite on a lores screen is still 64", fast_run(0x0C00, 1), 64);
+        ckx("and SPRES hires still 32", fast_run(0x0C80, 1), 32);
 
         wr(A_BPLCON3, 0x0C00);
         wr(A_BPLCON0, 0x0000);

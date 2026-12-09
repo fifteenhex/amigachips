@@ -29,8 +29,8 @@ s = s.replace("""            else if (wr_ctl)
 '
 
 mutate "sprites display without being armed" denise8362/denise_sprites.sv '
-s = s.replace("                if (armed && !pend && (hpos != hq || !armed_q)",
-              "                if (!pend && (hpos != hq || !armed_q)")
+s = s.replace("end else if (armed && !pend && !early_q && (hpos != hq || !armed_q)",
+              "end else if (!pend && !early_q && (hpos != hq || !armed_q)")
 '
 
 mutate "sprites are 15 pixels wide" denise8362/denise_sprites.sv '
@@ -133,7 +133,7 @@ s = s.replace("""                        count   <= 7\x27(wide) * 7\x27d16;
 '
 
 mutate "a match retriggers on every clock of the colour clock" denise8362/denise_sprites.sv '
-s = s.replace("                if (armed && !pend && (hpos != hq || !armed_q)", "                if (armed && !pend")
+s = s.replace("end else if (armed && !pend && !early_q && (hpos != hq || !armed_q)", "end else if (armed && !pend && !early_q")
 '
 
 mut_summary

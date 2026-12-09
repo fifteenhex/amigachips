@@ -63,6 +63,14 @@ module denise_sprites #(
     // next sprite pixel put an odd HSTART a quarter of a colour clock
     // right instead of half.
     input  var logic        lo_en,
+    // THE LORES BOUNDARY THAT ENDS A COLOUR CLOCK, which is where a
+    // sprite at an EVEN HSTART starts: the beam's new value arrives a
+    // master clock later, and on a super-hires screen that clock is a
+    // playfield pixel, so a sprite started on it was a super-hires pixel
+    // late and its first pixel one short. Tied low, the start is taken
+    // when hpos arrives, as before -- the same pixels wherever no
+    // playfield pixel falls between the boundary and the new hpos.
+    input  var logic        lo_end,
     input  var logic [8:0]  hpos,        // the beam's horizontal position
 
     output var logic [15:0] sprdat,      // 2 bits per sprite, 0..7
@@ -134,6 +142,11 @@ module denise_sprites #(
         // HSTART's odd lores pixel: the match has happened and the
         // sprite starts on the NEXT pixel. See the comparison below.
         logic        pend;
+        // Started at the boundary before hpos reached HSTART (lo_end):
+        // the match when it does reach it is the same one.
+        logic        early_q;
+        wire         early = armed && !pend && lo_end && !hstart[0]
+                             && (9'(hpos + 9'd1) == {1'b0, hstart[8:1]});
 
         wire sel   = we & in_block & (spr_n == n[2:0]);
         wire wr_pos  = sel & (spr_r == 2'd0);
@@ -174,7 +187,12 @@ module denise_sprites #(
                 wc_b    <= 3'd0;
                 count   <= 7'd0;
                 pend    <= 1'b0;
+                early_q <= 1'b0;
             end else begin
+                if (early)
+                    early_q <= 1'b1;
+                else if (hpos != hq)
+                    early_q <= 1'b0;
                 // ASSEMBLED FROM SUCCESSIVE WRITES, newest at the
                 // bottom: the first word of a fetch is the leftmost
                 // pixels, so it has to end up at the top of the
@@ -205,7 +223,11 @@ module denise_sprites #(
                 // not on every clock of that colour clock -- and
                 // a match while the shifter is still emptying restarts it
                 // from the holding registers, as the hardware does.
-                if (armed && !pend && (hpos != hq || !armed_q)
+                if (early) begin
+                    count   <= 7'(wide) * 7'd16;
+                    shift_a <= hold_a;
+                    shift_b <= hold_b;
+                end else if (armed && !pend && !early_q && (hpos != hq || !armed_q)
                     && hpos == {1'b0, hstart[8:1]}) begin
                     if (hstart[0])
                         // Half a clock later: the next lores pixel.

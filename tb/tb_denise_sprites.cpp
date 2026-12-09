@@ -69,7 +69,7 @@ static int next_pixel() {
 
 static void reset_chip() {
     top->rst = 1; top->we = 0; top->addr = 0; top->din = 0;
-    top->pix_en = top->lo_en = 0; top->hpos = 0x1FF;
+    top->pix_en = top->lo_en = 0; top->lo_end = 0; top->hpos = 0x1FF;
     clk1(); clk1();
     top->rst = 0; clk1();
 }

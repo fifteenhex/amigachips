@@ -484,4 +484,21 @@ mutate "an odd HSTART starts on the next sprite pixel, not lores pixel" denise83
 s = s.replace("                end else if (pend && lo_en) begin", "                end else if (pend && pix_en) begin")
 '
 
+mutate "an even HSTART starts when hpos arrives, not at the boundary" denise8362/denise8362.sv '
+s = s.replace("    assign spr_lo_end = lo_en & h2 & ~spr_new & ~(spr_res > pf_res);", "    assign spr_lo_end = 1\x27b0;")
+'
+
+mutate "the boundary start does not stop the match after it" denise8362/denise_sprites.sv '
+s = s.replace("end else if (armed && !pend && !early_q && (hpos != hq || !armed_q)",
+              "end else if (armed && !pend && (hpos != hq || !armed_q)")
+'
+
+mutate "the boundary start is taken at the clock middle too" denise8362/denise8362.sv '
+s = s.replace("    assign spr_lo_end = lo_en & h2 & ~spr_new & ~(spr_res > pf_res);", "    assign spr_lo_end = lo_en & ~spr_new & ~(spr_res > pf_res);")
+'
+
+mutate "a fast sprite starts at the boundary too" denise8362/denise8362.sv '
+s = s.replace("    assign spr_lo_end = lo_en & h2 & ~spr_new & ~(spr_res > pf_res);", "    assign spr_lo_end = lo_en & h2 & ~spr_new;")
+'
+
 mut_summary

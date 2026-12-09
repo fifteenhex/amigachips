@@ -97,6 +97,7 @@ template <typename A> static void init_spr(A *a)
     a->addr = 0;
     a->din = 0;
     a->pix_en = a->lo_en = 0;
+    a->lo_end = 0;
     a->hpos = 0;
     a->eval();
 }

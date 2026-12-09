@@ -156,14 +156,14 @@ module denise8362 #(
 
     // The sprite pixel enable and the lores pixel boundary: see SPRES
     // below, where they are made.
-    logic spr_en, spr_lo_en;
+    logic spr_en, spr_lo_en, spr_lo_end;
 
     // 64-bit shifters on AGA, where FMODE can make a sprite fetch
     // four words; sixteen on every earlier part, which has no FMODE.
     denise_sprites #(.WIDTH((AGA != 0) ? 64 : 16)) u_spr (
         .clk(clk), .rst(rst),
         .addr(addr), .we(we), .din(din),
-        .pix_en(spr_en), .lo_en(spr_lo_en), .hpos(hpos),
+        .pix_en(spr_en), .lo_en(spr_lo_en), .lo_end(spr_lo_end), .hpos(hpos),
         .sprdat(sprdat), .attach(attach), .active(spr_active)
     );
 
@@ -431,6 +431,11 @@ module denise8362 #(
         else if (spr_new) h2 <= 1'b0;
         else if (lo_en)   h2 <= 1'b1;
     end
+    // The clock's second lores boundary, its last: an even HSTART's start.
+    // Not for a sprite faster than the playfield, whose pixels are
+    // counted from the clock hpos changes on (fast_spr_en) and start
+    // there.
+    assign spr_lo_end = lo_en & h2 & ~spr_new & ~(spr_res > pf_res);
     // An ODD edge falls inside a colour clock: the opening clock's first
     // pixel and the closing clock's second are not in the window. And in
     // the spr_new cycle of the opening clock Agnus already says "in"
