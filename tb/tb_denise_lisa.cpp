@@ -394,6 +394,18 @@ int main(int argc, char **argv) {
     show_index(33);
     wr(A_BPLCON4, 0x2000);
     ck24("BPLAM is XORed, so index 33 becomes index 1", pixel24(), 0xFF0000);
+    // Index 0 is a playfield index like any other: inside the window
+    // BPLAM moves it too, and only the border stays COLOR00.
+    set_bank(0);
+    wr_color(0, 0x0444);
+    set_bank(1);
+    wr_color(0, 0x0F0F);                 // index 32: magenta
+    show_index(0);
+    wr(A_BPLCON4, 0x2000);
+    ck24("and index 0 inside the window becomes index 32", pixel24(), 0xFF00FF);
+    top->window = 0; top->eval();
+    ck24("while the border stays COLOR00", pixel24(), 0x444444);
+    top->window = 1; top->eval();
 
     // It must NOT move a sprite's colours: a sprite is not part of the
     // playfield whose colours are being moved.

@@ -513,4 +513,10 @@ mutate "RDRAM is read from the wrong BPLCON2 bit" denise8362/denise_priority.sv 
 s = s.replace("assign rdram = bplcon2[8];", "assign rdram = bplcon2[7];")
 '
 
+mutate "BPLAM leaves the playfield index 0 alone" denise8362/denise_priority.sv '
+s = s.replace("""        else if (pf_ena)
+            index = pf_final;      // the playfield\x27s index 0, BPLAM and all
+""", "")
+'
+
 mut_summary

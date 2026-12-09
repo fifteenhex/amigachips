@@ -248,10 +248,15 @@ module denise_priority #(
     // not the sprites': it is there to move a playfield's colours
     // without rewriting the palette, and a sprite's colours are not
     // part of that. It is zero on anything before AGA.
+    //
+    // INDEX 0 TOO, inside the window: a transparent playfield pixel is
+    // still the playfield's index 0, and BPLAM moves it like any other
+    // (WinUAE's decode_pixel_aga, minimig's `plfdata ^ bplxor`). Only the
+    // border is COLOR00 whatever BPLAM says. Lisa showed colour 0 there.
     wire [7:0] pf_final = pf_index ^ ((PLANES >= 8) ? bplam : 8'h00);
 
     assign spr_sel = sprite_in_front | (~pf_on & any_sprite & spr_ena);
-    assign pf_idx  = pf_on ? pf_final : 8'd0;
+    assign pf_idx  = pf_ena ? pf_final : 8'd0;
 
     always_comb begin
         if (sprite_in_front)
@@ -260,8 +265,10 @@ module denise_priority #(
             index = pf_final;
         else if (any_sprite & spr_ena)
             index = spr_index;
+        else if (pf_ena)
+            index = pf_final;      // the playfield's index 0, BPLAM and all
         else
-            index = 8'd0;          // background
+            index = 8'd0;          // the border
     end
 
 endmodule
