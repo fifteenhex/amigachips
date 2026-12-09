@@ -115,14 +115,14 @@ s = s.replace("                    && hpos == {1\x27b0, hstart[8:1]}) begin",
 
 mutate "an odd HSTART starts the sprite half a clock early" denise8362/denise_sprites.sv '
 s = s.replace("""                    if (hstart[0])
-                        // Half a clock later. The next pixel starts it.
+                        // Half a clock later: the next lores pixel.
                         pend <= 1\x27b1;
                     else begin""",
 """                    begin""")
 '
 
 mutate "the odd pixel never arrives" denise8362/denise_sprites.sv '
-s = s.replace("                end else if (pend && pix_en) begin",
+s = s.replace("                end else if (pend && lo_en) begin",
               "                end else if (1\x27b0) begin")
 '
 

@@ -480,4 +480,8 @@ mutate "a fast sprite shifts on every super-hires pulse whatever SPRES says" den
 s = s.replace("    wire [1:0] fsh = 2\x27(2\x27d3 - spr_res);", "    wire [1:0] fsh = 2\x27d0;")
 '
 
+mutate "an odd HSTART starts on the next sprite pixel, not lores pixel" denise8362/denise_sprites.sv '
+s = s.replace("                end else if (pend && lo_en) begin", "                end else if (pend && pix_en) begin")
+'
+
 mut_summary

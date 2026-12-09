@@ -154,15 +154,16 @@ module denise8362 #(
         .bplcon0_out(bplcon0_out)
     );
 
-    // The sprite pixel enable: see SPRES below, where it is made.
-    logic spr_en;
+    // The sprite pixel enable and the lores pixel boundary: see SPRES
+    // below, where they are made.
+    logic spr_en, spr_lo_en;
 
     // 64-bit shifters on AGA, where FMODE can make a sprite fetch
     // four words; sixteen on every earlier part, which has no FMODE.
     denise_sprites #(.WIDTH((AGA != 0) ? 64 : 16)) u_spr (
         .clk(clk), .rst(rst),
         .addr(addr), .we(we), .din(din),
-        .pix_en(spr_en), .hpos(hpos),
+        .pix_en(spr_en), .lo_en(spr_lo_en), .hpos(hpos),
         .sprdat(sprdat), .attach(attach), .active(spr_active)
     );
 
@@ -415,6 +416,7 @@ module denise8362 #(
     wire [1:0] lo_sh = 2'(pf_res - 2'd1);
     wire       lo_en = (lo_sh == 2'd0) ? pix_en
                      : pix_en & ((pf_idx & ((4'd1 << lo_sh) - 4'd1)) == 4'd0);
+    assign spr_lo_en = lo_en;
     // WHICH PIXEL IS ON SCREEN. A sprite at an even HSTART starts on the
     // edge that ends the clock's first cycle (spr_new), and one at an odd
     // HSTART on the next lores pixel; so after the spr_new edge the

@@ -1059,6 +1059,37 @@ int main(int argc, char **argv) {
         };
         ckx("on a hires screen it covers thirty-two pixels", hires_run(0x0C00), 32);
         ckx("with SPRES = hires it is sixteen", hires_run(0x0C80), 16);
+        // AN ODD HSTART IS HALF A COLOUR CLOCK -- a lores pixel -- on
+        // every screen. On a super-hires one a sprite pixel is hires, so
+        // that is four playfield pixels and not the two that starting on
+        // the next sprite pixel gave (acct's collide.shres found the
+        // playfield at no sprite position for that).
+        auto shres_start = [&](int hstart) {
+            wr(A_BPLCON3, 0x0C00);
+            wr(A_BPLCON0, 0x0040);           // super-hires, no planes
+            top->hpos = 0x1FF; top->eval();
+            wrb(0x140, (uint16_t)(hstart >> 1));
+            wrb(0x142, (uint16_t)(hstart & 1));
+            wrb(0x146, 0x0000);
+            wrb(0x144, 0xFFFF);              // arms it
+            int h = 0x01F, first = -1;
+            for (int k = 0; k < 400; k++) {
+                if (k % 8 == 0) { top->hpos = ++h; top->eval(); clk1(); }
+                bool on = pixel24() == 0xFF0000;
+                if (on && first < 0) first = k;
+                if (!on && first >= 0) break;     // let it finish
+            }
+            return first;
+        };
+        {
+            int e = shres_start(0x48), o = shres_start(0x49);
+            ckx("on super-hires an odd HSTART starts four pixels after the even one",
+                o - e, 4);
+            ckx("and the next even one eight", shres_start(0x4A) - e, 8);
+            wr(A_BPLCON0, 0x0000);
+            wr(A_BPLCON3, 0x0C00);
+            wrb(0x140, 0x0020);              // back to HSTART $040
+        }
         // A SPRITE FASTER THAN THE PLAYFIELD: SPRES hires on a LORES
         // screen. Its sixteen pixels are 70 ns each, so it is half the
         // width of a lores one -- counted here in super-hires clocks of

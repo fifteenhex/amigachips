@@ -54,22 +54,22 @@ static void wr_datb(int n, uint16_t v) { wr(0x140 + 8 * n + 6, v); }
 static void set_hpos(int lores_h) {
     top->hpos = lores_h >> 1; top->eval(); clk1();
     if (lores_h & 1) {
-        top->pix_en = 1; top->eval(); clk1();
-        top->pix_en = 0; top->eval();
+        top->pix_en = top->lo_en = 1; top->eval(); clk1();
+        top->pix_en = top->lo_en = 0; top->eval();
     }
 }
 
 static int next_pixel() {
-    top->pix_en = 1; top->eval();
+    top->pix_en = top->lo_en = 1; top->eval();
     int d = top->sprdat;
     clk1();
-    top->pix_en = 0; top->eval();
+    top->pix_en = top->lo_en = 0; top->eval();
     return d;
 }
 
 static void reset_chip() {
     top->rst = 1; top->we = 0; top->addr = 0; top->din = 0;
-    top->pix_en = 0; top->hpos = 0x1FF;
+    top->pix_en = top->lo_en = 0; top->hpos = 0x1FF;
     clk1(); clk1();
     top->rst = 0; clk1();
 }

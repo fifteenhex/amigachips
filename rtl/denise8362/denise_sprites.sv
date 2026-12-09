@@ -56,7 +56,13 @@ module denise_sprites #(
     input  var logic [8:1]  addr,
     input  var logic [15:0] din,
 
-    input  var logic        pix_en,
+    input  var logic        pix_en,      // a sprite pixel
+    // A LORES PIXEL BOUNDARY, which is where a sprite at an odd HSTART
+    // starts: half a colour clock in, whatever its own pixel rate. On a
+    // super-hires screen a sprite pixel is hires, and starting it on the
+    // next sprite pixel put an odd HSTART a quarter of a colour clock
+    // right instead of half.
+    input  var logic        lo_en,
     input  var logic [8:0]  hpos,        // the beam's horizontal position
 
     output var logic [15:0] sprdat,      // 2 bits per sprite, 0..7
@@ -202,14 +208,14 @@ module denise_sprites #(
                 if (armed && !pend && (hpos != hq || !armed_q)
                     && hpos == {1'b0, hstart[8:1]}) begin
                     if (hstart[0])
-                        // Half a clock later. The next pixel starts it.
+                        // Half a clock later: the next lores pixel.
                         pend <= 1'b1;
                     else begin
                         count   <= 7'(wide) * 7'd16;
                         shift_a <= hold_a;
                         shift_b <= hold_b;
                     end
-                end else if (pend && pix_en) begin
+                end else if (pend && lo_en) begin
                     pend    <= 1'b0;
                     count   <= 7'(wide) * 7'd16;
                     shift_a <= hold_a;

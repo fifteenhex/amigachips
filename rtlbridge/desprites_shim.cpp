@@ -96,7 +96,7 @@ template <typename A> static void init_spr(A *a)
     a->we = 0;
     a->addr = 0;
     a->din = 0;
-    a->pix_en = 0;
+    a->pix_en = a->lo_en = 0;
     a->hpos = 0;
     a->eval();
 }
@@ -127,12 +127,12 @@ static void span(A *s, B *p, unsigned hpos, unsigned npix, unsigned ppc,
      * clock and no pixel, and the pixels follow.
      */
     s->hpos = hpos & 0x1ff;
-    s->pix_en = 0;
+    s->pix_en = s->lo_en = 0;
     step2(s, p);
 
     for (i = 0; i < npix; i++) {
         s->hpos = (hpos + i / ppc) & 0x1ff;
-        s->pix_en = 0;
+        s->pix_en = s->lo_en = 0;
         s->eval();
         p->sprdat = s->sprdat;
         p->attach = s->attach;
@@ -142,9 +142,9 @@ static void span(A *s, B *p, unsigned hpos, unsigned npix, unsigned ppc,
             out[i] = p->index;
         }
         /* ...and the pixel moves on */
-        s->pix_en = 1;
+        s->pix_en = s->lo_en = 1;
         step2(s, p);
-        s->pix_en = 0;
+        s->pix_en = s->lo_en = 0;
     }
 }
 
