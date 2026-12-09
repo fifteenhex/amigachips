@@ -174,6 +174,11 @@ static unsigned run_line(AmigaChipsAgnusDma *a, BPL *t, unsigned vpos,
              */
             int w;
 
+            /* which plane is the slot's, the allocator's to say: the
+               engine fetches it and holds it to the fetch's last word */
+            t->slot_plane = d->bpl_slot_plane;
+            t->dma_grant = 1;
+            t->eval();
             for (w = 0; w < 8; w++) {
                 a->ops.bpl_fetch(a->ops.opaque, t->fetch_plane,
                                  (uint32_t)t->dma_addr << 1);
@@ -185,6 +190,7 @@ static unsigned run_line(AmigaChipsAgnusDma *a, BPL *t, unsigned vpos,
                 t->dma_ack = 1;
                 clk_one(t);
                 t->dma_ack = 0;
+                t->dma_grant = 0;
                 t->eval();
             }
             t->dma_ack = 1;
@@ -219,6 +225,7 @@ static unsigned run_line(AmigaChipsAgnusDma *a, BPL *t, unsigned vpos,
             take_rga(a);
         }
         t->dma_ack = 0;
+        t->dma_grant = 0;
         sp->dma_ack = 0;
         pt->spr_ack = 0;
         sp->line_start = 0;
@@ -279,6 +286,7 @@ AmigaChipsAgnusDma *amigachips_agnusdma_new(const AmigaChipsAgnusDmaOps *ops,
     T(a, line_end) = 0;
     T(a, bpu) = 0;
     T(a, dma_ack) = 0;
+    T(a, dma_grant) = 0;
     T(a, hard_disable) = 0;
     T(a, hires) = 0;
 
