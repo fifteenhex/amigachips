@@ -198,28 +198,20 @@ void amigachips_deniseio_mouse_step(AmigaChipsDeniseIo *d, int port,
     int h = (port ? 2 : 0), v = h + 1;
 
     /*
-     * TWO PHASES TO A COUNT, ONE AT A TIME. The chip counts every
-     * transition of each axis's primary line and a four-phase Gray
-     * cycle has two of them, so a host's unit of motion is half a
-     * cycle -- but the two phases have to be walked SEPARATELY,
-     * because a quadrature pair only ever changes one line at a
-     * time. Changing both at once is not a direction at all, and the
-     * chip read it as backwards motion in whichever direction the
-     * host was moving.
+     * ONE PHASE TO A COUNT. The chip counts every transition of either
+     * line of an axis, so a host's unit of motion is a quarter of the Gray
+     * cycle: one line changes, never both -- changing both at once is not
+     * a direction at all.
      */
-    int k;
-
-    for (k = 0; k < 2; k++) {
-        if (dx) {
-            d->phase[h] = (uint8_t)((d->phase[h] + (dx > 0 ? 3 : 1)) & 3);
-        }
-        if (dy) {
-            d->phase[v] = (uint8_t)((d->phase[v] + (dy > 0 ? 3 : 1)) & 3);
-        }
-        drive_quadrature(d);
-        for (int c = 0; c < 4; c++) {
-            clk1(d->mouse);
-        }
+    if (dx) {
+        d->phase[h] = (uint8_t)((d->phase[h] + (dx > 0 ? 3 : 1)) & 3);
+    }
+    if (dy) {
+        d->phase[v] = (uint8_t)((d->phase[v] + (dy > 0 ? 3 : 1)) & 3);
+    }
+    drive_quadrature(d);
+    for (int c = 0; c < 4; c++) {
+        clk1(d->mouse);
     }
     drive_quadrature(d);
     /*

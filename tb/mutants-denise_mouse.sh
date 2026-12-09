@@ -12,11 +12,23 @@ MUT_SRC="denise8362/denise_mouse.sv"
 mut_init
 
 mutate "direction inverted" denise8362/denise_mouse.sv '
-s = s.replace("        wire up = a_m2 ^ b_m2;", "        wire up = ~(a_m2 ^ b_m2);")
+s = s.replace("        wire [1:0] lo = {b_m2, a_m2 ^ b_m2};", "        wire [1:0] lo = {a_m2, a_m2 ^ b_m2};")
 '
 
-mutate "counts quadrature cycles, not transitions" denise8362/denise_mouse.sv '
-s = s.replace("        wire edge_a = a_m2 ^ a_prev;", "        wire edge_a = a_m2 & ~a_prev;")
+mutate "only line A counts" denise8362/denise_mouse.sv '
+s = s.replace("        wire [1:0] lo = {b_m2, a_m2 ^ b_m2};", "        wire [1:0] lo = {1\x27b0, a_m2};")
+'
+
+mutate "no carry going up" denise8362/denise_mouse.sv '
+s = s.replace("                hi <= hi + 6\x27d1;", "                hi <= hi;")
+'
+
+mutate "no borrow going down" denise8362/denise_mouse.sv '
+s = s.replace("                hi <= hi - 6\x27d1;", "                hi <= hi;")
+'
+
+mutate "the low bits read zero" denise8362/denise_mouse.sv '
+s = s.replace("        assign count[i] = {hi, lo};", "        assign count[i] = {hi, 2\x27b00};")
 '
 
 mutate "X and Y swapped in the register" denise8362/denise_mouse.sv '
@@ -33,11 +45,12 @@ s = s.replace("            b_m1 <= quad_b[i];", "            b_m1 <= quad_b[0];"
 '
 
 mutate "JOYTEST loads only the low byte" denise8362/denise_mouse.sv '
-s = s.replace("                count[i] <= (i == 0 || i == 2) ? din[7:0] : din[15:8];",
-              "                count[i] <= din[7:0];")
+s = s.replace("                hi <= (i == 0 || i == 2) ? din[7:2] : din[15:10];",
+              "                hi <= din[7:2];")
 '
 
 mutate "JOYTEST does nothing" denise8362/denise_mouse.sv '
 s = s.replace("            else if (wr_test)", "            else if (1\x27b0)")
 '
+
 mut_summary

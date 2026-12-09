@@ -12,12 +12,11 @@
 // just not correctly.
 //
 // The counting rate matters for a reason beyond sensitivity: a DIGITAL
-// JOYSTICK uses the same pins, with its switches driving the quadrature
-// lines directly, and software reads bit 1 XOR bit 0 for left/right.
-// That works only if the counter changes by one on every transition of
-// its primary line, so the low bit tracks that line. A counter that
-// counted whole quadrature cycles would break every joystick game, and
-// the picture on screen would look fine.
+// JOYSTICK uses the same pins, with each switch driving ONE of an axis's
+// two lines, and software reads bit 1 and bit 1 XOR bit 0. That works
+// only if every transition of either line counts and the low two bits are
+// the lines' state; a counter that counted one line's edges lost one
+// direction per axis in every joystick game, and the mouse looked fine.
 #include "Vdenise_mouse.h"
 #include "verilated.h"
 #include <cstdio>
@@ -91,29 +90,29 @@ int main(int argc, char **argv) {
     printf("\nmovement in each direction\n");
     reset_chip();
     step_fwd(0);
-    ck16("one quadrature cycle forward counts two",
-         (uint16_t)(rd(A_JOY0DAT) & 0xFF), 2);
+    ck16("one quadrature cycle forward counts four, a transition each",
+         (uint16_t)(rd(A_JOY0DAT) & 0xFF), 4);
     step_fwd(0);
-    ck16("and another two", (uint16_t)(rd(A_JOY0DAT) & 0xFF), 4);
+    ck16("and another four", (uint16_t)(rd(A_JOY0DAT) & 0xFF), 8);
     step_rev(0);
-    ck16("a cycle backward counts two the other way",
-         (uint16_t)(rd(A_JOY0DAT) & 0xFF), 2);
+    ck16("a cycle backward counts four the other way",
+         (uint16_t)(rd(A_JOY0DAT) & 0xFF), 4);
     step_rev(0); step_rev(0);
-    ck16("and past zero it wraps", (uint16_t)(rd(A_JOY0DAT) & 0xFF), 0xFE);
+    ck16("and past zero it wraps", (uint16_t)(rd(A_JOY0DAT) & 0xFF), 0xFC);
 
     printf("\nthe register layout\n");
     reset_chip();
-    for (int i = 0; i < 3; i++) step_fwd(0);     // port 0 X: +6
-    for (int i = 0; i < 2; i++) step_fwd(1);     // port 0 Y: +4
-    ck16("port 0 X is the low byte", (uint16_t)(rd(A_JOY0DAT) & 0xFF), 6);
-    ck16("port 0 Y is the high byte", (uint16_t)(rd(A_JOY0DAT) >> 8), 4);
+    for (int i = 0; i < 3; i++) step_fwd(0);     // port 0 X: +12
+    for (int i = 0; i < 2; i++) step_fwd(1);     // port 0 Y: +8
+    ck16("port 0 X is the low byte", (uint16_t)(rd(A_JOY0DAT) & 0xFF), 12);
+    ck16("port 0 Y is the high byte", (uint16_t)(rd(A_JOY0DAT) >> 8), 8);
     ck16("and port 1 is untouched", rd(A_JOY1DAT), 0x0000);
 
     reset_chip();
     for (int i = 0; i < 5; i++) step_fwd(2);     // port 1 X
     step_fwd(3);                                 // port 1 Y
-    ck16("port 1 X is its own low byte", (uint16_t)(rd(A_JOY1DAT) & 0xFF), 10);
-    ck16("port 1 Y is its own high byte", (uint16_t)(rd(A_JOY1DAT) >> 8), 2);
+    ck16("port 1 X is its own low byte", (uint16_t)(rd(A_JOY1DAT) & 0xFF), 20);
+    ck16("port 1 Y is its own high byte", (uint16_t)(rd(A_JOY1DAT) >> 8), 4);
     ck16("and port 0 is untouched", rd(A_JOY0DAT), 0x0000);
 
     printf("\nthe four axes are independent\n");
@@ -122,7 +121,7 @@ int main(int argc, char **argv) {
         reset_chip();
         step_fwd(axis);
         uint32_t both = ((uint32_t)rd(A_JOY1DAT) << 16) | rd(A_JOY0DAT);
-        uint32_t want = 2u << (8 * axis);
+        uint32_t want = 4u << (8 * axis);
         if (both != want) {
             printf("  FAIL axis %d gave %08x, want %08x\n", axis, both, want);
             fails++; indep = false;
@@ -130,32 +129,42 @@ int main(int argc, char **argv) {
     }
     if (indep) printf("  ok   each axis moves only its own counter\n");
 
-    printf("\nthe low bit tracks the quadrature line\n");
+    printf("\nthe low bits are the lines: a joystick\n");
     //
-    // This is what makes a digital joystick work on the same pins.
+    // Each of a joystick's switches is on one line of an axis; software
+    // reads bit 1 and bit 1 ^ bit 0. So each line ALONE must change the
+    // reading: bit 1 follows B and bit 1 ^ bit 0 follows A.
     reset_chip();
-    bool lowbit_ok = true;
-    for (int i = 0; i < 6; i++) {
-        set_quad(0, (i & 1), 0);
-        int a = (i & 1);
-        int lb = rd(A_JOY0DAT) & 1;
-        if (lb != a) {
-            printf("  FAIL after setting A=%d the low bit read %d\n", a, lb);
-            fails++; lowbit_ok = false;
+    bool joy_ok = true;
+    for (int st = 0; st < 4; st++) {
+        int a = st & 1, b = st >> 1;
+        set_quad(2, a, b);
+        int v = rd(A_JOY1DAT) & 3;
+        int bit1 = v >> 1, x = (v >> 1) ^ (v & 1);
+        if (bit1 != b || x != a) {
+            printf("  FAIL A=%d B=%d read %d%d\n", a, b, v >> 1, v & 1);
+            fails++; joy_ok = false;
         }
     }
-    if (lowbit_ok)
-        printf("  ok   the counter's low bit follows its primary line\n");
+    if (joy_ok)
+        printf("  ok   bit 1 follows line B and bit 1 ^ bit 0 follows line A\n");
+    // and a switch closing and opening again leaves the counter as it was
+    reset_chip();
+    set_quad(2, 0, 1); set_quad(2, 0, 0);
+    set_quad(2, 1, 0); set_quad(2, 0, 0);
+    ck16("a switch on either line and off again leaves it where it was",
+         rd(A_JOY1DAT), 0x0000);
 
     printf("\nJOYTEST loads the counters\n");
     reset_chip();
-    wr(A_JOYTEST, 0x5A3C);
-    ck16("port 0 takes the written value", rd(A_JOY0DAT), 0x5A3C);
-    ck16("and so does port 1", rd(A_JOY1DAT), 0x5A3C);
+    wr(A_JOYTEST, 0x5B3F);
+    // bits 7..2 and 15..10 only: the low two of each are the lines (0 here)
+    ck16("port 0 takes the written upper six bits of each byte", rd(A_JOY0DAT), 0x583C);
+    ck16("and so does port 1", rd(A_JOY1DAT), 0x583C);
     // And counting continues from there.
     step_fwd(0);
     ck16("counting continues from the loaded value",
-         (uint16_t)(rd(A_JOY0DAT) & 0xFF), 0x3E);
+         (uint16_t)(rd(A_JOY0DAT) & 0xFF), 0x40);
 
     printf("\nreset\n");
     reset_chip();

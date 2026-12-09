@@ -295,3 +295,7 @@ lint_off -rule UNUSEDSIGNAL -file "*/fatgary_pins.sv" -match "*'dout'[6:0]*"
 // belong to the shifters and to the fetching half of the chipset. The
 // whole register is stored so software reads back what it wrote.
 lint_off -rule UNUSEDSIGNAL -file "*/denise_sprites.sv" -match "*'fmode_s'[15:4,1:0]*"
+
+// denise_mouse: JOYTEST loads bits 7..2 and 15..10 only; the low two bits of
+// each byte are the quadrature lines themselves and cannot be written.
+lint_off -rule UNUSEDSIGNAL -file "*/denise_mouse.sv" -match "*din*"

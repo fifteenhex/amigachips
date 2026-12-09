@@ -257,7 +257,9 @@ int main(int argc, char **argv) {
     printf("\nonly collision and the mouse answer reads\n");
     reset_chip();
     wr(A_JOYTEST, 0x1234);
-    ck16("JOY0DAT answers with its own value", rd(A_JOY0DAT), 0x1234);
+    // JOYTEST loads bits 7..2 and 15..10; the low two of each byte are the
+    // quadrature lines (all 0 here)
+    ck16("JOY0DAT answers with its own value", rd(A_JOY0DAT), 0x1034);
     ck("CLXDAT is not polluted by the mouse counters",
        (rd(A_CLXDAT) & 0x1234) != 0x1234);
     // A write-only address reads as zero.

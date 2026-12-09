@@ -16,18 +16,22 @@
 // than 128 counts between reads -- which at 200 counts per inch means
 // reading at least a few times a second.
 //
-// THE LOW BIT TRACKS THE QUADRATURE LINE, and that is not an accident:
-// it is how a DIGITAL JOYSTICK works on the same pins. A joystick's
-// switches drive the quadrature lines directly, so software reads
-// JOY0DAT and takes bit 1 XOR bit 0 for left/right and bit 9 XOR bit 8
-// for forward/back. Any counter that changes by one on every transition
-// of its primary line has this property for free; one that counted
-// quadrature cycles instead would break every joystick game.
+// EVERY TRANSITION OF EITHER LINE COUNTS, AND THE LOW TWO BITS ARE THE
+// LINES THEMSELVES. That is how a DIGITAL JOYSTICK works on the same pins:
+// its switches drive the two lines of an axis directly, and software
+// reads right = bit 1 and back = bit 1 ^ bit 0 of JOY1DAT. Each switch is
+// on one line, so a counter that counted only one line's edges -- as this
+// one did until 9 Dec 2026 -- never saw the other switch, and lost one
+// direction per axis in every joystick game (the AGA audit's #2). Minimig
+// counts both lines and puts the lines in bits 1..0 (userio.v); so does
+// this, as {B, A ^ B}, which steps 0, 1, 2, 3 as a mouse turns one way --
+// the direction this core always had -- and carries into bits 7..2 at the
+// wrap. JOYTEST loads bits 7..2 (and 15..10) only; the low bits are the
+// lines and cannot be loaded.
 //
 // DIRECTION. Which way is "right" is a convention set by how the port is
 // wired, not by the chip. If a real mouse comes out inverted, swap the
-// sense of the delta below -- it is one XOR. This has not been checked
-// against hardware.
+// two bits' sense below. This has not been checked against hardware.
 //
 // SPDX-License-Identifier: GPL-2.0-only
 // Copyright (C) 2026 amigachips contributors
@@ -62,32 +66,35 @@ module denise_mouse (
     logic [7:0] count [4];
 
     for (genvar i = 0; i < 4; i++) begin : g_axis
-        logic a_m1, a_m2, a_prev, b_m1, b_m2;
+        logic a_m1, a_m2, b_m1, b_m2;
+        logic [1:0] lp;                 // the lines' state a clock ago
+        logic [5:0] hi;                 // bits 7..2
 
         always_ff @(posedge clk) begin
             a_m1 <= quad_a[i];
             a_m2 <= a_m1;
             b_m1 <= quad_b[i];
             b_m2 <= b_m1;
-            if (!rst) a_prev <= a_m2;
         end
 
-        wire edge_a = a_m2 ^ a_prev;
-        // On an edge of A, the direction is given by whether A's new
-        // level differs from B. See the note above about which way round
-        // that is.
-        wire up = a_m2 ^ b_m2;
+        wire [1:0] lo = {b_m2, a_m2 ^ b_m2};
+        wire [1:0] d  = lo - lp;        // 1 a step up, 3 a step down
 
         always_ff @(posedge clk) begin
+            lp <= lo;
             if (rst)
-                count[i] <= 8'd0;
+                hi <= 6'd0;
             else if (wr_test)
-                // JOYTEST loads every counter. Port 0 takes the low
-                // byte for X and the high byte for Y, same as the read.
-                count[i] <= (i == 0 || i == 2) ? din[7:0] : din[15:8];
-            else if (edge_a)
-                count[i] <= up ? count[i] + 8'd1 : count[i] - 8'd1;
+                // JOYTEST loads every counter's upper bits. Port 0 takes
+                // the low byte for X and the high byte for Y, as the read.
+                hi <= (i == 0 || i == 2) ? din[7:2] : din[15:10];
+            else if (d == 2'd1 && lp == 2'd3)
+                hi <= hi + 6'd1;
+            else if (d == 2'd3 && lp == 2'd0)
+                hi <= hi - 6'd1;
         end
+
+        assign count[i] = {hi, lo};
     end
 
     always_comb begin
