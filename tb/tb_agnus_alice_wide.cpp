@@ -124,14 +124,16 @@ static void reset_chip() {
 // 0x4000 p (aligned for every width), FMODE as given.
 static const uint32_t PLANE0 = 0x10000, PLANE_STEP = 0x4000;
 static void run_display(int bpu, uint16_t fmode, int lines, bool hires = false,
-                        uint16_t ddfstrt = 0x0038, uint16_t ddfstop = 0x00D0) {
+                        uint16_t ddfstrt = 0x0038, uint16_t ddfstop = 0x00D0,
+                        uint16_t con0_extra = 0) {
     reset_chip();
     wr(A_FMODE, fmode);
     wr(A_DIWSTRT, 0x2C81);
     wr(A_DIWSTOP, 0xF4C1);
     wr(A_DDFSTRT, ddfstrt);
     wr(A_DDFSTOP, ddfstop);
-    wr(A_BPLCON0, (uint16_t)(((bpu & 7) << 12) | ((bpu >> 3) << 4) | (hires ? 0x8000 : 0)));
+    wr(A_BPLCON0, (uint16_t)(((bpu & 7) << 12) | ((bpu >> 3) << 4) | (hires ? 0x8000 : 0) |
+                             con0_extra));
     for (int p = 0; p < 8; p++) {
         uint32_t a = PLANE0 + PLANE_STEP * p;
         wr(A_BPL1PTH + 2 * p, (uint16_t)(a >> 16));
@@ -242,6 +244,44 @@ int main(int argc, char **argv) {
         snprintf(msg, sizeof msg, "%zu words a plane a line (%zu on %zu lines)",
                  e.want, n, lines);
         ck(msg, lines > 10 && same && n == e.want);
+        ck("with no slot overruns", overruns == 0);
+    }
+
+    // ---- super-hires --------------------------------------------------------
+    // A word period of two colour clocks and a fetch unit of eight, so a
+    // 16-bit super-hires line is (DDFSTOP - DDFSTRT) / 2 + 4 words a plane:
+    // the ECS standard, $3C to $D4, is the 80 a 1280-pixel line needs.
+    {
+        printf("super-hires, two planes, FMODE 0, $3C..$D4\n");
+        run_display(2, 0x0000, 60, false, 0x3C, 0xD4, 0x0040);
+        std::map<int, size_t> per;
+        for (size_t i = 0; i < order.size(); i++)
+            if (order[i] == 0) per[order_line[i]]++;
+        size_t n = 0, lines = 0;
+        for (auto &kv : per) if (kv.second) { n = kv.second; lines++; }
+        bool same = true;
+        for (auto &kv : per) if (kv.second != n) same = false;
+        char msg[200];
+        snprintf(msg, sizeof msg, "80 words a plane a line (%zu on %zu lines)", n, lines);
+        ck(msg, lines > 10 && same && n == 80);
+        ck("with no slot overruns", overruns == 0);
+    }
+    // ...and a 32-bit one: a fetch every four clocks, the fetch unit still
+    // eight, so $38..$C8 is 38 fetches of two words. THIS CORE'S RULE,
+    // not a document's: the fetch unit WinUAE gives and the units the
+    // 16-bit count confirms. A real machine's DDFSTOP behaviour in this
+    // mode would settle it.
+    {
+        printf("super-hires, two planes, FMODE 1, $38..$C8\n");
+        run_display(2, 0x0001, 60, false, 0x38, 0xC8, 0x0040);
+        std::map<int, size_t> per;
+        for (size_t i = 0; i < order.size(); i++)
+            if (order[i] == 0) per[order_line[i]]++;
+        size_t n = 0, lines = 0;
+        for (auto &kv : per) if (kv.second) { n = kv.second; lines++; }
+        char msg[200];
+        snprintf(msg, sizeof msg, "76 words a plane a line (%zu on %zu lines)", n, lines);
+        ck(msg, lines > 10 && n == 76);
         ck("with no slot overruns", overruns == 0);
     }
 

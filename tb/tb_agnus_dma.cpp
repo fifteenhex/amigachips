@@ -75,7 +75,7 @@ static void reset_chip() {
     // slots of each group the bitplanes take: four in lores fit in the
     // four even slots of each eight and cost the CPU nothing, six
     // spill onto two odd ones and halve it.
-    top->bpu = 4; top->hires = 0;
+    top->bpu = 4; top->hires = 0; top->shres = 0;
     // ...AND HOW WIDE EACH FETCH IS, which stretches the group by the
     // same factor: a 64-bit fetch covers four word periods of screen
     // in one slot, so a plane needs a slot a quarter as often. One
@@ -229,11 +229,11 @@ int main(int argc, char **argv) {
      */
     printf("\nwhich plane each slot fetches\n");
     {
-        auto order = [&](int planes, int hires, int words, int span) {
+        auto order = [&](int planes, int hires, int words, int span, int shres = 0) {
             std::string o;
             reset_chip();
             wr(A_DMACON, SET | DMAEN | BPLEN);
-            top->bpu = planes; top->hires = hires; top->bpl_words = words;
+            top->bpu = planes; top->hires = hires; top->shres = shres; top->bpl_words = words;
             top->bpl_start = 0; top->display_window = 1; top->bpl_req = 1;
             for (int h = 64; h < 64 + span; h++) {
                 at(h);
@@ -263,6 +263,18 @@ int main(int argc, char **argv) {
            o == "---2-3-1--------");
         o = order(8, 1, 4, 16);
         ck("hires 64-bit, eight planes: the eight-plane order", o == "84627351--------");
+        // super-hires: a 16-bit unit of two clocks with planes 2, 1; a
+        // 32-bit one of four with 4, 2, 3, 1; a 64-bit one of eight
+        o = order(2, 0, 1, 4, 1);
+        ck("super-hires 16-bit: 2 1, every two clocks", o == "2121");
+        o = order(1, 0, 1, 2, 1);
+        ck("one super-hires plane: the second of the two", o == "-1");
+        o = order(3, 0, 1, 2, 1);
+        ck("three super-hires planes on a 16-bit fetch fetch nothing", o == "--");
+        o = order(4, 0, 2, 8, 1);
+        ck("super-hires 32-bit: 4 2 3 1, every four clocks", o == "42314231");
+        o = order(8, 0, 4, 16, 1);
+        ck("super-hires 64-bit: the eight-plane order, every eight clocks", o == "8462735184627351");
     }
 
     /*

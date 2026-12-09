@@ -149,7 +149,7 @@ s = s.replace("    wire ddf_in = (hpos >= ddf_start) & (unit_base <= ddf_lim);",
 '
 
 mutate "hires gets no extra group" agnus8367/agnus_bpldma.sv '
-s = s.replace("    wire [8:0] ddf_extra = (hires && words == 3\x27d1) ? unit_len : 9\x27d0;",
+s = s.replace("    wire [8:0] ddf_extra = (words == 3\x27d1) ? fetch_unit - unit_len : 9\x27d0;",
               "    wire [8:0] ddf_extra = 9\x27d0;")
 '
 

@@ -117,8 +117,25 @@ s = s.replace("""            if (din[15])
 # ---- the fetch width, which stretches the group ---------------------------
 
 mutate "the group ignores the fetch width" agnus8367/agnus_dma.sv '
-s = s.replace("    wire [5:0] grp_span = {2\x27b00, bpl_words, 1\x27b0} << (hires ? 1 : 2);",
-              "    wire [5:0] grp_span = 6\x27d2 << (hires ? 1 : 2);")
+s = s.replace("    wire [5:0] grp_span = {2\x27b00, bpl_words, 1\x27b0} << (shres ? 0 : hires ? 1 : 2);",
+              "    wire [5:0] grp_span = 6\x27d2 << (shres ? 0 : hires ? 1 : 2);")
+'
+
+mutate "super-hires uses the hires unit" agnus8367/agnus_dma.sv '
+s = s.replace("<< (shres ? 0 : hires ? 1 : 2);", "<< (hires ? 1 : 2);")
+'
+
+mutate "a 16-bit super-hires unit takes planes 1 then 2" agnus8367/agnus_dma.sv '
+s = s.replace("            slot_n = grp_pos[0] ? 4\x27d1 : 4\x27d2;", "            slot_n = grp_pos[0] ? 4\x27d2 : 4\x27d1;")
+'
+
+mutate "three super-hires planes fetch anyway" agnus8367/agnus_dma.sv '
+s = s.replace("    wire fits   = seq2 ? (bpu <= 4\x27d2) : seq4 ? (bpu <= 4\x27d4) : 1\x27b1;",
+              "    wire fits   = seq4 ? (bpu <= 4\x27d4) : 1\x27b1;")
+'
+
+mutate "a 32-bit super-hires unit takes the eight-plane order" agnus8367/agnus_dma.sv '
+s = s.replace(" || (shres && bpl_words == 3\x27d2);", ";")
 '
 
 mutate "a wide fetch is spread like a narrow one" agnus8367/agnus_dma.sv '
@@ -126,8 +143,8 @@ s = s.replace("        end else if (grp_pos < 6\x27d8) begin", "        end else
 '
 
 mutate "a 16-bit hires fetch takes the eight-plane order" agnus8367/agnus_dma.sv '
-s = s.replace("    wire       seq4     = hires && bpl_words == 3\x27d1;",
-              "    wire       seq4     = 1\x27b0;")
+s = s.replace("    wire       seq4     = (hires && !shres && bpl_words == 3\x27d1) || (shres && bpl_words == 3\x27d2);",
+              "    wire       seq4     = (shres && bpl_words == 3\x27d2);")
 '
 
 mutate "the planes close up: the slots count the planes down" agnus8367/agnus_dma.sv '
@@ -150,7 +167,7 @@ s = s.replace("""                3\x27d0: slot_n = 4\x27d8;
 '
 
 mutate "a plane past its mode\x27s slots is fetched anyway" agnus8367/agnus_dma.sv '
-s = s.replace("    wire fits   = seq4 ? (bpu <= 4\x27d4) : 1\x27b1;", "    wire fits   = 1\x27b1;")
+s = s.replace("    wire fits   = seq2 ? (bpu <= 4\x27d2) : seq4 ? (bpu <= 4\x27d4) : 1\x27b1;", "    wire fits   = seq2 ? (bpu <= 4\x27d2) : 1\x27b1;")
 '
 
 mutate "the units are counted from the line and not the window" agnus8367/agnus_dma.sv '

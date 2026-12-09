@@ -76,6 +76,7 @@ module agnus_dma #(
     // cannot see it.
     input  var logic [3:0]   bpu,
     input  var logic         hires,
+    input  var logic         shres,      // ECS/AGA SHRES; low on OCS
 
     // ...and how WIDE each of those fetches is, which is FMODE on an
     // AGA part: one, two or four words. A wide fetch covers two or
@@ -270,14 +271,22 @@ module agnus_dma #(
     // A display with more planes than its mode has slots for fetches
     // nothing, which is WinUAE's real_bitplane_number (a hires screen
     // with five or six planes on a 16-bit fetch).
-    wire [5:0] grp_span = {2'b00, bpl_words, 1'b0} << (hires ? 1 : 2);
+    // The unit: a plane's fetch comes round every 8, 4 or 2 colour clocks
+    // for a 16-bit fetch (lores, hires, super-hires), times the width.
+    wire [5:0] grp_span = {2'b00, bpl_words, 1'b0} << (shres ? 0 : hires ? 1 : 2);
     wire [5:0] grp_pos  = ({1'b0, hpos[4:0]} - {1'b0, bpl_start})
                         & (grp_span - 6'd1);
-    wire       seq4     = hires && bpl_words == 3'd1;
+    // The slots a unit has for planes: eight, but four for a 16-bit hires
+    // fetch, and for super-hires two at 16 bits and four at 32 (WinUAE's
+    // fm_maxplanes); the order of four is 4, 2, 3, 1 and of two 2, 1.
+    wire       seq2     = shres && bpl_words == 3'd1;
+    wire       seq4     = (hires && !shres && bpl_words == 3'd1) || (shres && bpl_words == 3'd2);
     logic [3:0] slot_n;                      // the slot's plane, 1-based; 0 none
     always_comb begin
         slot_n = 4'd0;
-        if (seq4) begin
+        if (seq2) begin
+            slot_n = grp_pos[0] ? 4'd1 : 4'd2;
+        end else if (seq4) begin
             unique case (grp_pos[1:0])
                 2'd0: slot_n = 4'd4;
                 2'd1: slot_n = 4'd2;
@@ -297,7 +306,7 @@ module agnus_dma #(
             endcase
         end
     end
-    wire fits   = seq4 ? (bpu <= 4'd4) : 1'b1;
+    wire fits   = seq2 ? (bpu <= 4'd2) : seq4 ? (bpu <= 4'd4) : 1'b1;
     wire is_bpl = display_window & fits & (slot_n != 4'd0) & (slot_n <= bpu);
     assign bpl_slot_plane = 3'(slot_n - 4'd1);
 

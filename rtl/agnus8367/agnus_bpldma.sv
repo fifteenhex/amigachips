@@ -70,6 +70,9 @@ module agnus_bpldma #(
     // colour clocks instead of eight. The engine needs it to know
     // where the last fetch group ends.
     input  var logic         hires,
+    // BPLCON0's SHRES: a word period of two colour clocks. Tied low on
+    // an OCS part.
+    input  var logic         shres,
 
     // One fetch per grant on OCS and ECS; on AGA a fetch can be two or
     // four words, and `dma_more` says the slot is not finished with the
@@ -446,8 +449,15 @@ module agnus_bpldma #(
     // of sixteen, and a fetch pattern aligned to the line would start
     // it eight colour clocks late and lose a fetch off the end.
     wire [1:0] word_sh = words[2] ? 2'd2 : words[1] ? 2'd1 : 2'd0;
-    wire [3:0] unit_sh = 4'(word_sh) + (hires ? 4'd2 : 4'd3);
+    // A word period is 8, 4 or 2 colour clocks (lores, hires, super-hires).
+    wire [3:0] unit_sh = 4'(word_sh) + (shres ? 4'd1 : hires ? 4'd2 : 4'd3);
     wire [8:0] unit_len = 9'd1 << unit_sh;
+    // THE FETCH UNIT, which is what DDFSTOP is counted in, is never less
+    // than eight colour clocks (WinUAE's fetchunits, custom.cpp): a 16-bit
+    // hires fetch's unit is two word periods and a super-hires one's four,
+    // and that is where the "+2" of hires comes from. Super-hires gets "+4":
+    // $3C to $D4 is 76 words and the 1280-pixel line wants 80.
+    wire [8:0] fetch_unit = (unit_len > 9'd8) ? unit_len : 9'd8;
 
     // THE STOPS SAY WHERE A FETCH MAY START, and a fetch that has
     // started runs to the end of its unit. That is one rule for both
@@ -458,7 +468,7 @@ module agnus_bpldma #(
     // limit as "no fetching past $D8" instead cuts that unit in half
     // and leaves three of the eight planes four words short, which
     // is a screen with coloured streaks through it.
-    wire [8:0] ddf_extra = (hires && words == 3'd1) ? unit_len : 9'd0;
+    wire [8:0] ddf_extra = (words == 3'd1) ? fetch_unit - unit_len : 9'd0;
     wire [8:0] unit_off  = hpos - win_start;
     wire [8:0] unit_base = win_start + ((unit_off >> unit_sh) << unit_sh);
 
@@ -476,7 +486,7 @@ module agnus_bpldma #(
     // (agnus_bitplanedma.v: ddfend at the group end after the stop, then
     // the run to the next ddfseq_match). A 16-bit fetch keeps the rule
     // above: its unit IS the group.
-    wire [8:0] ddf_lim = (words != 3'd1) ? ddf_stop + unit_len - 9'd1
+    wire [8:0] ddf_lim = (words != 3'd1) ? ddf_stop + fetch_unit - 9'd1
                                          : ddf_stop + ddf_extra;
     wire ddf_in = (hpos >= ddf_start) & (unit_base <= ddf_lim);
 

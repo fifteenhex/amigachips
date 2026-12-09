@@ -353,8 +353,8 @@ s = s.replace("    assign bpagem = (PLANES >= 8) & fmode[1];", "    assign bpage
 # modulos expect. See tb_agnus_alice.cpp.
 
 mutate "the fetch window is counted in words, not fetches" agnus8367/agnus_bpldma.sv '
-s = s.replace("    wire [3:0] unit_sh = 4\x27(word_sh) + (hires ? 4\x27d2 : 4\x27d3);",
-              "    wire [3:0] unit_sh = (hires ? 4\x27d2 : 4\x27d3);")
+s = s.replace("    wire [3:0] unit_sh = 4\x27(word_sh) + (shres ? 4\x27d1 : hires ? 4\x27d2 : 4\x27d3);",
+              "    wire [3:0] unit_sh = (shres ? 4\x27d1 : hires ? 4\x27d2 : 4\x27d3);")
 '
 
 mutate "DDFSTOP ends the fetch rather than the last one that started" agnus8367/agnus_bpldma.sv '
