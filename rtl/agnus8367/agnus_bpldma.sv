@@ -457,7 +457,8 @@ module agnus_bpldma #(
     // hires fetch's unit is two word periods and a super-hires one's four,
     // and that is where the "+2" of hires comes from. Super-hires gets "+4":
     // $3C to $D4 is 76 words and the 1280-pixel line wants 80.
-    wire [8:0] fetch_unit = (unit_len > 9'd8) ? unit_len : 9'd8;
+    wire [3:0] fu_sh      = (unit_sh > 4'd3) ? unit_sh : 4'd3;
+    wire [8:0] fetch_unit = 9'd1 << fu_sh;
 
     // THE STOPS SAY WHERE A FETCH MAY START, and a fetch that has
     // started runs to the end of its unit. That is one rule for both
@@ -468,9 +469,10 @@ module agnus_bpldma #(
     // limit as "no fetching past $D8" instead cuts that unit in half
     // and leaves three of the eight planes four words short, which
     // is a screen with coloured streaks through it.
-    wire [8:0] ddf_extra = (words == 3'd1) ? fetch_unit - unit_len : 9'd0;
     wire [8:0] unit_off  = hpos - win_start;
-    wire [8:0] unit_base = win_start + ((unit_off >> unit_sh) << unit_sh);
+    // The BLOCK the beam is in: fetch units of at least eight colour
+    // clocks, counted from where the fetch starts.
+    wire [8:0] block_base = win_start + ((unit_off >> fu_sh) << fu_sh);
 
     // A DDFSTOP INSIDE A WIDE UNIT ROUNDS UP. The stop is seen at the end
     // of the eight-colour-clock group it falls in, and a wide fetch then
@@ -486,9 +488,21 @@ module agnus_bpldma #(
     // (agnus_bitplanedma.v: ddfend at the group end after the stop, then
     // the run to the next ddfseq_match). A 16-bit fetch keeps the rule
     // above: its unit IS the group.
-    wire [8:0] ddf_lim = (words != 3'd1) ? ddf_stop + fetch_unit - 9'd1
-                                         : ddf_stop + ddf_extra;
-    wire ddf_in = (hpos >= ddf_start) & (unit_base <= ddf_lim);
+    //
+    // AND SO DOES A 16-BIT ONE, IN BLOCKS OF EIGHT. WinUAE's sequencer
+    // (custom.cpp, decide_bpl and generate_bpl) counts fetch blocks from
+    // the start; when DDFSTOP passes, the block in progress finishes and
+    // exactly one more block runs. The last block is therefore the first
+    // one starting at or after DDFSTOP, in every mode -- the rule above for
+    // a wide fetch is the same rule. Rounding a 16-bit fetch down instead
+    // gave a hires screen with DDFSTOP in the middle of a block one word
+    // a plane too few: Body Blows' and Alien Breed II's Team 17 boot menus,
+    // hires $38..$CC, fetched 39 words a line for an 80-byte row and showed
+    // their text sheared. 40 is the count. The standard hires $3C..$D4 (40),
+    // $38..$D8 (42) and the lores ones are unchanged; a lores DDFSTOP in the
+    // middle of a block ($CC) now fetches 20 words, not 19.
+    wire [8:0] ddf_lim = ddf_stop + fetch_unit - 9'd1;
+    wire ddf_in = (hpos >= ddf_start) & (block_base <= ddf_lim);
 
     // The window's effective start: the hard limit is as much a start
     // as DDFSTRT is, and the units are counted from whichever of them
@@ -529,7 +543,7 @@ module agnus_bpldma #(
     // and a word a line is a picture that slides sideways as it goes
     // down the screen.
     wire hard_in = (hpos >= HARD_DDF_START)
-                 & (unit_base <= HARD_DDF_STOP + ddf_extra);
+                 & (block_base <= HARD_DDF_STOP + fetch_unit - 9'd1);
 
     assign display_window = v_in & ddf_in & (hard_in | hard_disable)
                           & (bpu != 4'd0);

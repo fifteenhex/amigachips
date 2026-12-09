@@ -85,24 +85,21 @@ s = s.replace("    assign mem_more = (s_bpl & bpl_dma_more) | ((|s_spr) & spr_dm
 # burst still ends by clock 7 of the slot, before the next grant can
 # arrive. Both were run and survived for exactly that reason.
 
-mutate "a DDFSTOP inside a wide unit rounds down" agnus8367/agnus_bpldma.sv '
-s = s.replace("    wire [8:0] ddf_lim = (words != 3\x27d1) ? ddf_stop + fetch_unit - 9\x27d1",
-              "    wire [8:0] ddf_lim = (words != 3\x27d1) ? ddf_stop")
+mutate "a DDFSTOP inside a block rounds down" agnus8367/agnus_bpldma.sv '
+s = s.replace("    wire [8:0] ddf_lim = ddf_stop + fetch_unit - 9\x27d1;", "    wire [8:0] ddf_lim = ddf_stop;")
 '
 
-mutate "a wide fetch runs a unit past an aligned DDFSTOP" agnus8367/agnus_bpldma.sv '
-s = s.replace("    wire [8:0] ddf_lim = (words != 3\x27d1) ? ddf_stop + fetch_unit - 9\x27d1",
-              "    wire [8:0] ddf_lim = (words != 3\x27d1) ? ddf_stop + fetch_unit")
+mutate "the fetch runs a block past an aligned DDFSTOP" agnus8367/agnus_bpldma.sv '
+s = s.replace("    wire [8:0] ddf_lim = ddf_stop + fetch_unit - 9\x27d1;", "    wire [8:0] ddf_lim = ddf_stop + fetch_unit;")
 '
 
-mutate "a wide fetch gets the extra hires group as well (past the hard limit)" agnus8367/agnus_bpldma.sv '
-s = s.replace("    wire [8:0] ddf_extra = (words == 3\x27d1) ? fetch_unit - unit_len : 9\x27d0;",
-              "    wire [8:0] ddf_extra = (words == 3\x27d1) ? fetch_unit - unit_len : hires ? unit_len : 9\x27d0;")
+mutate "the hard limit leaves out the block starting on it" agnus8367/agnus_bpldma.sv '
+s = s.replace("(block_base <= HARD_DDF_STOP + fetch_unit - 9\x27d1)", "(block_base < HARD_DDF_STOP)")
 '
 
 mutate "the fetch unit is the word period, not at least eight clocks" agnus8367/agnus_bpldma.sv '
-s = s.replace("    wire [8:0] fetch_unit = (unit_len > 9\x27d8) ? unit_len : 9\x27d8;",
-              "    wire [8:0] fetch_unit = unit_len;")
+s = s.replace("    wire [3:0] fu_sh      = (unit_sh > 4\x27d3) ? unit_sh : 4\x27d3;",
+              "    wire [3:0] fu_sh      = unit_sh;")
 '
 
 mutate "super-hires has the hires word period" agnus8367/agnus_bpldma.sv '
@@ -111,6 +108,11 @@ s = s.replace("(shres ? 4\x27d1 : hires ? 4\x27d2 : 4\x27d3)", "(hires ? 4\x27d2
 
 mutate "Agnus does not see SHRES" agnus8367/agnus8367.sv '
 s = s.replace("            shres_q <= (ECS != 0) && reg_din[6];", "            shres_q <= 1\x27b0;")
+'
+
+mutate "the fetch window is counted in words, not fetches" agnus8367/agnus_bpldma.sv '
+s = s.replace("    wire [3:0] unit_sh = 4\x27(word_sh) + (shres ? 4\x27d1 : hires ? 4\x27d2 : 4\x27d3);",
+              "    wire [3:0] unit_sh = (shres ? 4\x27d1 : hires ? 4\x27d2 : 4\x27d3);")
 '
 
 mut_summary

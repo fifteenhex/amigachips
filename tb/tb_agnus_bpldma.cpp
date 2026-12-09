@@ -302,21 +302,17 @@ int main(int argc, char **argv) {
     ck("and shut after it", !top->display_window);
 
     /*
-     * AND HIRES FETCHES ONE GROUP MORE THAN THE ARITHMETIC SUGGESTS.
-     * The published counts are not symmetrical: lores is
-     * (DDFSTOP - DDFSTRT) / 8 + 1 words a plane, hires is
-     * (DDFSTOP - DDFSTRT) / 4 + TWO. The standard 640-pixel screen,
-     * $38 to $D8, is 42 words a plane -- and a core that stopped at
-     * the group count gives 41, which is a word short on every line
-     * and a picture that slides sideways down the screen, which is
-     * exactly what Workbench did when this chip was first asked to
-     * fetch for an emulator.
-     *
-     * DDFSTOP is $C4 here and neither $D8 nor a multiple of eight,
-     * for two reasons: the HARD limit is not what the test reads
-     * (with $D8 the two ends coincide), and the two modes' ends are
-     * distinct -- lores stops at $C7, where the eight-clock group
-     * ends, and hires runs to $CB, a four-clock group further.
+     * A DDFSTOP IN THE MIDDLE OF A BLOCK: THE BLOCK FINISHES AND ONE MORE
+     * RUNS. Fetch blocks are eight colour clocks for a 16-bit fetch,
+     * counted from DDFSTRT, and the last is the first block starting at or
+     * after DDFSTOP (WinUAE's sequencer, custom.cpp: ddf_stopping 1 at the
+     * DDFSTOP match, 2 at the end of that block, off at the end of the
+     * next). With DDFSTRT $38 and DDFSTOP $C4 the block holding $C4 is
+     * $C0..$C7 and the last is $C8..$CF, in lores and hires alike. The
+     * published "(DDFSTOP - DDFSTRT) / 8 + 1" (lores) and "/ 4 + 2"
+     * (hires) are this rule for an aligned DDFSTOP; applied to an
+     * unaligned one they gave a hires word too few, and the Team 17 boot
+     * menus ($38..$CC, an 80-byte row) were sheared.
      */
     wr(A_DDFSTRT, 0x0038);
     wr(A_DDFSTOP, 0x00C4);
@@ -324,18 +320,24 @@ int main(int argc, char **argv) {
     at(0x80, 0xC4);
     ck("hires: the window is open at DDFSTOP", top->display_window);
     at(0x80, 0xC7);
-    ck("and to the end of that group", top->display_window);
-    at(0x80, 0xCB);
-    ck("and through the group after it, which hires gets",
-       top->display_window);
-    at(0x80, 0xCC);
+    ck("and to the end of that block", top->display_window);
+    at(0x80, 0xCF);
+    ck("and through the block after it", top->display_window);
+    at(0x80, 0xD0);
     ck("and no further", !top->display_window);
     top->hires = 0; top->eval();
-    at(0x80, 0xC7);
-    ck("in lores the window ends with DDFSTOP's own group",
-       top->display_window);
-    at(0x80, 0xC8);
-    ck("and the extra group is hires' alone", !top->display_window);
+    at(0x80, 0xCF);
+    ck("lores the same: through the block after DDFSTOP's", top->display_window);
+    at(0x80, 0xD0);
+    ck("and no further", !top->display_window);
+    // an ALIGNED DDFSTOP is the last block itself: lores $38..$D0 is the
+    // standard twenty words
+    wr(A_DDFSTOP, 0x00D0);
+    at(0x80, 0xD7);
+    ck("an aligned DDFSTOP ($D0): its own block is the last", top->display_window);
+    at(0x80, 0xD8);
+    ck("and the window shuts after it", !top->display_window);
+    wr(A_DDFSTOP, 0x00C4);
 
     /* ...and back to the whole line, for the limits that follow. */
     wr(A_DDFSTRT, 0x0000);

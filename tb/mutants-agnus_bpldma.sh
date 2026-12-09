@@ -130,27 +130,26 @@ s = s.replace("    localparam logic [8:0] HARD_DDF_STOP  = 9\x27hD8;",
 
 mutate "the hard stop cuts its group short" agnus8367/agnus_bpldma.sv '
 s = s.replace("""    wire hard_in = (hpos >= HARD_DDF_START)
-                 & (unit_base <= HARD_DDF_STOP + ddf_extra);""",
+                 & (block_base <= HARD_DDF_STOP + fetch_unit - 9\x27d1);""",
 """    wire hard_in = (hpos >= HARD_DDF_START) & (hpos < HARD_DDF_STOP);""")
 '
 
 mutate "the hard start is exclusive, one clock too late" agnus8367/agnus_bpldma.sv '
 s = s.replace("""    wire hard_in = (hpos >= HARD_DDF_START)
-                 & (unit_base <= HARD_DDF_STOP + ddf_extra);""",
+                 & (block_base <= HARD_DDF_STOP + fetch_unit - 9\x27d1);""",
 """    wire hard_in = (hpos > HARD_DDF_START)
-                 & (unit_base <= HARD_DDF_STOP + ddf_extra);""")
+                 & (block_base <= HARD_DDF_STOP + fetch_unit - 9\x27d1);""")
 '
 
 # THE THREE THINGS THE FETCH WINDOW'S END DOES, each of which costs a
 # word a line and a picture that slides sideways down the screen.
 mutate "the fetch window shuts on DDFSTOP" agnus8367/agnus_bpldma.sv '
-s = s.replace("    wire ddf_in = (hpos >= ddf_start) & (unit_base <= ddf_lim);",
+s = s.replace("    wire ddf_in = (hpos >= ddf_start) & (block_base <= ddf_lim);",
               "    wire ddf_in = (hpos >= ddf_start) & (hpos <= ddf_stop);")
 '
 
-mutate "hires gets no extra group" agnus8367/agnus_bpldma.sv '
-s = s.replace("    wire [8:0] ddf_extra = (words == 3\x27d1) ? fetch_unit - unit_len : 9\x27d0;",
-              "    wire [8:0] ddf_extra = 9\x27d0;")
+mutate "a 16-bit fetch counts DDFSTOP in word periods, not blocks" agnus8367/agnus_bpldma.sv '
+s = s.replace("    wire [3:0] fu_sh      = (unit_sh > 4\x27d3) ? unit_sh : 4\x27d3;", "    wire [3:0] fu_sh      = unit_sh;")
 '
 
 mutate "the request is a clock behind its window" agnus8367/agnus_bpldma.sv '
