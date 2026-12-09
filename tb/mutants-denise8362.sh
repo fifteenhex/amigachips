@@ -120,8 +120,9 @@ s = s.replace("    assign dout_oe = sel_joy0 | sel_joy1;",
 '
 
 mutate "an OCS part reads its colour registers back" denise8362/denise_colortable.sv '
-s = s.replace("    assign dout_oe = (AGA != 0) & ~we & sel;",
-              "    assign dout_oe = ~we & sel;")
+s = s.replace("    assign dout_oe = (AGA != 0) & ~we & sel & rdram;",
+              "    assign dout_oe = ~we & sel & rdram;")
+s = s.replace("        if ((AGA != 0) && ~we && sel && rdram)", "        if (~we && sel && rdram)")
 '
 
 # ---- the wide bus is AGA's alone ---------------------------------------------

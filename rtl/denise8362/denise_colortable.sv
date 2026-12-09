@@ -30,7 +30,7 @@
 // pixels of the one above and the picture smears diagonally.
 //
 // The colour registers are WRITE-ONLY on OCS Denise. AGA Lisa can read
-// them back, and does here when AGA is set.
+// them back, and does here when AGA is set and BPLCON2's RDRAM is.
 //
 // AGA, with the AGA parameter set, makes three changes and they are all
 // in this module:
@@ -81,6 +81,13 @@ module denise_colortable #(
     // AGA only, from BPLCON3. Ignored when AGA is 0.
     input  var logic [2:0]  bank,        // which block of 32 a write hits
     input  var logic        loct,        // this write is the low nibbles
+    // RDRAM (AGA, BPLCON2 bit 8): the registers read back only while it
+    // is set, and while it is set writes are ignored -- so a palette can
+    // be read without a stray write landing in it (AGA documentation;
+    // WinUAE's COLOR_READ and COLOR_WRITE). Lisa answered every read and
+    // took every write, and a palette dump that wrote its scratch values
+    // with RDRAM set rewrote the colours it was reading.
+    input  var logic        rdram,
 
     output var logic [11:0] rgb,         // 4 bits each: {R, G, B}
     output var logic [23:0] rgb24,       // 8 bits each, which is what
@@ -121,7 +128,7 @@ module denise_colortable #(
         if (rst) begin
             for (int i = 0; i < ENTRIES; i++)
                 ctable[i] <= 24'h000000;
-        end else if (we && sel) begin
+        end else if (we && sel && !((AGA != 0) && rdram)) begin
             if ((AGA != 0) && loct) begin
                 ctable[wr_adr][19:16] <= din[11:8];
                 ctable[wr_adr][11:8]  <= din[7:4];
@@ -138,7 +145,7 @@ module denise_colortable #(
     wire [23:0] rd_entry = ctable[wr_adr];
 
     always_comb begin
-        if ((AGA != 0) && ~we && sel)
+        if ((AGA != 0) && ~we && sel && rdram)
             dout = loct
                  ? {4'h0, rd_entry[19:16], rd_entry[11:8], rd_entry[3:0]}
                  : {4'h0, rd_entry[23:20], rd_entry[15:12], rd_entry[7:4]};
@@ -151,7 +158,7 @@ module denise_colortable #(
     // whole colour register range -- 32 addresses that software does
     // read, hoping for a floating bus and getting whatever Agnus or
     // Paula put there.
-    assign dout_oe = (AGA != 0) & ~we & sel;
+    assign dout_oe = (AGA != 0) & ~we & sel & rdram;
 
     // ---- the HAM hold register --------------------------------------------
     logic [23:0] hold;

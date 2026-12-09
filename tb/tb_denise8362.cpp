@@ -303,12 +303,16 @@ int main(int argc, char **argv) {
     // path, so all 32 of them must leave the bus alone. AGA's Lisa is
     // the chip that answers there, and a core built as OCS that
     // answered anyway would break the detection AGA software does.
+    // With BPLCON2's bit 8 -- AGA's RDRAM -- set as well: on this part
+    // it is nothing.
+    wr(0x104 >> 1, 0x0100);
     int colour_driven = 0;
     for (int n = 0; n < 32; n++) {
         top->addr = (0x180 + 2 * n) >> 1; top->we = 0; top->eval();
         if (top->dout_oe) colour_driven++;
     }
-    ck("and never for a colour register", colour_driven == 0);
+    ck("and never for a colour register, RDRAM or not", colour_driven == 0);
+    wr(0x104 >> 1, 0x0000);
 
     // AND THE CASE THAT SEPARATES THE DECODE FROM THE VALUE: a register
     // of this chip's own that reads zero. After reset the mouse

@@ -142,7 +142,7 @@ module denise8362 #(
     logic [7:0]  idx_pf;
     logic [15:0] dout_collision, dout_mouse, dout_colour;
     logic        oe_collision, oe_mouse, oe_colour;
-    logic        killehb;
+    logic        killehb, rdram;
 
     denise_bitplanes #(.PLANES(PLANES)) u_bpl (
         .wide(wide & (AGA != 0)), .din_hi(din_hi),
@@ -189,7 +189,7 @@ module denise8362 #(
         .pf_ena(win_pix & bpl_on), .spr_ena((win_pix & bpl_on) | brdsprt),
         .pf2of(pf2of), .bplam(bplam),
         .esprm(esprm), .osprm(osprm),
-        .index(index), .killehb(killehb),
+        .index(index), .killehb(killehb), .rdram(rdram),
         .spr_sel(idx_spr), .pf_idx(idx_pf)
     );
 
@@ -236,7 +236,7 @@ module denise8362 #(
         .pix_en(pix_en), .index(index), .spr_sel(idx_spr), .pf_idx(idx_pf),
         .ham(ham_mode), .ham8(ham8_mode),
         .ehb(ehb_mode), .line_start(line_start),
-        .bank(bank), .loct(loct),
+        .bank(bank), .loct(loct), .rdram(rdram),
         .rgb(rgb), .rgb24(rgb24), .dout(dout_colour),
         .dout_oe(oe_colour)
     );

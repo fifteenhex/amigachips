@@ -81,7 +81,8 @@ module denise_priority #(
     // HAM hold register keeps following the playfield under a sprite.
     output var logic        spr_sel,
     output var logic [7:0]  pf_idx,
-    output var logic        killehb     // BPLCON2 bit 9, ECS: no EHB
+    output var logic        killehb,    // BPLCON2 bit 9, ECS: no EHB
+    output var logic        rdram       // BPLCON2 bit 8, AGA: colour reads on, writes off
 );
 
     localparam logic [8:0] A_BPLCON2 = 9'h104;
@@ -103,6 +104,9 @@ module denise_priority #(
     // than acted on here, because EHB is the colour table's business:
     // see denise8362.sv, which gates it with its own ECS parameter.
     assign killehb = bplcon2[9];
+    // RDRAM, bit 8, is AGA's and the colour table's business in the same
+    // way: reported here, gated in denise8362.sv.
+    assign rdram = bplcon2[8];
 
     // In the border the planes read as zero, whatever the shifters
     // hold. The shifters keep running -- they have to, the data is

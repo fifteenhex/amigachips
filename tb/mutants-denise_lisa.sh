@@ -97,7 +97,7 @@ s = s.replace("    wire [23:0] rd_entry = ctable[wr_adr];",
 '
 
 mutate "the registers cannot be read back" denise8362/denise_colortable.sv '
-s = s.replace("        if ((AGA != 0) && ~we && sel)", "        if (1\x27b0)")
+s = s.replace("        if ((AGA != 0) && ~we && sel && rdram)", "        if (1\x27b0)")
 '
 
 # ---- eight bitplanes -----------------------------------------------------
@@ -286,13 +286,13 @@ s = s.replace("""    wire evenmatch    = bm8[1] & bm8[3] & bm8[5] & bm8[7];
 # ---- the colour read-back is AGA's alone -------------------------------------
 
 mutate "Lisa does not drive the bus for a colour read" denise8362/denise_colortable.sv '
-s = s.replace("    assign dout_oe = (AGA != 0) & ~we & sel;",
+s = s.replace("    assign dout_oe = (AGA != 0) & ~we & sel & rdram;",
               "    assign dout_oe = 1\x27b0;")
 '
 
 mutate "a colour write drives the bus too" denise8362/denise_colortable.sv '
-s = s.replace("    assign dout_oe = (AGA != 0) & ~we & sel;",
-              "    assign dout_oe = (AGA != 0) & sel;")
+s = s.replace("    assign dout_oe = (AGA != 0) & ~we & sel & rdram;",
+              "    assign dout_oe = (AGA != 0) & sel & rdram;")
 '
 
 # ---- the 32-bit data bus -----------------------------------------------------
@@ -499,6 +499,18 @@ s = s.replace("    assign spr_lo_end = lo_en & h2 & ~spr_new & ~(spr_res > pf_re
 
 mutate "a fast sprite starts at the boundary too" denise8362/denise8362.sv '
 s = s.replace("    assign spr_lo_end = lo_en & h2 & ~spr_new & ~(spr_res > pf_res);", "    assign spr_lo_end = lo_en & h2 & ~spr_new;")
+'
+
+mutate "RDRAM does not stop a colour write" denise8362/denise_colortable.sv '
+s = s.replace("end else if (we && sel && !((AGA != 0) && rdram)) begin", "end else if (we && sel) begin")
+'
+
+mutate "the colour registers answer without RDRAM" denise8362/denise_colortable.sv '
+s = s.replace("assign dout_oe = (AGA != 0) & ~we & sel & rdram;", "assign dout_oe = (AGA != 0) & ~we & sel;")
+'
+
+mutate "RDRAM is read from the wrong BPLCON2 bit" denise8362/denise_priority.sv '
+s = s.replace("assign rdram = bplcon2[8];", "assign rdram = bplcon2[7];")
 '
 
 mut_summary

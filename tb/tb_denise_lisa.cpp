@@ -147,6 +147,18 @@ int main(int argc, char **argv) {
     // sides.
     static const int readable[] = { 0x00A >> 1, 0x00C >> 1,
                                     0x00E >> 1, 0x07C >> 1 };
+    // The colour registers read back only with BPLCON2's RDRAM set.
+    // Without it they leave the bus alone like every other write-only
+    // register.
+    {
+        int col = 0;
+        for (int a = 0x180 >> 1; a <= (0x1BE >> 1); a++) {
+            top->addr = a; top->we = 0; top->eval();
+            col += top->dout_oe != 0;
+        }
+        ck("without RDRAM no colour register drives the bus", col == 0);
+    }
+    wr(A_BPLCON2, 0x0100);               // RDRAM
     int extra = 0, missing = 0;
     for (int a = 0; a < 256; a++) {
         bool want = (a >= (0x180 >> 1)) && (a <= (0x1BE >> 1));
@@ -167,6 +179,7 @@ int main(int argc, char **argv) {
     top->addr = 0x180 >> 1; top->we = 1; top->eval();
     ck("and not while the CPU is writing one", top->dout_oe == 0);
     top->we = 0; top->eval();
+    wr(A_BPLCON2, 0x0000);
 
     // ---- 24-bit colour, and the compatibility rule ----------------------------
     printf("\n24-bit colour, written in two halves\n");
@@ -266,13 +279,16 @@ int main(int argc, char **argv) {
     reset_chip();
     set_bank(2);
     wr_color(7, 0x0ABC);
+    wr(A_BPLCON2, 0x0100);               // RDRAM: reads on, writes off
     set_bank(2);
     ck16("a colour register reads back", rd((0x180 + 2 * 7) >> 1), 0x0ABC);
     set_bank(2, true);
     ck16("and its low half with LOCT set",
          rd((0x180 + 2 * 7) >> 1), 0x0ABC);
+    wr(A_BPLCON2, 0x0000);
     set_bank(2, true);
     wr_color(7, 0x0123);
+    wr(A_BPLCON2, 0x0100);
     set_bank(2, true);
     ck16("which changes on its own", rd((0x180 + 2 * 7) >> 1), 0x0123);
     set_bank(2);
@@ -282,6 +298,16 @@ int main(int argc, char **argv) {
     set_bank(5);
     ck16("a different bank reads a different register",
          rd((0x180 + 2 * 7) >> 1), 0x0000);
+    // With RDRAM set a write is ignored: a palette reader's stray write
+    // must not land in the palette it is reading.
+    set_bank(2);
+    wr_color(7, 0x0F0F);
+    ck16("with RDRAM set a write changes nothing", rd((0x180 + 2 * 7) >> 1), 0x0ABC);
+    wr(A_BPLCON2, 0x0000);
+    wr_color(7, 0x0F0F);
+    wr(A_BPLCON2, 0x0100);
+    ck16("and with it clear the write lands", rd((0x180 + 2 * 7) >> 1), 0x0F0F);
+    wr(A_BPLCON2, 0x0000);
 
     // ---- eight bitplanes ------------------------------------------------------
     printf("\neight bitplanes, and 256 colours in one screen\n");
