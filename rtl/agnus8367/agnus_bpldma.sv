@@ -451,7 +451,6 @@ module agnus_bpldma #(
     wire [1:0] word_sh = words[2] ? 2'd2 : words[1] ? 2'd1 : 2'd0;
     // A word period is 8, 4 or 2 colour clocks (lores, hires, super-hires).
     wire [3:0] unit_sh = 4'(word_sh) + (shres ? 4'd1 : hires ? 4'd2 : 4'd3);
-    wire [8:0] unit_len = 9'd1 << unit_sh;
     // THE FETCH UNIT, which is what DDFSTOP is counted in, is never less
     // than eight colour clocks (WinUAE's fetchunits, custom.cpp): a 16-bit
     // hires fetch's unit is two word periods and a super-hires one's four,

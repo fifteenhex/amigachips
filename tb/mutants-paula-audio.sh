@@ -225,4 +225,8 @@ s = s.replace("        wire       ch_we   = sel | from_below;",
               "        wire       ch_we   = (is_mod[ch] ? 1\x27b0 : sel) | from_below;")
 '
 
+mutate "the interrupt is a level between colour clocks" paula8364/paula_audio_channel.sv '
+s = s.replace("    assign int_req = ir & cck;", "    assign int_req = ir;")
+'
+
 mut_summary

@@ -217,7 +217,14 @@ module paula_audio_channel #(
         end
     end
 
-    assign int_req = ir;
+    // On the colour clock that takes the transition and on no other. The
+    // interrupt controller sets AUDxIP from this on every clock, and
+    // AUDxIP feeds back into the state machine: idle raises ir from a
+    // written AUDxDAT the moment it is written, so a level here set
+    // AUDxIP before the colour clock came, and the !int_pending the
+    // transition waits for was then false -- the interrupt raised, the
+    // word dropped and the channel still idle, once per CPU write.
+    assign int_req = ir & cck;
 
     // DMA off at the last colour clock while playing (DMAOFF_RESTART
     // only). One clock is enough: the restart is taken on the first

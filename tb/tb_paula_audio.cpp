@@ -65,11 +65,18 @@ static uint8_t seen_int, seen_dmareq;
 
 static void clear_seen() { seen_int = 0; seen_dmareq = 0; }
 
+// With this set, int_pending is the interrupt controller's AUDxIP:
+// registered from int_req on the clock edge and held, as paula_int does,
+// so the channel sees its own interrupt come back.
+static bool irq_feedback;
+
 static void clk1(bool cck) {
     top->cck = cck; top->eval();
     seen_int |= top->int_req; seen_dmareq |= top->dma_req;
     top->clk = 0; top->eval();
+    uint8_t req = top->int_req;
     top->clk = 1; top->eval();
+    if (irq_feedback) { top->int_pending |= req; top->eval(); }
     seen_int |= top->int_req; seen_dmareq |= top->dma_req;
     top->cck = 0; top->eval();
 }
@@ -513,6 +520,33 @@ int main(int argc, char **argv) {
     colour(1);
     ckint("and plays the word written", (int)(int16_t)top->left, 0x30);
     ck("without asking Agnus for anything", !(seen_dmareq & 1));
+
+    // The same with AUDxIP fed back, as the interrupt controller does: the
+    // interrupt must not stop the word it announces. Then the CPU answers
+    // it with the next word, and the next interrupt is one word -- two
+    // periods -- later.
+    reset_chip();
+    wr(0, R_PER, 4);
+    wr(0, R_VOL, 64);
+    top->dmaena = 0;
+    irq_feedback = true;
+    clear_seen();
+    wr(0, R_DAT, 0x5000);
+    clk1(false); clk1(false);   // a CPU write lands between colour clocks
+    colour(1);
+    ck("with AUDxIP fed back the write still raises it", (top->int_pending & 1) != 0);
+    colour(1);
+    ckint("and still plays the word", (int)(int16_t)top->left, 0x50 * 64);
+    top->int_pending = 0;
+    wr(0, R_DAT, 0x6000);
+    {
+        int n = 0;
+        while (!(top->int_pending & 1) && n < 40) { colour(1); n++; }
+        ckint("the CPU's next word asked for after two periods", n, 7);
+    }
+    colour(1);
+    ckint("and that word plays", (int)(int16_t)top->left, 0x60 * 64);
+    irq_feedback = false;
 
     // ---- reset ----------------------------------------------------------------------
     printf("\nreset\n");
