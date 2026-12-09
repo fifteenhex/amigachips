@@ -327,18 +327,13 @@ module denise8362 #(
     // playfield's over the sprites', and a sprite faster than the
     // playfield (which no mode asks for) runs at the playfield's rate.
     wire [1:0] sh = (pf_res > spr_res) ? 2'(pf_res - spr_res) : 2'd0;
-    // When sprites run slower than the playfield, the first sprite pixel
-    // of a clock is the clock itself (spr_new) rather than its first
-    // playfield pulse: a sprite STARTS on the clock hpos reaches HSTART,
-    // so the one ending beside it has to take its last step then too, or
-    // two sprites drawn side by side get a hires-pixel seam (Lemmings'
-    // pointer). After that, the playfield pulses of the clock are counted
-    // (spr_kk, the one in the spr_new cycle being 0) and every `1 << sh`th
-    // is a sprite pixel. At the playfield's own rate nothing changes.
+    // When sprites run slower than the playfield, the playfield pulses of
+    // each colour clock are counted (spr_k) and every `1 << sh`th is a
+    // sprite pixel -- see "A SPRITE PIXEL STARTS ON THE LORES GRID" below.
+    // At the playfield's own rate nothing changes.
     logic [8:0] spr_hq;
     logic [2:0] spr_k;
     wire        spr_new = (hpos != spr_hq);
-    wire [2:0]  spr_kk  = spr_new ? 3'd0 : spr_k;
     always_ff @(posedge clk) begin
         if (rst) begin
             spr_hq <= '0;
@@ -367,10 +362,19 @@ module denise8362 #(
     wire       fast_spr_en = spr_new | (fast_en & (fkk != 3'd0)
                                         & ((fkk & ((3'd1 << fsh) - 3'd1)) == 3'd0));
 
+    // A SPRITE PIXEL STARTS ON THE LORES GRID. The last playfield pulse
+    // of a colour clock is a lores pixel boundary, so counting a clock's
+    // pulses from 1, every (1 << sh)th is one: pulses 2 and 4 of a hires
+    // clock, 4 and 8 of a super-hires one. Shifting on the clock hpos
+    // changes as well (spr_new), as this did, put an extra step one master
+    // clock after the boundary: on the A4000 build a one-pixel sprite on a
+    // hires screen was one hires pixel wide at an odd HSTART and three at
+    // an even one, and the collision search found the hires playfield a
+    // lores pixel left of where it is (acct's collide.hires).
+    wire [3:0] pf_idx = 4'(spr_new ? 3'd0 : spr_k) + 4'd1;     // this pulse's number
     assign spr_en = (spr_res > pf_res) ? fast_spr_en
                   : (sh == 2'd0) ? pix_en
-                  : spr_new | (pix_en & (spr_kk != 3'd0)
-                               & ((spr_kk & ((3'd1 << sh) - 3'd1)) == 3'd0));
+                  : pix_en & ((pf_idx & ((4'd1 << sh) - 4'd1)) == 4'd0);
 
     // ---- THE HORIZONTAL WINDOW, AT PIXEL RESOLUTION --------------------
     //
@@ -410,8 +414,7 @@ module denise8362 #(
     // and then every (pulses a clock / 2)th playfield pulse.
     wire [1:0] lo_sh = 2'(pf_res - 2'd1);
     wire       lo_en = (lo_sh == 2'd0) ? pix_en
-                     : spr_new | (pix_en & (spr_kk != 3'd0)
-                                  & ((spr_kk & ((3'd1 << lo_sh) - 3'd1)) == 3'd0));
+                     : pix_en & ((pf_idx & ((4'd1 << lo_sh) - 4'd1)) == 4'd0);
     // WHICH PIXEL IS ON SCREEN. A sprite at an even HSTART starts on the
     // edge that ends the clock's first cycle (spr_new), and one at an odd
     // HSTART on the next lores pixel; so after the spr_new edge the

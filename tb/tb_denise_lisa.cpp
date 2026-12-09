@@ -32,6 +32,7 @@
 #include "verilated.h"
 #include <cstdio>
 #include <cstdint>
+#include <string>
 #include <vector>
 
 static Vdenise_lisa *top;
@@ -676,6 +677,40 @@ int main(int argc, char **argv) {
         ckx("then no further load: dark from the 33rd strobe", after, 2);
     }
 
+    // ---- a hires window opens on a lores pixel ------------------------------
+    //
+    // DIWSTRT is in lores pixels, and on a hires screen the odd edge $81 is
+    // the second half of a colour clock: two hires pixels of border, then
+    // the window. With the beam stepping a master clock after the colour
+    // clock (the A4000 build's timing; see "a sprite is busy for exactly
+    // as long as its data" below) the window's lores enable has to count
+    // the clock's own pixels and not step on the clock hpos changes, or
+    // the edge falls between two hires pixels of one lores pixel.
+    printf("\na hires window opens on a lores pixel\n");
+    {
+        reset_chip();
+        set_bank(0);
+        wr_color(0, 0x0000);
+        wr_color(1, 0x0F00);
+        wr(A_BPLCON2, 0x0004);
+        wr(A_BPLCON0, 0x9000);               // hires, one plane
+        wrb(0x08E, 0x2C81);
+        wrb(0x090, 0x2CC1);
+        std::string seen;
+        for (int h = 0x3E; h <= 0x42; h++) {
+            top->hpos = h; top->eval();
+            wr_plane(0, 0xFFFF);             // a clock with no pixel: the new hpos
+            for (int i = 0; i < 4; i++) seen += pixel24() == 0xFF0000 ? '1' : '0';
+        }
+        // Agnus's window is held open here, so the only border is the one
+        // Denise decides at the edge: lores pixel $80, two hires pixels.
+        size_t z = seen.find('0');
+        size_t run = z == std::string::npos ? 0 : seen.find('1', z) - z;
+        printf("       %s\n", seen.c_str());
+        ck("the border before $81 is one lores pixel: two hires pixels", run == 2);
+        ck("and starts on a lores pixel, an even hires pixel", z != std::string::npos && z % 2 == 0);
+    }
+
     // ---- AGA's eight-bit scroll -------------------------------------------
     //
     // BPLCON1's fields are eight bits on Lisa, in super-hires pixels: PF1H
@@ -1009,12 +1044,17 @@ int main(int argc, char **argv) {
             wrb(0x142, 0x0000);
             wrb(0x146, 0x0000);
             wrb(0x144, 0xFFFF);              // arms it
-            int h = 0x01F, n = 0, run = 0;
+            // THE BEAM MOVES ON ONE MASTER CLOCK AFTER A COLOUR CLOCK'S
+            // LAST PIXEL, as it does in a chipset: Agnus's counter steps
+            // on the colour clock and Lisa sees the new value a clock
+            // later, while the pixel enables fall on the colour clock
+            // itself (the A4000 build's a4k_chipset.sv). So a clock with
+            // no pixel in it carries the new hpos, then four pixels.
+            int h = 0x01F, n = 0;
             for (int k = 0; k < 400; k++) {
-                if (k % 4 == 0) { top->hpos = ++h; top->eval(); }
+                if (k % 4 == 0) { top->hpos = ++h; top->eval(); clk1(); }
                 if (pixel24() == 0xFF0000) n++; else if (n) break;
             }
-            (void)run;
             return n;
         };
         ckx("on a hires screen it covers thirty-two pixels", hires_run(0x0C00), 32);

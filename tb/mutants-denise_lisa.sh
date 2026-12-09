@@ -301,6 +301,11 @@ s = s.replace("    assign dout_oe = (AGA != 0) & ~we & sel;",
 # writes. The equivalence check in the testbench -- the same 64 pixels
 # both ways -- is what these mutate against.
 
+mutate "a slower sprite also steps on the clock hpos changes" denise8362/denise8362.sv '
+s = s.replace("                  : pix_en & ((pf_idx & ((4\x27d1 << sh) - 4\x27d1)) == 4\x27d0);",
+              "                  : spr_new | (pix_en & ((pf_idx & ((4\x27d1 << sh) - 4\x27d1)) == 4\x27d0));")
+'
+
 mutate "the wide bus is ignored" denise8362/denise_bitplanes.sv '
 s = s.replace("    wire [2:0] step = wide ? 3\x27d2 : 3\x27d1;",
               "    wire [2:0] step = 3\x27d1;")
@@ -454,11 +459,13 @@ s = s.replace("    wire [1:0] spr_res = (spres != 2\x27d0) ? spres : (shres ? 2\
 '
 
 mutate "the second sprite pixel of a clock comes a playfield pulse early" denise8362/denise8362.sv '
-s = s.replace("((spr_kk & ((3\x27d1 << sh) - 3\x27d1)) == 3\x27d0)", "(spr_kk[0] == 1\x27b1)")
+s = s.replace("                  : pix_en & ((pf_idx & ((4\x27d1 << sh) - 4\x27d1)) == 4\x27d0);",
+              "                  : pix_en & (pf_idx[0] == 1\x27b1);")
 '
 
-mutate "a clock does not start a sprite pixel" denise8362/denise8362.sv '
-s = s.replace("                  : spr_new | (pix_en & (spr_kk != 3\x27d0)", "                  : (pix_en & (spr_kk != 3\x27d0)")
+mutate "the window\x27s lores pixel is counted a pulse late" denise8362/denise8362.sv '
+s = s.replace("                     : pix_en & ((pf_idx & ((4\x27d1 << lo_sh) - 4\x27d1)) == 4\x27d0);",
+              "                     : pix_en & (((pf_idx - 4\x27d1) & ((4\x27d1 << lo_sh) - 4\x27d1)) == 4\x27d0);")
 '
 
 mutate "a wide load adds the scroll after the grid, not modulo the unit" denise8362/denise_bitplanes.sv '
