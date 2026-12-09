@@ -47,7 +47,10 @@ module paula8364 #(
     // figure, and published numbers disagree about where the counter
     // starts).
     parameter int SLOT_DISK  = 8,    // 3 slots: 8, 10, 12
-    parameter int SLOT_AUDIO = 14    // 4 slots: 14, 16, 18, 20
+    parameter int SLOT_AUDIO = 14,   // 4 slots: 14, 16, 18, 20
+    // A fast CPU's DMA wait for the audio channels: off is the chip.
+    // See paula_audio_channel.sv.
+    parameter bit DMAOFF_RESTART = 1'b0
 ) (
     input  var logic        clk,
     input  var logic        rst,
@@ -144,7 +147,7 @@ module paula8364 #(
     );
 
     // ---- audio -----------------------------------------------------------
-    paula_audio u_audio (
+    paula_audio #(.DMAOFF_RESTART(DMAOFF_RESTART)) u_audio (
         .clk(clk), .rst(rst), .cck(cck),
         .addr(addr), .we(we), .din(din),
         .adkcon_mod(adkcon[7:0]),

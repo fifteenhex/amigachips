@@ -20,7 +20,9 @@
 
 `default_nettype none
 
-module paula_audio (
+module paula_audio #(
+    parameter bit DMAOFF_RESTART = 1'b0    // see paula_audio_channel.sv
+) (
     input  var logic        clk,
     input  var logic        rst,
     input  var logic        cck,
@@ -139,7 +141,7 @@ module paula_audio (
         wire [2:0] ch_addr = sel ? addr[3:1]
                                  : (want_per ? 3'd3 : 3'd4);
 
-        paula_audio_channel u_ch (
+        paula_audio_channel #(.DMAOFF_RESTART(DMAOFF_RESTART)) u_ch (
             .clk         (clk),
             .rst         (rst),
             .cck         (cck),

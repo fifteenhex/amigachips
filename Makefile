@@ -35,7 +35,7 @@ COMMON := rtl/common/ac_edge.sv
 # below) and by synthesis.
 
 BLOCKS := cia8520 cia8520_bus gary5719 \
-          paula_int paula_audio paula_pots paula_uart paula_floppy \
+          paula_int paula_audio paula_audio_fast paula_pots paula_uart paula_floppy \
           paula_dmal \
           paula8364 paula_precomp \
           denise_bitplanes denise_sprites denise_priority \
@@ -58,6 +58,10 @@ SRC_gary5719    := rtl/gary5719/gary5719.sv
 SRC_paula_int   := rtl/paula8364/paula_int.sv
 SRC_paula_audio := rtl/paula8364/paula_audio.sv \
                    rtl/paula8364/paula_audio_channel.sv
+# Paula's audio again, with a fast CPU's DMA wait (DMAOFF_RESTART).
+SRC_paula_audio_fast := $(SRC_paula_audio)
+TOP_paula_audio_fast := paula_audio
+GFLAGS_paula_audio_fast := -GDMAOFF_RESTART=1
 SRC_paula_pots  := rtl/paula8364/paula_pots.sv
 SRC_paula_uart  := rtl/paula8364/paula_uart.sv
 SRC_paula_precomp := rtl/paula8364/paula_precomp.sv

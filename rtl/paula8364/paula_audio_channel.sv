@@ -42,7 +42,21 @@
 
 `default_nettype none
 
-module paula_audio_channel (
+module paula_audio_channel #(
+    // A FAST CPU'S DMA WAIT. A real Paula sees AUDxEN only at the end
+    // of a sample period: switched off and back on inside one, the
+    // channel never went idle and carries on with the sample it had,
+    // so the new AUDxLC is not taken until that sample ends -- by when
+    // a replay routine has usually written the loop pointers over it,
+    // and the note is lost. Replays written for a 7 MHz 68000 rely on
+    // the code between the two DMACON writes taking longer than that;
+    // on a fast CPU it does not. With this set, a channel that saw its
+    // DMA go off and back on while playing restarts at once, as WinUAE
+    // does for a fast CPU (audio.cpp, the "DMA wait hack"). Off is the
+    // chip; the A4000 build sets it, because its 68040 is quick enough
+    // to lose Oscar's notes.
+    parameter bit DMAOFF_RESTART = 1'b0
+) (
     input  var logic        clk,
     input  var logic        rst,        // synchronous, active high
 
@@ -205,6 +219,19 @@ module paula_audio_channel (
 
     assign int_req = ir;
 
+    // DMA off at the last colour clock while playing (DMAOFF_RESTART
+    // only). One clock is enough: the restart is taken on the first
+    // colour clock DMA is back.
+    logic off_seen;
+    wire  playing = (state == ST_PLAY_HI) || (state == ST_PLAY_LO);
+    always_ff @(posedge clk) begin
+        if (rst || !DMAOFF_RESTART)
+            off_seen <= 1'b0;
+        else if (cck)
+            off_seen <= playing & ~dmaena;
+    end
+    wire restart = DMAOFF_RESTART && playing && off_seen && dmaena;
+
     always_ff @(posedge clk) begin
         if (rst)
             state <= ST_IDLE;
@@ -228,6 +255,11 @@ module paula_audio_channel (
         irq2_set  = 1'b0;
         irq2_clr  = 1'b0;
 
+        if (restart) begin
+            // DMA went off and came back inside a sample period: start
+            // again from AUDxLC, as if the channel had gone idle.
+            next = ST_IDLE;
+        end else
         unique case (state)
 
         ST_IDLE: begin

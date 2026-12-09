@@ -287,6 +287,59 @@ int main(int argc, char **argv) {
     colour(1);
     ckint("and plays the CPU's word", (int)(int16_t)top->left, 0x20);
 
+    // ---- DMA off and back on inside a sample period ------------------------
+    //
+    // A real Paula looks at AUDxEN only at the end of a sample period, so a
+    // channel whose DMA is switched off and on again inside one never goes
+    // idle: it carries on with the sample it had and takes the new AUDxLC
+    // only when that ends. Replays written for a 7 MHz 68000 count on the
+    // code between the two DMACON writes being slower than that. With
+    // DMAOFF_RESTART (tb_paula_audio_fast.cpp builds this file with it) the
+    // channel restarts at once, asking for the pointer-reload word, as
+    // WinUAE does for a fast CPU.
+    printf("\nDMA off and on again inside a sample period\n");
+    reset_chip();
+    wr(0, R_PER, 40);
+    wr(0, R_VOL, 1);
+    wr(0, R_LEN, 8);
+    top->dmaena = 0x1;
+    colour(1);
+    feed(0, 0x0000);            // discarded
+    feed(0, 0x1020);            // playing the high byte, 40 colour clocks of it
+    colour(10);
+    strobe();
+    top->dmaena = 0;
+    colour(10);
+    top->dmaena = 0x1;
+    colour(3);
+#ifdef PAULA_AUDIO_FAST
+    ck("the channel restarts: it asks for the pointer-reload word",
+       (top->dma_req & 1) && (top->dma_special & 1));
+#else
+    ck("the channel carries on: no pointer reload is asked for",
+       !(top->dma_special & 1));
+    ckint("and the sample it had is still playing", (int)(int16_t)top->left, 0x10);
+#endif
+    // Off for longer than the period, the channel goes idle in either
+    // build, and comes back through the reload.
+    reset_chip();
+    wr(0, R_PER, 4);
+    wr(0, R_VOL, 1);
+    wr(0, R_LEN, 8);
+    top->int_pending = 0x1;     // as a replay leaves it: nobody clears AUDxIP
+    top->dmaena = 0x1;
+    colour(1);
+    feed(0, 0x0000);
+    feed(0, 0x1020);
+    strobe();
+    top->dmaena = 0;
+    colour(12);
+    top->dmaena = 0x1;
+    colour(2);
+    ck("off for longer than a word, either build restarts with a reload",
+       (top->dma_req & 1) && (top->dma_special & 1));
+    top->int_pending = 0;
+
     // ---- volume ------------------------------------------------------------
     //
     // AUDxVOL is 7 bits and 64 means full scale: bit 6 saturates the
