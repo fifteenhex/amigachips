@@ -70,9 +70,9 @@ s = s.replace("    wire       in_ptr  = (ptr_off < 8\x27(2 * PLANES));",
               "    wire       in_ptr  = (ptr_off < 8\x27d12);")
 '
 
-mutate "the planes are fetched in ascending order" agnus8367/agnus_bpldma.sv '
-s = s.replace("            next_plane <= (bpu == 4\x27d0) ? 3\x27d0 : 3\x27(bpu - 4\x27d1);",
-              "            next_plane <= 3\x27d0;")
+mutate "BPL1 has the first slot and BPL8 the last" agnus8367/agnus_dma.sv '
+s = s.replace("                3\x27d0: slot_n = 4\x27d8;", "                3\x27d0: slot_n = 4\x27d1;")
+s = s.replace("                3\x27d7: slot_n = 4\x27d1;", "                3\x27d7: slot_n = 4\x27d8;")
 '
 
 mutate "the modulo misses the top two planes" agnus8367/agnus_bpldma.sv '
@@ -97,16 +97,8 @@ s = s.replace("                2\x27b11: words = 3\x27d4;", "                2\x
 '
 
 mutate "the words of a fetch go to different planes" agnus8367/agnus_bpldma.sv '
-s = s.replace("""                if (last_word) begin
-                    wcnt       <= 3\x27d0;
-                    next_plane <= (next_plane == 3\x27d0) ? 3\x27(bpu - 4\x27d1)
-                                                       : next_plane - 3\x27d1;
-                end else begin
-                    wcnt <= wcnt + 3\x27d1;
-                end""",
-"""                wcnt       <= last_word ? 3\x27d0 : wcnt + 3\x27d1;
-                next_plane <= (next_plane == 3\x27d0) ? 3\x27(bpu - 4\x27d1)
-                                                   : next_plane - 3\x27d1;""")
+s = s.replace("    wire [2:0] cur_plane = dma_grant ? slot_plane : held_plane;",
+              "    wire [2:0] cur_plane = slot_plane;")
 '
 
 mutate "the memory is released part way through a fetch" agnus8367/agnus_bpldma.sv '

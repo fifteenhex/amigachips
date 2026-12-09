@@ -23,6 +23,7 @@
 #include "Vagnus_dma.h"
 #include "verilated.h"
 #include <vector>
+#include <string>
 #include <cstdio>
 #include <cstring>
 #include <cstdint>
@@ -167,10 +168,11 @@ int main(int argc, char **argv) {
      * which is invisible until something counts the words.
      */
     ck("four lores planes take four slots of every eight", n_bpl > 50);
-    // 227 colour clocks means 113 odd ones, and every one of them is
-    // the CPU's. This is the behaviour that makes a 4-bitplane lores
-    // display cost the CPU nothing.
-    ckint("and the 68000 gets every odd slot", n_cpu, 113);
+    // Four lores planes take the odd offsets of every group of eight
+    // (planes 4, 2, 3, 1 at 1, 3, 5, 7), so the CPU keeps every other
+    // slot of the window: the bitplanes take the 86 odd colour clocks
+    // from 55 to 225, and 227 - (4 + 3 + 4 + 16 + 86) = 114 are left.
+    ckint("and the 68000 gets every other slot", n_cpu, 114);
 
     /*
      * ONE PLANE TAKES ONE SLOT IN EIGHT, which is the count that
@@ -205,7 +207,7 @@ int main(int argc, char **argv) {
                  planes, planes == 1 ? "" : "s", planes * 4);
         ckint(what, got, planes * 4);
         if (planes == 4) {
-            ckint("and with four, the CPU still has every odd slot",
+            ckint("and with four, the CPU still has every other slot",
                   cpu, 16);
         }
         if (planes == 6) {
@@ -214,6 +216,54 @@ int main(int argc, char **argv) {
         top->bpl_req = 0; top->cpu_req = 0;
     }
     top->bpu = 4;
+
+    /*
+     * ---- WHICH PLANE EACH SLOT FETCHES ----------------------------------
+     *
+     * Each plane has its own slot in a unit and a plane that is not
+     * enabled leaves its slot free: lores 8, 4, 6, 2, 7, 3, 5, 1, hires
+     * 4, 2, 3, 1 (the HRM's slot chart; WinUAE's cycle_sequences for the
+     * AGA planes). BPL1 is the last slot whatever the plane count --
+     * taking the first free slots instead put a one-plane screen
+     * fourteen pixels left of its window.
+     */
+    printf("\nwhich plane each slot fetches\n");
+    {
+        auto order = [&](int planes, int hires, int words, int span) {
+            std::string o;
+            reset_chip();
+            wr(A_DMACON, SET | DMAEN | BPLEN);
+            top->bpu = planes; top->hires = hires; top->bpl_words = words;
+            top->bpl_start = 0; top->display_window = 1; top->bpl_req = 1;
+            for (int h = 64; h < 64 + span; h++) {
+                at(h);
+                o += top->bpl_ack ? (char)('1' + top->bpl_slot_plane) : '-';
+            }
+            top->bpl_req = 0;
+            return o;
+        };
+        std::string o;
+        o = order(8, 0, 1, 8);
+        printf("       lores, eight planes: %s\n", o.c_str());
+        ck("lores: 8 4 6 2 7 3 5 1", o == "84627351");
+        o = order(1, 0, 1, 8);
+        ck("one lores plane: the last slot of the eight", o == "-------1");
+        o = order(4, 0, 1, 8);
+        ck("four lores planes: the odd offsets", o == "-4-2-3-1");
+        o = order(6, 0, 1, 8);
+        ck("six: and offsets 2 and 6", o == "-462-351");
+        o = order(4, 1, 1, 4);
+        ck("hires: 4 2 3 1", o == "4231");
+        o = order(2, 1, 1, 4);
+        ck("two hires planes: the last two of the four's slots", o == "-2-1");
+        o = order(5, 1, 1, 4);
+        ck("five hires planes on a 16-bit fetch fetch nothing", o == "----");
+        o = order(3, 0, 2, 16);
+        ck("lores 32-bit: the unit's first eight slots, the rest free",
+           o == "---2-3-1--------");
+        o = order(8, 1, 4, 16);
+        ck("hires 64-bit, eight planes: the eight-plane order", o == "84627351--------");
+    }
 
     /*
      * ---- AND A WIDE FETCH IS A WIDE GROUP -------------------------------
@@ -251,15 +301,17 @@ int main(int argc, char **argv) {
         }
         ckint("two planes take four slots in thirty-two colour clocks",
               got, 4);
-        bool packed = where.size() == 4 && where[0] == 72 && where[1] == 73
-                   && where[2] == 88 && where[3] == 89;
+        // planes 2 and 1 in their slots, offsets 3 and 7 of each
+        // sixteen-clock unit (WinUAE's cycle diagram for 64-bit hires)
+        bool packed = where.size() == 4 && where[0] == 75 && where[1] == 79
+                   && where[2] == 91 && where[3] == 95;
         if (!packed) {
             printf("       slots at");
             for (size_t i = 0; i < where.size(); i++)
                 printf(" %d", where[i]);
             printf("\n");
         }
-        ck("...consecutively, and on the units DDFSTRT starts", packed);
+        ck("...in planes 2's and 1's slots of the units DDFSTRT starts", packed);
 
         /*
          * EIGHT PLANES FILL THE GROUP, which is the CD32 screen: eight
@@ -339,6 +391,7 @@ int main(int argc, char **argv) {
     reset_chip();
     wr(A_DMACON, SET | DMAEN | BPLEN | SPREN);
     top->display_window = 1;
+    top->bpu = 6;                        // colour clocks 22 and 54 are plane 5's slots
     top->bpl_req = 1; top->spr_req = 0xFF;
     // With the fetch window open across the sprite slots -- a wide
     // display -- the bitplanes take them and the sprites lose out. That

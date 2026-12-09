@@ -78,6 +78,10 @@ module agnus_bpldma #(
     output var logic         dma_more,
     output var logic [20:1]  dma_addr,
     input  var logic         dma_ack,
+    // The slot allocator's grant, and the plane its slot belongs to
+    // (agnus_dma.sv: the slot decides the plane).
+    input  var logic         dma_grant,
+    input  var logic [2:0]   slot_plane,
 
     // Which plane the word just fetched belongs to, so the chip level
     // can write it to the right BPLxDAT.
@@ -522,10 +526,15 @@ module agnus_bpldma #(
 
     // ---- the fetch sequence --------------------------------------------------
     //
-    // Within the window, the planes are fetched in order and BPL1 LAST,
-    // because Denise loads every shifter when BPL1DAT is written. So the
-    // sequence counts DOWN from the highest active plane.
-    logic [2:0] next_plane;
+    // WHICH PLANE IS FETCHED IS THE SLOT'S, not a count of the planes
+    // (agnus_dma.sv, "WHICH PLANE A SLOT FETCHES"): each plane has its
+    // own slot in a fetch unit and BPL1's is the last, which is what
+    // Denise needs, since writing BPL1DAT loads every shifter. The plane
+    // is taken at the grant and held for the rest of the fetch: the
+    // memory may answer a clock or more later, by when the beam -- and
+    // so the slot's plane -- has moved on, and a wide fetch's later
+    // words belong to the plane of its first.
+    logic [2:0] held_plane;
     logic [2:0] wcnt;        // words of this plane's fetch so far
 
     // The last word of a plane's fetch. With FMODE 0 that is every
@@ -534,14 +543,15 @@ module agnus_bpldma #(
 
     assign dma_more = ~last_word;
 
+    wire [2:0] cur_plane = dma_grant ? slot_plane : held_plane;
+
     always_ff @(posedge clk) begin
         if (rst) begin
-            next_plane <= 3'd0;
-            wcnt       <= 3'd0;
-        end else if (line_end) begin
-            next_plane <= (bpu == 4'd0) ? 3'd0 : 3'(bpu - 4'd1);
+            held_plane <= 3'd0;
             wcnt       <= 3'd0;
         end else begin
+            if (dma_grant)
+                held_plane <= slot_plane;
             // The REQUEST follows the window; the ACKNOWLEDGEMENT is
             // handled whatever the window is doing, because it belongs
             // to a fetch that was already granted. Handling the ack
@@ -549,32 +559,15 @@ module agnus_bpldma #(
             // was interrupted by the window closing with its word
             // counter frozen -- so it never reaches its last word, the
             // memory stays selected for ever, and the same BPLxDAT is
-            // written thousands of times. That is what happened here,
-            // and the testbench found it by looking at how long each
-            // plane's run of writes was.
-            // NO `| (wcnt != 0)` HERE, and it was tried: a fetch that
-            // has started always finishes anyway, because the CHIP
-            // LEVEL holds the memory selected for the whole of a wide
-            // fetch -- `c_bpl <= c_bpl & bpl_dma_more` in agnus8367.sv
-            // -- so the engine has nothing to keep asking for. Adding
-            // the term made a statement no mutation could contradict,
-            // which the suite reported as uncovered, and rightly. The
-            // property it was meant to guarantee is real and is tested
-            // (tb_agnus_alice.cpp, "a fetch that has started
-            // finishes", with DDFSTOP deliberately off a boundary);
-            // the guarantee just lives one level up.
-            if (dma_ack) begin
-                // A plane is finished only when all its words have
-                // arrived. Moving on after the first would fetch one
-                // word of each plane and three of nothing.
-                if (last_word) begin
-                    wcnt       <= 3'd0;
-                    next_plane <= (next_plane == 3'd0) ? 3'(bpu - 4'd1)
-                                                       : next_plane - 3'd1;
-                end else begin
-                    wcnt <= wcnt + 3'd1;
-                end
-            end
+            // written thousands of times. A fetch that has started
+            // always finishes: the CHIP LEVEL holds the memory selected
+            // for the whole of a wide fetch (`c_bpl <= c_bpl &
+            // bpl_dma_more` in agnus8367.sv), tested in tb_agnus_alice
+            // as "a fetch that has started finishes".
+            if (line_end)
+                wcnt <= 3'd0;
+            else if (dma_ack)
+                wcnt <= last_word ? 3'd0 : wcnt + 3'd1;
         end
     end
 
@@ -592,14 +585,14 @@ module agnus_bpldma #(
     // clock the line is ending.
     assign dma_req = display_window & ~line_end;
 
-    assign fetch_plane = next_plane;
+    assign fetch_plane = cur_plane;
 
     // The address is COMBINATIONAL from the plane being fetched, not
     // registered. Registered, it lagged `fetch_plane` by a clock, so
     // the plane number handed to the chip level and the address the
     // word came from referred to different planes -- which would write
     // each plane's data into the next one's BPLxDAT.
-    assign dma_addr = ptr[next_plane];
+    assign dma_addr = ptr[cur_plane];
 
 endmodule
 

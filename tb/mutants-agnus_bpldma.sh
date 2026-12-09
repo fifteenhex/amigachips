@@ -43,13 +43,14 @@ mutate "diw_active ignores the horizontal window" agnus8367/agnus_bpldma.sv '
 s = s.replace("    assign diw_active = v_in & h_in;", "    assign diw_active = v_in;")
 '
 
-mutate "the planes are fetched with plane 1 FIRST" agnus8367/agnus_bpldma.sv '
-s = s.replace("""            next_plane <= (bpu == 4\x27d0) ? 3\x27d0 : 3\x27(bpu - 4\x27d1);""",
-"""            next_plane <= 3\x27d0;""")
-s = s.replace("""                next_plane <= (next_plane == 3\x27d0) ? 3\x27(bpu - 4\x27d1)
-                                                   : next_plane - 3\x27d1;""",
-"""                next_plane <= (next_plane >= 3\x27(bpu - 4\x27d1)) ? 3\x27d0
-                                                            : next_plane + 3\x27d1;""")
+mutate "every fetch is plane 1, whatever the slot" agnus8367/agnus_bpldma.sv '
+s = s.replace("    wire [2:0] cur_plane = dma_grant ? slot_plane : held_plane;",
+              "    wire [2:0] cur_plane = 3\x27d0;")
+'
+
+mutate "the plane is not held from the grant to the data" agnus8367/agnus_bpldma.sv '
+s = s.replace("    wire [2:0] cur_plane = dma_grant ? slot_plane : held_plane;",
+              "    wire [2:0] cur_plane = slot_plane;")
 '
 
 mutate "the modulo is added in bytes, not words" agnus8367/agnus_bpldma.sv '
@@ -65,7 +66,7 @@ s = s.replace("            mod_for = (i % 2 == 0) ? mod1 : mod2;",
 # "paid at line end whatever happened" at the end of this file.
 
 mutate "the fetch address lags the plane number" agnus8367/agnus_bpldma.sv '
-s = s.replace("    assign dma_addr = ptr[next_plane];", "    assign dma_addr = ptr[0];")
+s = s.replace("    assign dma_addr = ptr[cur_plane];", "    assign dma_addr = ptr[held_plane];")
 '
 
 mutate "a pointer does not advance per fetch" agnus8367/agnus_bpldma.sv '

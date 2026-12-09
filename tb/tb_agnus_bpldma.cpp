@@ -53,14 +53,33 @@ static void clk1() {
     top->eval();
 }
 
+// The slot allocator's part (agnus_dma.sv): a lores fetch unit's slots
+// belong to planes 8, 4, 6, 2, 7, 3, 5, 1, and a plane that is not
+// enabled leaves its slot free. slot() grants the next enabled plane's
+// slot, so the planes come in the order the allocator hands them out.
+static const int unit_seq[8] = { 8, 4, 6, 2, 7, 3, 5, 1 };
+static int seq_i;
+
+static int next_slot_plane() {
+    for (int n = 0; n < 8; n++) {
+        int p = unit_seq[seq_i];
+        seq_i = (seq_i + 1) & 7;
+        if (p <= top->bpu) return p - 1;
+    }
+    return 0;
+}
+
 // Grant one slot if the block is asking.
 static void slot() {
     if (top->dma_req) {
+        top->slot_plane = next_slot_plane();
+        top->dma_grant = 1;
+        top->eval();
         fetches.push_back({top->fetch_plane, top->dma_addr});
         top->dma_ack = 1;
     }
     clk1();
-    top->dma_ack = 0; top->eval();
+    top->dma_ack = 0; top->dma_grant = 0; top->eval();
 }
 
 static void wr(int a, uint16_t v) {
@@ -86,12 +105,13 @@ static void settle() { clk1(); }
 
 static void end_line() {
     top->line_end = 1; clk1(); top->line_end = 0; top->eval();
+    seq_i = 0;
 }
 
 static void reset_chip() {
     top->rst = 1; top->we = 0; top->addr = 0; top->din = 0;
     top->hpos = 0; top->vpos = 0; top->line_end = 0; top->bpu = 0;
-    top->dma_ack = 0;
+    top->dma_ack = 0; top->dma_grant = 0; top->slot_plane = 0; seq_i = 0;
     top->hard_disable = 0;              // BEAMCON0 HARDDIS: the limits apply
     fetches.clear();
     clk1(); clk1();
@@ -357,8 +377,13 @@ int main(int argc, char **argv) {
     at(0x80, 0x80);
     ck("and one with a plane, at the same position", top->display_window);
 
-    // ---- BPL1DAT IS FETCHED LAST ---------------------------------------------
-    printf("\nthe planes are fetched with plane 1 LAST\n");
+    // ---- THE SLOT'S PLANE IS FETCHED -----------------------------------------
+    //
+    // Which plane a slot fetches is the allocator's (agnus_dma.sv); the
+    // engine fetches it from that plane's pointer and says which it was.
+    // With three planes the lores slots that are used belong to planes
+    // 2, 3 and 1 in that order -- BPL1 last in every unit.
+    printf("\nthe plane fetched is the slot's, BPL1 last\n");
     reset_chip();
     wr(A_DIWSTRT, 0x2C81);
     wr(A_DIWSTOP, 0xF4C1);
@@ -367,31 +392,52 @@ int main(int argc, char **argv) {
     for (int p = 0; p < 6; p++) set_bpl_ptr(p, 0x1000 + 0x100 * p);
     top->bpu = 3;                        // three bitplanes
     at(0x80, 0x80);
-    end_line();                          // sets up the plane sequence
+    end_line();
     at(0x80, 0x80);
     settle();
     fetches.clear();
     for (int i = 0; i < 6; i++) slot();
     ck("six slots gave six fetches", fetches.size() == 6);
     if (fetches.size() >= 3) {
-        // With three planes the order is 2, 1, 0 (plane 3, 2, 1).
-        ckx("the first fetch is the highest plane", fetches[0].first, 2);
-        ckx("then the next one down", fetches[1].first, 1);
+        ckx("the first slot of three planes is plane 2's", fetches[0].first, 1);
+        ckx("then plane 3's", fetches[1].first, 2);
         ckx("and plane 1 is fetched last", fetches[2].first, 0);
     } else fails += 3;
     if (fetches.size() >= 6) {
-        ckx("then it starts again at the top", fetches[3].first, 2);
+        ckx("then the next unit starts with plane 2 again", fetches[3].first, 1);
     } else fails++;
 
     // Each plane fetches from its own pointer, and each advances.
     if (fetches.size() >= 6) {
-        ckx("plane 3 read from its own pointer", (int)fetches[0].second,
-            0x1200);
-        ckx("plane 2 from its own", (int)fetches[1].second, 0x1100);
+        ckx("plane 2 read from its own pointer", (int)fetches[0].second,
+            0x1100);
+        ckx("plane 3 from its own", (int)fetches[1].second, 0x1200);
         ckx("plane 1 from its own", (int)fetches[2].second, 0x1000);
-        ckx("and plane 3's pointer advanced by one word",
-            (int)fetches[3].second, 0x1201);
+        ckx("and plane 2's pointer advanced by one word",
+            (int)fetches[3].second, 0x1101);
     } else fails += 4;
+
+    // THE PLANE IS THE GRANT'S, held until the memory answers: on a
+    // memory that answers a clock later the beam has moved on and the
+    // allocator is offering the next slot's plane by then.
+    printf("\nthe plane is held from the grant to the data\n");
+    reset_chip();
+    wr(A_DIWSTRT, 0x2C81); wr(A_DIWSTOP, 0xF4C1);
+    wr(A_DDFSTRT, 0x0038); wr(A_DDFSTOP, 0x00D0);
+    for (int p = 0; p < 6; p++) set_bpl_ptr(p, 0x1000 + 0x100 * p);
+    top->bpu = 3;
+    at(0x80, 0x80); end_line(); at(0x80, 0x80); settle();
+    top->slot_plane = 2; top->dma_grant = 1; top->eval();
+    ckx("at the grant the address is the slot's plane's", (int)top->dma_addr, 0x1200);
+    clk1();
+    top->dma_grant = 0; top->slot_plane = 0; top->eval();
+    ckx("a clock later, the slot offered has changed and the plane has not",
+        top->fetch_plane, 2);
+    ckx("nor the address", (int)top->dma_addr, 0x1200);
+    top->dma_ack = 1; clk1(); top->dma_ack = 0; top->eval();
+    top->slot_plane = 2; top->dma_grant = 1; top->eval();
+    ckx("and the acknowledgement advanced that plane's pointer", (int)top->dma_addr, 0x1201);
+    top->dma_grant = 0; top->eval();
 
     // ---- the modulos ----------------------------------------------------------
     printf("\nthe modulos, odd planes and even planes\n");

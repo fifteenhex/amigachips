@@ -216,19 +216,24 @@ int main(int argc, char **argv) {
     // The last is the hard limit: hires, FMODE 1, DDFSTOP past $D8 -- the
     // last unit is the one starting ON $D8, 21 of them, 42 words (the
     // 16-bit hires extra group does not apply to a wide fetch). FMODE 1
-    // because its eight-clock unit can start at $E0, still on the line.
-    struct { const char *name; uint16_t fmode, de; int bpu; size_t want; bool hires; } ends[] = {
-        { "FMODE 3, $38..$C8 (Galaga AGA)", 0x0003, 0xC8, 6, 24, false },
-        { "FMODE 1, $38..$C0",              0x0001, 0xC0, 4, 20, false },
-        { "FMODE 3, $38..$B8 (on a unit)",  0x0003, 0xB8, 4, 20, false },
-        { "hires FMODE 1, $38..$F0 (the hard limit)", 0x0001, 0xF0, 2, 42, true },
+    // because its eight-clock unit can start at $E0, still on the line --
+    // and EIGHT planes, counting plane 8, because a unit's planes have
+    // fixed slots: planes 8, 4 and 6 are the first three, $E0 to $E2,
+    // and a line that ends at $E2 has no slot in that unit for planes 1
+    // or 2 at all, so with two planes a twenty-second unit fetches
+    // nothing and could not be seen.
+    struct { const char *name; uint16_t fmode, de; int bpu; size_t want; bool hires; int plane; } ends[] = {
+        { "FMODE 3, $38..$C8 (Galaga AGA)", 0x0003, 0xC8, 6, 24, false, 0 },
+        { "FMODE 1, $38..$C0",              0x0001, 0xC0, 4, 20, false, 0 },
+        { "FMODE 3, $38..$B8 (on a unit)",  0x0003, 0xB8, 4, 20, false, 0 },
+        { "hires FMODE 1, $38..$F0 (the hard limit), plane 8", 0x0001, 0xF0, 8, 42, true, 7 },
     };
     for (auto &e : ends) {
         printf("a DDFSTOP inside a wide unit: %s\n", e.name);
         run_display(e.bpu, e.fmode, 60, e.hires, 0x38, e.de);
         std::map<int, size_t> per;          // plane 0's words, per line
         for (size_t i = 0; i < order.size(); i++)
-            if (order[i] == 0) per[order_line[i]]++;
+            if (order[i] == e.plane) per[order_line[i]]++;
         size_t n = 0, lines = 0;
         for (auto &kv : per) if (kv.second) { n = kv.second; lines++; }
         bool same = true;

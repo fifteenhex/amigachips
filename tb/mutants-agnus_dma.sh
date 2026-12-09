@@ -122,20 +122,35 @@ s = s.replace("    wire [5:0] grp_span = {2\x27b00, bpl_words, 1\x27b0} << (hire
 '
 
 mutate "a wide fetch is spread like a narrow one" agnus8367/agnus_dma.sv '
-s = s.replace("""    wire [5:0] grp_rank = (bpl_words == 3\x27d1)
-                        ? (grp_pos[0] ? grp_half + (grp_pos >> 1)
-                                      : (grp_pos >> 1))
-                        : grp_pos;""",
-"""    wire [5:0] grp_rank = grp_pos[0] ? grp_half + (grp_pos >> 1)
-                                     : (grp_pos >> 1);""")
+s = s.replace("        end else if (grp_pos < 6\x27d8) begin", "        end else begin")
 '
 
-mutate "a narrow fetch is packed like a wide one" agnus8367/agnus_dma.sv '
-s = s.replace("""    wire [5:0] grp_rank = (bpl_words == 3\x27d1)
-                        ? (grp_pos[0] ? grp_half + (grp_pos >> 1)
-                                      : (grp_pos >> 1))
-                        : grp_pos;""",
-"""    wire [5:0] grp_rank = grp_pos;""")
+mutate "a 16-bit hires fetch takes the eight-plane order" agnus8367/agnus_dma.sv '
+s = s.replace("    wire       seq4     = hires && bpl_words == 3\x27d1;",
+              "    wire       seq4     = 1\x27b0;")
+'
+
+mutate "the planes close up: the slots count the planes down" agnus8367/agnus_dma.sv '
+s = s.replace("""                3\x27d0: slot_n = 4\x27d8;
+                3\x27d1: slot_n = 4\x27d4;
+                3\x27d2: slot_n = 4\x27d6;
+                3\x27d3: slot_n = 4\x27d2;
+                3\x27d4: slot_n = 4\x27d7;
+                3\x27d5: slot_n = 4\x27d3;
+                3\x27d6: slot_n = 4\x27d5;
+                3\x27d7: slot_n = 4\x27d1;""",
+"""                3\x27d0: slot_n = 4\x27d8;
+                3\x27d1: slot_n = 4\x27d7;
+                3\x27d2: slot_n = 4\x27d6;
+                3\x27d3: slot_n = 4\x27d5;
+                3\x27d4: slot_n = 4\x27d4;
+                3\x27d5: slot_n = 4\x27d3;
+                3\x27d6: slot_n = 4\x27d2;
+                3\x27d7: slot_n = 4\x27d1;""")
+'
+
+mutate "a plane past its mode\x27s slots is fetched anyway" agnus8367/agnus_dma.sv '
+s = s.replace("    wire fits   = seq4 ? (bpu <= 4\x27d4) : 1\x27b1;", "    wire fits   = 1\x27b1;")
 '
 
 mutate "the units are counted from the line and not the window" agnus8367/agnus_dma.sv '

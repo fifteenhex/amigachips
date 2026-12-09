@@ -223,14 +223,16 @@ int main(int argc, char **argv) {
     // Denise loads every shifter when BPL1DAT is written, so it has to
     // come after the others in each pass.
     printf("\nBPL1DAT is written last in each fetch pass\n");
-    // Find a run of three bitplane writes and check the order.
+    // Find a run of three bitplane writes and check the order: with
+    // three planes the slots that are used belong to planes 2, 3 and 1
+    // (a lores unit's slots are planes 8, 4, 6, 2, 7, 3, 5, 1).
     int idx = -1;
     for (size_t i = 0; i + 2 < rga.size(); i++) {
-        if (rga[i].first == (0x114 >> 1)
-         && rga[i+1].first == (0x112 >> 1)
+        if (rga[i].first == (0x112 >> 1)
+         && rga[i+1].first == (0x114 >> 1)
          && rga[i+2].first == (0x110 >> 1)) { idx = (int)i; break; }
     }
-    ck("the pass order is BPL3DAT, BPL2DAT, BPL1DAT", idx >= 0);
+    ck("the pass order is BPL2DAT, BPL3DAT, BPL1DAT", idx >= 0);
 
     // ---- one client drives memory per colour clock -------------------------
     printf("\nthe memory bus\n");

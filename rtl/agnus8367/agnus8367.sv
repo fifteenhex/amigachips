@@ -22,8 +22,8 @@
 // because BPU lives there.
 //
 // BPL1DAT IS WRITTEN LAST on each fetch pass, because Denise loads every
-// bitplane shifter when BPL1DAT is written. agnus_bpldma counts the
-// planes down for exactly that reason.
+// bitplane shifter when BPL1DAT is written: each plane has a fixed slot in
+// a fetch unit and BPL1's is the last (agnus_dma.sv).
 //
 // NOT IMPLEMENTED: DRAM refresh does nothing beyond consuming its four
 // slots per line -- there is no RAS/CAS generation here, because an FPGA
@@ -258,6 +258,8 @@ module agnus8367 #(
     wire         bpl_dma_ack;
     logic        bpl_dma_more;
     logic [2:0]  fetch_plane;
+    logic [2:0]  bpl_slot_plane;
+    logic        g_bpl;              // the allocator's bitplane grant, below
     logic        bpagem, sscan2;
     logic [2:0]  spr_words;
     logic [2:0]  bpl_words;
@@ -273,6 +275,7 @@ module agnus8367 #(
         .dma_req(bpl_dma_req), .dma_more(bpl_dma_more),
         .dma_addr(bpl_dma_addr),
         .dma_ack(bpl_dma_ack),
+        .dma_grant(g_bpl), .slot_plane(bpl_slot_plane),
         .fetch_plane(fetch_plane),
         .bpagem(bpagem), .sscan2(sscan2), .spr_words(spr_words),
         .bpl_words(bpl_words), .bpl_start(bpl_start),
@@ -314,7 +317,7 @@ module agnus8367 #(
     wire         blt_dma_ack;
 
     // What the allocator granted this colour clock.
-    logic       g_bpl, g_cop, g_blt, g_dsk;
+    logic       g_cop, g_blt, g_dsk;
     logic [3:0] g_aud;
     logic [7:0] g_spr;
 
@@ -395,7 +398,8 @@ module agnus8367 #(
         .bpl_req(bpl_dma_req), .cop_req(cop_dma_req), .blt_req(blt_dma_req),
         .cpu_req(cpu_req),
         .dsk_ack(g_dsk), .aud_ack(g_aud), .spr_ack(g_spr),
-        .bpl_ack(g_bpl), .cop_ack(g_cop), .blt_ack(g_blt),
+        .bpl_ack(g_bpl), .bpl_slot_plane(bpl_slot_plane),
+        .cop_ack(g_cop), .blt_ack(g_blt),
         .cpu_ack(cpu_ack), .refresh(refresh),
         .blt_busy(blt_busy), .blt_zero(blt_zero),
         .dmacon_out(dmacon)
@@ -533,8 +537,9 @@ module agnus8367 #(
 
     // ---- bitplane data to Denise ----------------------------------------------------
     //
-    // A fetched word is written to BPL(n+1)DAT at $110 + 2n, and
-    // agnus_bpldma counts the planes DOWN so BPL1DAT comes last.
+    // A fetched word is written to BPL(n+1)DAT at $110 + 2n; BPL1's
+    // slot is the last of each fetch unit (agnus_dma.sv), so BPL1DAT
+    // comes last.
     always_ff @(posedge clk) begin
         if (rst) begin
             bpl_we   <= 1'b0;

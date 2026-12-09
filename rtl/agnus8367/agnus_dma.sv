@@ -105,6 +105,10 @@ module agnus_dma #(
     output var logic [3:0]   aud_ack,
     output var logic [7:0]   spr_ack,
     output var logic         bpl_ack,
+    // Which plane this colour clock's bitplane slot belongs to (0 is
+    // BPL1). The slot decides the plane, not the fetch engine: see
+    // "WHICH PLANE A SLOT FETCHES" below.
+    output var logic [2:0]   bpl_slot_plane,
     output var logic         cop_ack,
     output var logic         blt_ack,
     output var logic         cpu_ack,
@@ -228,52 +232,74 @@ module agnus_dma #(
     // as nothing counts the words. An emulator's renderer counts
     // them.
     //
-    // The COUNTS are the manual's, in text: four bitplanes in lores
-    // cost the CPU nothing (they fit in the four even slots of each
-    // eight) and six halve it (two spill onto odd slots). So the rank
-    // below takes the even slots of a group first and the odd ones
-    // after, and a display gets `bpu` of them.
+    // WHICH PLANE A SLOT FETCHES. Within a fetch unit the planes have
+    // fixed slots, and a plane that is not enabled leaves its slot free
+    // -- the planes do not close up. In lores the eight slots of a unit
+    // fetch planes 8, 4, 6, 2, 7, 3, 5, 1 and in hires the four fetch
+    // 4, 2, 3, 1: the Hardware Reference Manual's slot chart, and
+    // WinUAE's cycle_sequences (custom.cpp) for the AGA planes. So
+    // BPL1, whose write loads Denise's shifters, is in the LAST slot of
+    // the unit however many planes there are.
     //
-    // The POSITIONS within the group remain Figure 6-9's, which is an
-    // image this project has not got -- the same open question as
-    // every other slot group here, and recorded in doc/agnus8367.md.
+    // This took the first free slots in order until 9 Dec 2026, counting
+    // the planes down. That put BPL1 -- and so the whole playfield --
+    // one colour clock early for every plane short of the full set: a
+    // one-plane lores screen at the standard DDFSTRT $38 showed its data
+    // from pixel 14 at the window's left edge, with a sprite at HSTART
+    // $81 + 100 landing fourteen pixels right of playfield column 100.
+    // Found by the chipset compliance test's sprite-over-a-column screen
+    // on the A4000 build, and in its simulation.
     //
-    // AND THE GROUP IS AS WIDE AS THE FETCH IS. With FMODE a fetch is
-    // two or four words, which is two or four word periods of screen
-    // in one slot, so the group stretches by the same factor: 4, 8 or
-    // 16 colour clocks in hires and 8, 16 or 32 in lores. An AGA
-    // Workbench is a 64-bit hires screen, and with the group left at
-    // four this granted a slot four times too often -- a hundred and
-    // twenty-eight words a line where the screen wanted forty-four.
+    // The counts come out as before. Four lores planes still leave the
+    // CPU every other slot (planes 1-4 are on offsets 7, 3, 5, 1); six
+    // take two of the other four (offsets 2 and 6).
+    //
+    // AND A WIDE FETCH IS A WIDER UNIT. With FMODE a fetch is two or four
+    // words -- two or four word periods of screen in one slot -- so the
+    // unit stretches by the same factor: 4, 8 or 16 colour clocks in
+    // hires and 8, 16 or 32 in lores. The planes' slots are the unit's
+    // FIRST eight (four for a 16-bit hires fetch), in the same order;
+    // the rest of the unit is free. An AGA Workbench is a 64-bit hires
+    // screen; with the unit left at four this granted a slot four times
+    // too often, a hundred and twenty-eight words a line where the
+    // screen wanted forty-four. The CD32's animation (eight planes of
+    // 64-bit hires, DDF $28 to $D8) needs its planes' slots at the
+    // start of the unit to fit the line; spread out, its last unit
+    // would want colour clocks a 227-clock line has not got.
+    //
+    // A display with more planes than its mode has slots for fetches
+    // nothing, which is WinUAE's real_bitplane_number (a hires screen
+    // with five or six planes on a 16-bit fetch).
     wire [5:0] grp_span = {2'b00, bpl_words, 1'b0} << (hires ? 1 : 2);
     wire [5:0] grp_pos  = ({1'b0, hpos[4:0]} - {1'b0, bpl_start})
                         & (grp_span - 6'd1);
-    wire [5:0] grp_half = grp_span >> 1;
-    //
-    // AND A WIDE FETCH TAKES CONSECUTIVE CLOCKS, not every other one.
-    // The even-first order above is what keeps a 68000 alive through
-    // a four-plane lores display, and it only makes sense for a fetch
-    // that is ONE memory cycle: a wide fetch is two or four, so its
-    // clocks are consecutive by construction and the planes pack
-    // against the start of the unit.
-    //
-    // THE EVIDENCE IS TWO GUESTS' MODULOS. A CD32's animation is
-    // eight planes of 64-bit hires with DDF $28 to $D8 and a modulo
-    // that expects 48 words a plane; an AGA Workbench is two planes
-    // of the same with DDF $38 to $D8 and expects 44. Spread every
-    // other clock, the last unit of the CD32's line would want colour
-    // clocks $E4 and $E6, which a 227-clock line has not got, and
-    // three of its eight planes come out four words short -- which is
-    // a picture with coloured streaks through it. Packed, both counts
-    // come out and both screens are right. The positions WITHIN a
-    // unit are the open question of this block (see doc/agnus8367.md,
-    // Figure 6-9); this is the arrangement that two real screens
-    // agree with.
-    wire [5:0] grp_rank = (bpl_words == 3'd1)
-                        ? (grp_pos[0] ? grp_half + (grp_pos >> 1)
-                                      : (grp_pos >> 1))
-                        : grp_pos;
-    wire is_bpl     = display_window & (grp_rank < {2'b00, bpu});
+    wire       seq4     = hires && bpl_words == 3'd1;
+    logic [3:0] slot_n;                      // the slot's plane, 1-based; 0 none
+    always_comb begin
+        slot_n = 4'd0;
+        if (seq4) begin
+            unique case (grp_pos[1:0])
+                2'd0: slot_n = 4'd4;
+                2'd1: slot_n = 4'd2;
+                2'd2: slot_n = 4'd3;
+                2'd3: slot_n = 4'd1;
+            endcase
+        end else if (grp_pos < 6'd8) begin
+            unique case (grp_pos[2:0])
+                3'd0: slot_n = 4'd8;
+                3'd1: slot_n = 4'd4;
+                3'd2: slot_n = 4'd6;
+                3'd3: slot_n = 4'd2;
+                3'd4: slot_n = 4'd7;
+                3'd5: slot_n = 4'd3;
+                3'd6: slot_n = 4'd5;
+                3'd7: slot_n = 4'd1;
+            endcase
+        end
+    end
+    wire fits   = seq4 ? (bpu <= 4'd4) : 1'b1;
+    wire is_bpl = display_window & fits & (slot_n != 4'd0) & (slot_n <= bpu);
+    assign bpl_slot_plane = 3'(slot_n - 4'd1);
 
     // Which audio channel and which sprite this slot belongs to.
     wire [1:0] aud_n = aud_off[2:1];

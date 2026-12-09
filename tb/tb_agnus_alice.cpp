@@ -297,20 +297,23 @@ int main(int argc, char **argv) {
         // The invariant, which is not "every eighth write is plane 1":
         // a line's fetch window need not be a whole number of passes,
         // so a pass can be cut short at the end of a line and the next
-        // line starts a fresh one. What must hold is that the FIRST
-        // write is plane 8, and that each write after it is the next
-        // plane down or else plane 8 again. A core that counted upwards
-        // and wrapped produces a descending run too -- just starting in
-        // the wrong place -- so both halves are needed.
+        // line starts a fresh one. What must hold is that the writes
+        // follow the slots of a unit -- planes 8, 4, 6, 2, 7, 3, 5, 1,
+        // the HRM's order, BPL1 in the last slot -- starting at the
+        // first, and that a pass cut short starts again at plane 8.
+        static const int unit_order[8] = { 7, 3, 5, 1, 6, 2, 4, 0 };
         bool strict = write_order.size() >= 16 && write_order[0] == 7;
-        for (size_t i = 1; i < write_order.size() && strict; i++)
-            strict = (write_order[i] == write_order[i - 1] - 1)
-                  || (write_order[i] == 7);
+        size_t k = 0;
+        for (size_t i = 1; i < write_order.size() && strict; i++) {
+            k = (k + 1) & 7;
+            if (write_order[i] == 7) k = 0;
+            strict = write_order[i] == unit_order[k];
+        }
         printf("       the first eight writes went to planes");
         for (size_t i = 0; i < 8 && i < write_order.size(); i++)
             printf(" %d", write_order[i] + 1);
         printf("\n");
-        ck("every pass writes the planes 8 down to 1, so BPL1DAT is last",
+        ck("every pass writes the planes in their slots' order, BPL1DAT last",
            strict);
     }
 
