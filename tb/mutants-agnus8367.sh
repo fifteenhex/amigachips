@@ -14,6 +14,11 @@ MUT_SRC="agnus8367/agnus8367.sv agnus8367/agnus_beam.sv \
          agnus8367/agnus_ptrdma.sv"
 mut_init
 
+mutate "the sprite engine decides a line on the line before" agnus8367/agnus8367.sv '
+s = s.replace(".vpos(vpos[8:0]), .line_start(spr_line_first),",
+              ".vpos(vpos[8:0]), .line_start(line_start),")
+'
+
 mutate "copper writes do not reach Agnus's own registers" agnus8367/agnus8367.sv '
 s = s.replace("    wire        reg_we   = cpu_we | cop_we | bpl_we | spr_rga_we;",
               "    wire        reg_we   = cpu_we | bpl_we | spr_rga_we;")

@@ -390,11 +390,15 @@ int main(int argc, char **argv) {
            saw_pos, pos_line, saw_dat, dat_line);
     ckx("SPR0POS was written with the list's first word", saw_pos, 40 << 8);
     ckx("SPR0CTL with the second", saw_ctl, 44 << 8);
-    ck("and on the last line of vertical blank", pos_line >= 20 && pos_line <= 26);
+    // EXACTLY the last line of vertical blank, and the data EXACTLY on
+    // VSTART: the engine decides a line at its first colour clock, in the
+    // sprite's own slots (WinUAE's generate_sprites, `vpos == s->vstart`).
+    // Fed the beam's last-colour-clock pulse instead, every sprite was a
+    // line late, which a window of two lines here could not see.
+    ckx("and on the last line of vertical blank", pos_line, 25);
     ckx("SPR0DATA was written with the data that follows", saw_dat, 0xAAAA);
     ckx("and SPR0DATB with the word after it", saw_datb, 0x5555);
-    ck("on the line the sprite starts, not before",
-       dat_line >= 40 && dat_line <= 41);
+    ckx("on the line the sprite starts, VSTART, exactly", dat_line, 40);
 
     // SPREN gates all of it: with sprite DMA off, nothing is fetched
     // and nothing is written, however the lists are set up. That is

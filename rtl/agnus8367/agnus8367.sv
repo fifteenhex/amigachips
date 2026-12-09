@@ -418,10 +418,31 @@ module agnus8367 #(
     logic [15:0] spr_rga_data;
     logic       vblend;
 
+    // THE SPRITE ENGINE DECIDES A LINE AT ITS FIRST COLOUR CLOCK, with the
+    // beam already on it (agnus_sprdma's line_start: "the first colour clock
+    // of a line"). agnus_beam's line_start is the LAST colour clock of the
+    // line before, when vpos, vblank and vblend still describe that line --
+    // fed that, every sprite started, stopped and picked up its control
+    // words one line late: a sprite at VSTART $4F met a pixel fetched on
+    // line $50 (acct's sprite.vstart.beam, on the AS02 A4000 build).
+    // WinUAE decides in the sprite's own slot of the line (custom.cpp,
+    // generate_sprites: `vpos == s->vstart`). So the pulse is moved to the
+    // next colour clock.
+    logic spr_line_pend;
+    always_ff @(posedge clk) begin
+        if (rst)
+            spr_line_pend <= 1'b0;
+        else if (line_start)
+            spr_line_pend <= 1'b1;
+        else if (cck)
+            spr_line_pend <= 1'b0;
+    end
+    wire spr_line_first = spr_line_pend & cck;
+
     agnus_sprdma u_spr (
         .clk(clk), .rst(rst),
         .we(reg_we), .addr(reg_addr), .din(reg_din),
-        .vpos(vpos[8:0]), .line_start(line_start),
+        .vpos(vpos[8:0]), .line_start(spr_line_first),
         .vblank(vblank), .vblend(vblend),
         .dma_ena(spr_dma_ena),
         .words_wide(spr_words), .sscan2(sscan2),
