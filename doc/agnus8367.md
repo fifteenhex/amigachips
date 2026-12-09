@@ -89,6 +89,20 @@ counts, and the absolute numbering needs Figure 6-9 or a logic analyser
 to settle. Software never sees these numbers directly; what it sees is
 the copper's beam comparison.
 
+**Settled: which plane each BITPLANE slot fetches.** Counted from the
+fetch unit's start (DDFSTRT), the slots of a lores unit belong to planes
+8, 4, 6, 2, 7, 3, 5, 1 and those of a hires unit to 4, 2, 3, 1; a plane
+that is not enabled leaves its slot free, and a wide fetch's unit has
+the planes in its first eight slots (WinUAE's `cycle_sequences`,
+custom.cpp). So BPL1, whose write loads Denise's shifters, is always the
+last, and where a playfield appears does not depend on how many planes
+it has. This core took the first free slots until 9 Dec 2026, which put
+a one-plane lores screen fourteen pixels left of its window; the
+compliance test acct measured it on the AS02 A4000 build with a sprite
+and CLXDAT (a sprite at HSTART $81 + 100 now collides with playfield
+column 100 at DDFSTRT $38). The positions of the unit itself against
+the line, and of the fixed slots, remain as above.
+
 Every dedicated slot is on an **even** colour clock, which leaves the
 odd ones for the 68000. That is the behaviour that makes a 4-bitplane
 lores display cost the CPU nothing and a 6-bitplane one halve it.
