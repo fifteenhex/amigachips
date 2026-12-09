@@ -30,7 +30,18 @@
 
 `default_nettype none
 
-module agnus_ptrdma (
+module agnus_ptrdma #(
+    // A FAST CPU'S LOOP POINTER. Replays written for a 7 MHz 68000 switch
+    // a channel's DMA on and then write AUDxLC with the sample's loop
+    // start; on a 68000 that write lands after the channel's first DMA
+    // slot, where Agnus copies AUDxLC into its pointer, so the note
+    // starts at its beginning. A 68040 gets there first and the note
+    // starts at its loop. With this set, the first reload after DMA comes
+    // on takes AUDxLC as it was when DMACON turned the channel on, which
+    // is what the replay meant (WinUAE's AUDxLC "HACK" for too fast a CPU
+    // and some tracker players). Off is the chip.
+    parameter bit AUD_LC_AT_ON = 1'b0
+) (
     input  var logic         clk,
     input  var logic         rst,
 
@@ -42,6 +53,7 @@ module agnus_ptrdma (
     input  var logic         dsk_ack,
     input  var logic [3:0]   aud_ack,
     input  var logic [3:0]   aud_reload,   // Paula's dma_special
+    input  var logic [3:0]   aud_on,       // DMAEN & AUDxEN
     input  var logic [7:0]   spr_ack,
 
     // The address for whichever client is being granted this cycle.
@@ -107,11 +119,30 @@ module agnus_ptrdma (
         // word in place of the sample's last one: a click on every loop.
         // The first word after DMA comes on is thrown away by Paula
         // either way, which is what made the early reload look harmless.
+        // AUD_LC_AT_ON: AUDxLC as it was when the channel came on, used by
+        // the first reload after that and by no other.
+        logic [20:1] lc_on;
+        logic        on_q, armed;
+        always_ff @(posedge clk) begin
+            if (rst || !AUD_LC_AT_ON) begin
+                on_q  <= 1'b0;
+                armed <= 1'b0;
+                lc_on <= '0;
+            end else begin
+                on_q <= aud_on[n];
+                if (aud_on[n] && !on_q) begin
+                    lc_on <= lc;
+                    armed <= 1'b1;
+                end else if (aud_ack[n] && aud_reload[n])
+                    armed <= 1'b0;
+            end
+        end
+
         always_ff @(posedge clk) begin
             if (rst)
                 ptr <= '0;
             else if (aud_ack[n])
-                ptr <= aud_reload[n] ? lc : ptr + 20'd1;
+                ptr <= aud_reload[n] ? (armed ? lc_on : lc) : ptr + 20'd1;
         end
 
         assign aud_addr[20*n +: 20] = ptr;

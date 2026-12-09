@@ -76,7 +76,10 @@ module agnus_alice #(
     parameter logic [6:0] CHIP_ID = 7'h22,
 
     // 1: a 64-bit memory block per access, see agnus_fat.sv WIDE MEMORY
-    parameter int WIDE_MEM = 0
+    parameter int WIDE_MEM = 0,
+
+    // See agnus_ptrdma.sv. Off is the chip.
+    parameter bit AUD_LC_AT_ON = 1'b0
 ) (
     input  var logic         clk,
     input  var logic         rst,
@@ -192,7 +195,8 @@ module agnus_alice #(
         .ECS(1),
         .AGA(1),
         .CHIP_ID(CHIP_ID),
-        .WIDE_MEM(WIDE_MEM)
+        .WIDE_MEM(WIDE_MEM),
+        .AUD_LC_AT_ON(AUD_LC_AT_ON)
     ) u_fat (
         .clk(clk),
         .rst(rst),

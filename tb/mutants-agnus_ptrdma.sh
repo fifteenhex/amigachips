@@ -16,16 +16,16 @@ s = s.replace("        assign aud_addr[20*n +: 20] = ptr;", "        assign aud_
 '
 
 mutate "an audio reload does nothing" agnus8367/agnus_ptrdma.sv '
-s = s.replace("ptr <= aud_reload[n] ? lc : ptr + 20\x27d1;", "ptr <= ptr + 20\x27d1;")
+s = s.replace("ptr <= aud_reload[n] ? (armed ? lc_on : lc) : ptr + 20\x27d1;", "ptr <= ptr + 20\x27d1;")
 '
 
 mutate "a reload reloads every channel" agnus8367/agnus_ptrdma.sv '
-s = s.replace("ptr <= aud_reload[n] ? lc : ptr + 20\x27d1;", "ptr <= (|aud_reload) ? lc : ptr + 20\x27d1;")
+s = s.replace("ptr <= aud_reload[n] ? (armed ? lc_on : lc) : ptr + 20\x27d1;", "ptr <= (|aud_reload) ? lc : ptr + 20\x27d1;")
 '
 
 mutate "the reload is applied before the slot fetches (a click a loop)" agnus8367/agnus_ptrdma.sv '
 s = s.replace("""            else if (aud_ack[n])
-                ptr <= aud_reload[n] ? lc : ptr + 20\x27d1;""",
+                ptr <= aud_reload[n] ? (armed ? lc_on : lc) : ptr + 20\x27d1;""",
 """            else if (aud_reload[n])
                 ptr <= lc;
             else if (aud_ack[n])

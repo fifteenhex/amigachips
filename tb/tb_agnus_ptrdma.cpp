@@ -88,6 +88,7 @@ static void grant_spr(int n) {
 static void reset_chip() {
     top->rst = 1; top->we = 0; top->addr = 0; top->din = 0;
     top->dsk_ack = 0; top->aud_ack = 0; top->aud_reload = 0; top->spr_ack = 0;
+    top->aud_on = 0;
     clk1(); clk1();
     top->rst = 0; clk1();
 }
@@ -184,6 +185,34 @@ int main(int argc, char **argv) {
     top->aud_reload = 0; top->aud_ack = 0; top->eval();
     ckx("another channel's reload bit does not reload this one", aud_at(2),
         0x3000 + 0x200 + 2);
+
+    // DMA ON, THEN AUDxLC WRITTEN BEFORE THE FIRST SLOT -- a replay
+    // written for a 68000 writing the loop start, on a fast CPU. The chip
+    // reloads from AUDxLC as it is at the slot: the note starts at the
+    // loop. Built with AUD_LC_AT_ON (the A4000's fast-CPU setting), the
+    // first reload takes AUDxLC as it was when the channel came on, and
+    // the reload after that the loop start.
+    printf("\nAUDxLC written between DMA on and the first slot\n");
+    reset_chip();
+    set_ptr(0x0A0, 0x4000);                // the note
+    top->aud_on = 1; clk1();
+    set_ptr(0x0A0, 0x4800);                // its loop, written at once
+    clk1(); clk1();                        // and the slot a little later
+    reload_aud(0);
+#ifdef AGNUS_PTRDMA_FAST
+    ckx("the note starts at AUDxLC as it was when DMA came on", aud_at(0), 0x4000);
+#else
+    ckx("the chip starts it at AUDxLC as it is at the slot", aud_at(0), 0x4800);
+#endif
+    grant_aud(0);
+    reload_aud(0);
+    ckx("and the loop's reload takes the new AUDxLC", aud_at(0), 0x4800);
+    top->aud_on = 0; clk1();
+    set_ptr(0x0A0, 0x6000);
+    top->aud_on = 1; clk1();
+    reload_aud(0);
+    ckx("off and on again: the next note's AUDxLC", aud_at(0), 0x6000);
+    top->aud_on = 0; clk1();
 
     printf("\nthe high word carries the top address bits\n");
     reset_chip();

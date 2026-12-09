@@ -44,7 +44,10 @@ module agnus8367 #(
 
     // 0 = six bitplanes, 1 = AGA's eight (Alice). BPLCON0 grows a
     // fourth BPU bit and there are two more bitplane pointers.
-    parameter int AGA = 0
+    parameter int AGA = 0,
+
+    // See agnus_ptrdma.sv: a fast CPU's loop pointer. Off is the chip.
+    parameter bit AUD_LC_AT_ON = 1'b0
 ) (
     input  var logic         clk,
     input  var logic         rst,
@@ -462,10 +465,11 @@ module agnus8367 #(
     logic [4*20-1:0] aud_addr;    // channel n at [20*n +: 20]
     logic [8*20-1:0] spr_addr;    // sprite  n at [20*n +: 20]
 
-    agnus_ptrdma u_ptr (
+    agnus_ptrdma #(.AUD_LC_AT_ON(AUD_LC_AT_ON)) u_ptr (
         .clk(clk), .rst(rst),
         .we(reg_we), .addr(reg_addr), .din(reg_din),
         .dsk_ack(dsk_ack), .aud_ack(aud_ack), .aud_reload(aud_reload),
+        .aud_on(dmacon[3:0] & {4{dmacon[9]}}),
         .spr_ack(spr_ack),
         .dsk_addr(dsk_addr), .aud_addr(aud_addr), .spr_addr(spr_addr)
     );

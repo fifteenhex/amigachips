@@ -57,7 +57,10 @@ module agnus_fat #(
     // (mem_din_w), and the words after the first of a wide fetch are
     // answered from it, one a clock. See WIDE MEMORY below. 0 is the
     // chip as it is, a 16-bit DRAM bus.
-    parameter int WIDE_MEM = 0
+    parameter int WIDE_MEM = 0,
+
+    // See agnus_ptrdma.sv. Off is the chip.
+    parameter bit AUD_LC_AT_ON = 1'b0
 ) (
     input  var logic         clk,
     input  var logic         rst,
@@ -143,7 +146,7 @@ module agnus_fat #(
     logic        mem_ack;
     logic [15:0] mem_rd;            // the word Agnus is given
 
-    agnus8367 #(.ECS(ECS), .AGA(AGA)) u_agnus (
+    agnus8367 #(.ECS(ECS), .AGA(AGA), .AUD_LC_AT_ON(AUD_LC_AT_ON)) u_agnus (
         .clk(clk), .rst(rst), .cck(cck),
         .ntsc(ntsc), .lace(lace),
         .ersy(ersy), .hsy_n(hsy_n), .vsy_n(vsy_n),
