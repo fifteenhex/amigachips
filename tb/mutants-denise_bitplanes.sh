@@ -12,7 +12,7 @@ MUT_SRC="denise8362/denise_bitplanes.sv"
 mut_init
 
 mutate "shifters load individually, not on BPL1DAT" denise8362/denise_bitplanes.sv '
-s = s.replace("            else if (load)\n                shifter[p] <= (wr_this ? fresh : latch[p]) << align;",
+s = s.replace("            else if (load)\n                shifter[p] <= lv;",
               "            else if (wr_this)\n                shifter[p] <= fresh << align;")
 '
 

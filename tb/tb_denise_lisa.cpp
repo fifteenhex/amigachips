@@ -721,6 +721,67 @@ int main(int argc, char **argv) {
         ckx("then no further load: dark from the 33rd strobe", after, 2);
     }
 
+    // ---- a wide load on a strobe is a load a clock earlier --------------------
+    //
+    // Agnus writes a fetch's words one a clock just after a strobe, so a
+    // lores FMODE 3 fetch -- four 16-bit writes where the real Lisa's
+    // 32-bit bus takes two -- lands its last word ON the next strobe,
+    // and every FMODE 3 screen sat a lores pixel right of FMODE 0 and 1
+    // (a real A4000 has them level: acct collide.fm3). Words at S..S+3
+    // (the load between strobes) and at S+1..S+4 (the load on the strobe
+    // at S+4) must show the same pixel at every strobe -- including the
+    // new unit's first, on the load's own strobe.
+    printf("\na wide load on a strobe is a load a clock earlier\n");
+    {
+        auto run = [&](bool on_strobe) {
+            reset_chip();
+            set_bank(0);
+            wr_color(0, 0x0000);
+            wr_color(1, 0x0F00);
+            wr(A_BPLCON2, 0x0004);
+            wr(A_BPLCON0, 0x1000);
+            wrb(0x1FC, 0x0003);              // FMODE 3: four words, 64 pixels
+            top->hpos = 0x80; top->eval();   // on the grid: no alignment delay
+            static const uint16_t unit[4] = { 0xC000, 0x0000, 0x0000, 0x0001 };
+            for (int w = 0; w < 4; w++) wr_plane(0, unit[w]);
+            std::string seen;
+            auto clock = [&](bool strobe, int word) {
+                top->pix_en = strobe;
+                if (word >= 0) { top->addr = 0x110 >> 1; top->we = 1; top->din = unit[word]; }
+                top->eval();
+                if (strobe) seen += top->rgb24 == 0xFF0000 ? '1' : '0';
+                clk1();
+                top->we = 0; top->addr = 0; top->pix_en = 0; top->eval();
+            };
+            for (int u = 0; u < 3; u++) {
+                // 63 strobes of the unit, three quiet clocks before each
+                for (int px = 0; px < 63; px++) {
+                    for (int c = 0; c < 3; c++) clock(false, -1);
+                    clock(true, -1);
+                }
+                // the 64th strobe S and the next load around it
+                if (on_strobe) {
+                    clock(true, -1);         // S
+                    clock(false, 0); clock(false, 1); clock(false, 2);
+                    clock(true, 3);          // S+4: the last word and a strobe
+                } else {
+                    clock(true, 0);          // S, with the first word
+                    clock(false, 1); clock(false, 2); clock(false, 3);
+                    clock(true, -1);         // S+4
+                }
+            }
+            for (int px = 0; px < 8; px++) {
+                for (int c = 0; c < 3; c++) clock(false, -1);
+                clock(true, -1);
+            }
+            return seen;
+        };
+        std::string a = run(false), b = run(true);
+        if (a != b) printf("       between: %s\n       on:      %s\n", a.c_str(), b.c_str());
+        ck("a load on a strobe shows what a load a clock before it does", a == b);
+        ck("and the unit's first pixels are shown", a.find("11") != std::string::npos);
+    }
+
     // ---- a hires window opens on a lores pixel ------------------------------
     //
     // DIWSTRT is in lores pixels, and on a hires screen the odd edge $81 is

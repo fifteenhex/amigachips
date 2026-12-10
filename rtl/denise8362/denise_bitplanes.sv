@@ -177,6 +177,9 @@ module denise_bitplanes #(
     // plane 1 to arrive.
     logic [SW-1:0] latch   [PLANES];
     logic [SW-1:0] shifter [PLANES];
+    // Each plane's top bit as the load leaves it, for the scroller when
+    // a load and a strobe share a clock (see A WIDE LOAD ON A STROBE).
+    logic [PLANES-1:0] load_top;
 
     wire wr_bpldat = we & (addr[8:4] == A_BPL1DAT[8:4]);
     wire [2:0] bpldat_n = addr[3:1] - A_BPL1DAT[3:1];   // 0..7
@@ -196,6 +199,20 @@ module denise_bitplanes #(
     // The load happens on the last word of plane 1's fetch.
     wire load = wr_bpldat & (bpldat_n == 3'd0)
               & (wcount[0] == words - step);
+
+    // A WIDE LOAD ON A STROBE IS TAKEN AS IF IT CAME A CLOCK EARLIER.
+    // Agnus writes a fetch's words one a clock just after a pixel strobe,
+    // so a two-word fetch loads between strobes and a four-word one --
+    // four 16-bit writes where Lisa's 32-bit bus takes two -- lands its
+    // last word ON the next strobe. Loaded there and shifted only at the
+    // strobe after, every FMODE 3 screen sat one lores pixel right of the
+    // same screen at FMODE 0 or 1, in lores, hires and super-hires; a
+    // real A4000 has them level (acct collide.fm3, 10 Dec 2026). So the
+    // load and the strobe's shift happen together -- exactly the state a
+    // load one clock earlier would have left -- and the unit before is
+    // then always fully out by the load, as at FMODE 1. FMODE 0 and the
+    // 16-bit parts are left as they are: their timing is verified.
+    wire wide_strobe = load & pix_en & (words != 3'd1);
 
     // Left-aligning shift: with one word the word goes to the top of
     // the shifter, with four it fills it. Written against SW and not
@@ -234,11 +251,16 @@ module denise_bitplanes #(
         wire [SW-1:0] fresh = wide ? SW'({latch[p], din_hi, din})
                                    : SW'({latch[p], din});
 
+        wire [SW-1:0] lv = (wr_this ? fresh : latch[p]) << align;
+        assign load_top[p] = lv[SW-1];
+
         always_ff @(posedge clk) begin
             if (rst)
                 shifter[p] <= '0;
+            else if (wide_strobe)
+                shifter[p] <= {lv[SW-2:0], 1'b0};
             else if (load)
-                shifter[p] <= (wr_this ? fresh : latch[p]) << align;
+                shifter[p] <= lv;
             else if (pix_en)
                 shifter[p] <= {shifter[p][SW-2:0], 1'b0};
         end
@@ -317,7 +339,7 @@ module denise_bitplanes #(
         if (rst)
             shifted <= 7'h7F;
         else if (load)
-            shifted <= 7'd0;
+            shifted <= wide_strobe ? 7'd1 : 7'd0;
         else if (pix_en && shifted != 7'h7F)
             shifted <= shifted + 7'd1;
     end
@@ -331,13 +353,17 @@ module denise_bitplanes #(
             if (rst)
                 scroller[p] <= '0;
             else if (pix_en)
-                scroller[p] <= {scroller[p][254:0], shifter[p][SW-1]};
+                scroller[p] <= {scroller[p][254:0],
+                                wide_strobe ? load_top[p] : shifter[p][SW-1]};
         end
 
         // tap[0] is the main shifter's own output -- no delay at all --
         // and tap[n] is the bit from n pixels ago.
+        // On a wide load's strobe the pixel shown is the new unit's first,
+        // which is in the load and not yet in either register.
         wire [255:0] tap = {scroller[p][254:0],
-                            spent ? scroller[p][0] : shifter[p][SW-1]};
+                            wide_strobe ? load_top[p]
+                          : spent ? scroller[p][0] : shifter[p][SW-1]};
         wire [7:0]  dly = (p % 2 == 0) ? pf1_h : pf2_h;
         // BPLCON1's delay and the wide-fetch alignment (lores pixels),
         // together, in pixels of the current resolution: a super-hires

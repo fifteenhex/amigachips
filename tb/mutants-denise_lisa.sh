@@ -519,4 +519,15 @@ s = s.replace("""        else if (pf_ena)
 """, "")
 '
 
+mutate "a wide load on a strobe waits for the next strobe" denise8362/denise_bitplanes.sv '
+s = s.replace("    wire wide_strobe = load & pix_en & (words != 3\x27d1);",
+              "    wire wide_strobe = 1\x27b0;")
+'
+
+mutate "a wide load on a strobe does not show its first pixel there" denise8362/denise_bitplanes.sv '
+s = s.replace("""                            wide_strobe ? load_top[p]
+                          : spent ? scroller[p][0] : shifter[p][SW-1]};""",
+              """                            spent ? scroller[p][0] : shifter[p][SW-1]};""")
+'
+
 mut_summary
