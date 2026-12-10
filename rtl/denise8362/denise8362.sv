@@ -160,7 +160,9 @@ module denise8362 #(
 
     // 64-bit shifters on AGA, where FMODE can make a sprite fetch
     // four words; sixteen on every earlier part, which has no FMODE.
-    denise_sprites #(.WIDTH((AGA != 0) ? 64 : 16)) u_spr (
+    // HDELAY 1: a sprite shows one lores pixel right of the window and
+    // playfield position with its number (a real A4000; see the module).
+    denise_sprites #(.WIDTH((AGA != 0) ? 64 : 16), .HDELAY(1)) u_spr (
         .clk(clk), .rst(rst),
         .addr(addr), .we(we), .din(din),
         .pix_en(spr_en), .lo_en(spr_lo_en), .lo_end(spr_lo_end), .hpos(hpos),

@@ -109,12 +109,12 @@ s = s.replace("""        assign active[n]     = (count != 7\x27d0)
 # exists to place a sprite on an ODD lores pixel.
 
 mutate "HSTART is compared whole against a colour-clock counter" denise8362/denise_sprites.sv '
-s = s.replace("                    && hpos == {1\x27b0, hstart[8:1]}) begin",
-              "                    && hpos == hstart) begin")
+s = s.replace("                    && hpos == {1\x27b0, hs[8:1]}) begin",
+              "                    && hpos == hs) begin")
 '
 
 mutate "an odd HSTART starts the sprite half a clock early" denise8362/denise_sprites.sv '
-s = s.replace("""                    if (hstart[0])
+s = s.replace("""                    if (hs[0])
                         // Half a clock later: the next lores pixel.
                         pend <= 1\x27b1;
                     else begin""",

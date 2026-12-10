@@ -47,7 +47,18 @@
 // a fetch actually is, and a sprite shown at that width shows that
 // many pixels.
 module denise_sprites #(
-    parameter int WIDTH = 16
+    parameter int WIDTH = 16,
+    // LORES PIXELS BETWEEN HSTART AND WHERE THE SPRITE IS SHOWN, against
+    // the display window and the playfield. The HRM has a sprite and a
+    // window edge with the same number at the same place; a real A4000
+    // (Lisa, acct 10 Dec 2026) has the window's first pixel met by a
+    // sprite at DIWSTRT's HSTART LESS ONE, and every playfield position
+    // one lower than this core gave, both parities, so the sprite shows
+    // one lores pixel right of its number. Measured on Lisa only; OCS
+    // and ECS Denise are taken to be the same until a machine says not.
+    // The chip (denise8362.sv) sets it; this block's own default and
+    // testbench keep the sprite at the beam position it names.
+    parameter int HDELAY = 0
 ) (
     input  var logic        clk,
     input  var logic        rst,
@@ -145,8 +156,10 @@ module denise_sprites #(
         // Started at the boundary before hpos reached HSTART (lo_end):
         // the match when it does reach it is the same one.
         logic        early_q;
-        wire         early = armed && !pend && lo_end && !hstart[0]
-                             && (9'(hpos + 9'd1) == {1'b0, hstart[8:1]});
+        // Where it is shown: HSTART and the delay above.
+        wire [8:0]   hs = hstart + 9'(HDELAY);
+        wire         early = armed && !pend && lo_end && !hs[0]
+                             && (9'(hpos + 9'd1) == {1'b0, hs[8:1]});
 
         wire sel   = we & in_block & (spr_n == n[2:0]);
         wire wr_pos  = sel & (spr_r == 2'd0);
@@ -228,8 +241,8 @@ module denise_sprites #(
                     shift_a <= hold_a;
                     shift_b <= hold_b;
                 end else if (armed && !pend && !early_q && (hpos != hq || !armed_q)
-                    && hpos == {1'b0, hstart[8:1]}) begin
-                    if (hstart[0])
+                    && hpos == {1'b0, hs[8:1]}) begin
+                    if (hs[0])
                         // Half a clock later: the next lores pixel.
                         pend <= 1'b1;
                     else begin

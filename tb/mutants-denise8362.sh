@@ -191,4 +191,12 @@ s = s.replace("        .spr_active(spr_active & {8{(win_pix & bpl_on) | brdsprt}
               "        .spr_active(spr_active),")
 '
 
+mutate "the sprite is shown at its HSTART, as the HRM has it" denise8362/denise8362.sv '
+s = s.replace(".HDELAY(1)) u_spr (", ".HDELAY(0)) u_spr (")
+'
+
+mutate "the sprite is shown two pixels right" denise8362/denise8362.sv '
+s = s.replace(".HDELAY(1)) u_spr (", ".HDELAY(2)) u_spr (")
+'
+
 mut_summary

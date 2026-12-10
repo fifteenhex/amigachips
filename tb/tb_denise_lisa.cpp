@@ -35,6 +35,12 @@
 #include <string>
 #include <vector>
 
+// THE CHIP SHOWS A SPRITE ONE LORES PIXEL RIGHT OF ITS HSTART (a real
+// A4000; denise_sprites.sv HDELAY), so a test that means "shown at X"
+// writes X - SPR_HDELAY -- which is the same position the block's
+// comparator sees as before.
+#define SPR_HDELAY 1
+
 static Vdenise_lisa *top;
 static int fails;
 
@@ -427,8 +433,8 @@ int main(int argc, char **argv) {
     // comparison in denise_sprites.sv.
     top->hpos = 0x020; top->eval();
     wrb(0x110, 0x0000);                  // BPL1DAT: the line shows nothing before one
-    wrb(0x140, 0x0020);                  // SPR0POS
-    wrb(0x142, 0x0000);                  // SPR0CTL
+    wrb(0x140, (0x040 - SPR_HDELAY) >> 1);                  // SPR0POS
+    wrb(0x142, (0x040 - SPR_HDELAY) & 1);                  // SPR0CTL
     wrb(0x144, 0xFFFF);                  // SPR0DATA: arms it
     wrb(0x146, 0x0000);
     ck24("BPLAM does not move a sprite's colours", pixel24(), 0xFF00FF);
@@ -952,8 +958,8 @@ int main(int argc, char **argv) {
     // needs to be.
     top->hpos = 0x020; top->eval();
     wrb(0x110, 0x0000);                  // BPL1DAT: the line shows nothing before one
-    wrb(0x140, 0x0020);                  // SPR0POS
-    wrb(0x142, 0x0000);                  // SPR0CTL
+    wrb(0x140, (0x040 - SPR_HDELAY) >> 1);                  // SPR0POS
+    wrb(0x142, (0x040 - SPR_HDELAY) & 1);                  // SPR0CTL
     wrb(0x144, 0xFFFF);                  // SPR0DATA: arms sprite 0
     wrb(0x146, 0x0000);
     (void)rd(0x00E >> 1);
@@ -1009,8 +1015,8 @@ int main(int argc, char **argv) {
             wrb(0x1FC, fmode);
             top->hpos = 0x1FF; top->eval();  // nowhere near HSTART yet
             wrb(0x110, 0x0000);                  // BPL1DAT: the line shows nothing before one
-            wrb(0x140, 0x0020);              // SPR0POS: HSTART $040
-            wrb(0x142, 0x0000);              // SPR0CTL: disarm, HSTART bit 0 = 0
+            wrb(0x140, (0x040 - SPR_HDELAY) >> 1);              // SPR0POS: HSTART $040
+            wrb(0x142, (0x040 - SPR_HDELAY) & 1);              // SPR0CTL: disarm, and HSTART bit 0
             // The fetch: `words` writes to each half, DATA last so the
             // arming write is the last thing that happens.
             for (int w = 0; w < words; w++) {
@@ -1058,8 +1064,8 @@ int main(int argc, char **argv) {
         wrb(0x1FC, 0x0000);                  // FMODE 0: one word
         top->hpos = 0x1FF; top->eval();
         wrb(0x110, 0x0000);                  // BPL1DAT: the line shows nothing before one
-        wrb(0x140, 0x0020);                  // SPR0POS: HSTART $040
-        wrb(0x142, 0x0000);
+        wrb(0x140, (0x040 - SPR_HDELAY) >> 1);                  // SPR0POS: HSTART $040
+        wrb(0x142, (0x040 - SPR_HDELAY) & 1);
         wrb(0x146, 0x0000);
         wrb(0x144, 0xFFFF);                  // arms it
         top->hpos = 0x020; top->eval();
@@ -1079,7 +1085,7 @@ int main(int argc, char **argv) {
             wr(A_BPLCON3, con3);
             wr(A_BPLCON0, 0x8000);           // hires, no planes
             top->hpos = 0x1FF; top->eval();
-            wrb(0x142, 0x0000);
+            wrb(0x142, (0x040 - SPR_HDELAY) & 1);
             wrb(0x146, 0x0000);
             wrb(0x144, 0xFFFF);              // arms it
             // THE BEAM MOVES ON ONE MASTER CLOCK AFTER A COLOUR CLOCK'S
@@ -1106,8 +1112,8 @@ int main(int argc, char **argv) {
             wr(A_BPLCON3, 0x0C00);
             wr(A_BPLCON0, 0x0040);           // super-hires, no planes
             top->hpos = 0x1FF; top->eval();
-            wrb(0x140, (uint16_t)(hstart >> 1));
-            wrb(0x142, (uint16_t)(hstart & 1));
+            wrb(0x140, (uint16_t)((hstart - SPR_HDELAY) >> 1));
+            wrb(0x142, (uint16_t)((hstart - SPR_HDELAY) & 1));
             wrb(0x146, 0x0000);
             wrb(0x144, 0xFFFF);              // arms it
             int h = 0x01F, first = -1;
@@ -1136,8 +1142,8 @@ int main(int argc, char **argv) {
             wr(A_BPLCON3, con3);
             wr(A_BPLCON0, 0x0040);
             top->hpos = 0x1FF; top->eval();
-            wrb(0x140, (uint16_t)(hstart >> 1));
-            wrb(0x142, (uint16_t)(hstart & 1));
+            wrb(0x140, (uint16_t)((hstart - SPR_HDELAY) >> 1));
+            wrb(0x142, (uint16_t)((hstart - SPR_HDELAY) & 1));
             wrb(0x146, 0x0000);
             wrb(0x144, data);
             int h = 0x01F, first = -1, n = 0;
@@ -1171,7 +1177,7 @@ int main(int argc, char **argv) {
             ckx("and its sixteen are sixteen", wf, 16);
             wr(A_BPLCON0, 0x0000);
             wr(A_BPLCON3, 0x0C00);
-            wrb(0x140, 0x0020);              // back to HSTART $040
+            wrb(0x140, (0x040 - SPR_HDELAY) >> 1);              // back to HSTART $040
         }
         // A SPRITE FASTER THAN THE PLAYFIELD: SPRES hires on a LORES
         // screen. Its sixteen pixels are 70 ns each, so it is half the
@@ -1185,7 +1191,7 @@ int main(int argc, char **argv) {
             wr(A_BPLCON3, con3);
             wr(A_BPLCON0, 0x0000);           // lores, no planes
             top->hpos = 0x1FF; top->eval();
-            wrb(0x142, 0x0000);
+            wrb(0x142, (0x040 - SPR_HDELAY) & 1);
             wrb(0x146, 0x0000);
             wrb(0x144, 0xFFFF);              // arms it
             int h = 0x01E, n = 0;              // a whole clock before HSTART

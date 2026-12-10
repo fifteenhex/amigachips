@@ -203,11 +203,13 @@ int main(int argc, char **argv) {
     wr(A_BPLCON2, 0x0007);              // sprites in front
     wr_color(0, 0x000);
     wr_color(17, 0x0F0);                // sprite pair 0, value 1
-    // Arm sprite 0 at LORES PIXEL 40, which is colour clock 20: HSTART
-    // is in lores pixels and `hpos` counts colour clocks.
+    // Arm sprite 0 to SHOW at LORES PIXEL 40, which is colour clock 20:
+    // HSTART is in lores pixels and `hpos` counts colour clocks, and the
+    // chip shows a sprite one lores pixel right of its HSTART (a real
+    // A4000; denise_sprites.sv HDELAY), so HSTART is 39.
     wrb(0x110, 0x0000);                  // BPL1DAT: the line shows nothing before one
-    wrb(0x140, 40 >> 1);
-    wrb(0x142, 40 & 1);
+    wrb(0x140, 39 >> 1);
+    wrb(0x142, 39 & 1);
     wrb(0x146, 0x0000);                  // DATB
     wrb(0x144, 0x8000);                  // DATA: arms it
     top->hpos = 20; top->eval(); clk1();
@@ -217,9 +219,9 @@ int main(int argc, char **argv) {
     reset_chip();
     wr(A_CLXCON, 0x0000);               // sprites only, no planes
     wrb(0x110, 0x0000);                  // BPL1DAT: the line shows nothing before one
-    wrb(0x140, 40 >> 1); wrb(0x142, 40 & 1);
+    wrb(0x140, 39 >> 1); wrb(0x142, 39 & 1);
     wrb(0x146, 0x0000); wrb(0x144, 0x8000);
-    wrb(0x150, 40 >> 1); wrb(0x152, 40 & 1);   // sprite 2
+    wrb(0x150, 39 >> 1); wrb(0x152, 39 & 1);   // sprite 2
     wrb(0x156, 0x0000); wrb(0x154, 0x8000);
     top->hpos = 20; top->eval(); clk1();
     (void)pixel();
@@ -240,9 +242,9 @@ int main(int argc, char **argv) {
         wr_color(17, 0x0F0);
         wr(A_CLXCON, 0x0000);
         if (variant == 1) { wrb(0x110, 0x0000); line_start(); }
-        wrb(0x140, 40 >> 1); wrb(0x142, 40 & 1);
+        wrb(0x140, 39 >> 1); wrb(0x142, 39 & 1);
         wrb(0x146, 0x0000); wrb(0x144, 0x8000);
-        wrb(0x150, 40 >> 1); wrb(0x152, 40 & 1);
+        wrb(0x150, 39 >> 1); wrb(0x152, 39 & 1);
         wrb(0x156, 0x0000); wrb(0x154, 0x8000);
         top->hpos = 20; top->eval(); clk1();
         ck16(variant ? "a BPL1DAT on the previous line does not count"
@@ -471,9 +473,12 @@ int main(int argc, char **argv) {
         ck16("an even stop: $1C1 is in", a, 0x456);
         ck16("and so is $1C2, which Agnus closes", b, 0x456);
 
-        // A SPRITE PARKED AT HSTART = DIWSTOP IS NEVER SEEN, and one a
-        // pixel earlier shows exactly one pixel.
-        for (int hs = 0x1C1; hs >= 0x1C0; hs--) {
+        // A SPRITE PARKED AT HSTART = DIWSTOP - 1 IS NEVER SEEN -- it
+        // shows one lores pixel right of its number, so its first pixel
+        // is DIWSTOP's, the border -- and one a pixel earlier shows
+        // exactly one pixel (a real A4000: the last sprite position that
+        // collides is DIWSTOP's less two).
+        for (int hs = 0x1C0; hs >= 0x1BF; hs--) {
             reset_chip();
             wr_color(0, 0x0123);
             wr_color(17, 0x00F0);
@@ -490,10 +495,12 @@ int main(int argc, char **argv) {
             clock_px(0xE0, a, b);            // reads $1BF, $1C0
             int c, d;
             clock_px(0xE1, c, d);            // reads $1C1, $1C2
-            if (hs == 0x1C1)
-                ck16("a sprite at HSTART = DIWSTOP: $1C1 is border", c, 0x123);
+            if (hs == 0x1C0) {
+                ck16("a sprite at HSTART $1C0 is not yet shown at $1C0", b, 0x123);
+                ck16("and at HSTART = DIWSTOP - 1: $1C1 is border", c, 0x123);
+            }
             else {
-                ck16("one at DIWSTOP - 1 shows at $1C0", b, 0x0F0);
+                ck16("one at DIWSTOP - 2 shows at $1C0", b, 0x0F0);
                 ck16("and not at $1C1", c, 0x123);
             }
         }
