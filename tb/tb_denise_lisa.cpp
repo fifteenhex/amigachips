@@ -782,6 +782,44 @@ int main(int argc, char **argv) {
         ck("and the unit's first pixels are shown", a.find("11") != std::string::npos);
     }
 
+    // ...AND ON A SUPER-HIRES SCREEN EVERY CLOCK IS A STROBE, so even a
+    // one-word load lands on one: the playfield sat a super-hires pixel
+    // late (a real A4000's sprite at $0D8 meets pixel 400 and not 399).
+    printf("\na super-hires load on a strobe is a load a clock earlier\n");
+    {
+        auto run = [&](bool on_strobe) {
+            reset_chip();
+            set_bank(0);
+            wr_color(0, 0x0000);
+            wr_color(1, 0x0F00);
+            wr(A_BPLCON2, 0x0004);
+            wr(A_BPLCON0, 0x1040);           // super-hires, one plane
+            wrb(0x1FC, 0x0000);              // FMODE 0: one word, 16 pixels
+            top->hpos = 0x80; top->eval();
+            const uint16_t word = 0xC001;
+            wr_plane(0, word);
+            std::string seen;
+            auto clock = [&](bool strobe, bool write) {
+                top->pix_en = strobe;
+                if (write) { top->addr = 0x110 >> 1; top->we = 1; top->din = word; }
+                top->eval();
+                if (strobe) seen += top->rgb24 == 0xFF0000 ? '1' : '0';
+                clk1();
+                top->we = 0; top->addr = 0; top->pix_en = 0; top->eval();
+            };
+            for (int u = 0; u < 3; u++) {
+                for (int px = 0; px < 15; px++) clock(true, false);
+                if (on_strobe) { clock(false, false); clock(true, true); }
+                else           { clock(false, true);  clock(true, false); }
+            }
+            for (int px = 0; px < 8; px++) clock(true, false);
+            return seen;
+        };
+        std::string a = run(false), b = run(true);
+        if (a != b) printf("       between: %s\n       on:      %s\n", a.c_str(), b.c_str());
+        ck("a super-hires load on a strobe shows what one a clock before does", a == b);
+    }
+
     // ---- a hires window opens on a lores pixel ------------------------------
     //
     // DIWSTRT is in lores pixels, and on a hires screen the odd edge $81 is
