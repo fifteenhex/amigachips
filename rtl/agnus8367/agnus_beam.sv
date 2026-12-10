@@ -278,12 +278,17 @@ module agnus_beam #(
 
     wire [8:0] h_len = varbeamen ? (htotal + 9'd1) : h_len_fixed;
 
-    // A long frame has one extra line, and only when interlaced -- a
-    // non-interlaced display is every frame the same length.
+    // A long frame has one extra line. Without LACE the field does not
+    // alternate and LOF stays as it was -- set, after any reset or
+    // Kickstart -- so a non-interlaced display is every frame LONG: 313
+    // lines PAL (the 49.92 Hz every PAL Amiga shows), 263 NTSC, measured
+    // on a real A4000 by acct (beam.lines), and VTOTAL + 2 under
+    // VARBEAMEN (beam.varbeam: 201 for VTOTAL 199). WinUAE agrees:
+    // maxvpos + lof_store, whatever LACE says.
     wire [10:0] v_len = (varbeamen ? (vtotal + 11'd1)
                                    : (pal_mode ? 11'(V_LEN_PAL)
                                                : 11'(V_LEN_NTSC)))
-                      + 11'((lace && lof_q) ? 1 : 0);
+                      + 11'(lof_q ? 1 : 0);
 
     wire h_last = (h >= h_len - 9'd1);
     wire v_last = (v >= v_len - 11'd1);

@@ -37,9 +37,9 @@ s = s.replace("""                                   : (pal_mode ? 11\x27(V_LEN_P
                                                : 11\x27(V_LEN_NTSC)))""")
 '
 
-mutate "the long frame applies when not interlaced" agnus8367/agnus_beam.sv '
-s = s.replace("                      + 11\x27((lace && lof_q) ? 1 : 0);",
-              "                      + 11\x27(lof_q ? 1 : 0);")
+mutate "the long frame needs LACE (it does not)" agnus8367/agnus_beam.sv '
+s = s.replace("                      + 11\x27(lof_q ? 1 : 0);",
+              "                      + 11\x27((lace && lof_q) ? 1 : 0);")
 '
 
 mutate "LOF toggles even when not interlaced" agnus8367/agnus_beam.sv '

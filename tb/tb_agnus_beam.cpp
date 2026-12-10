@@ -169,15 +169,16 @@ int main(int argc, char **argv) {
     int f1 = measure_frame(), f2 = measure_frame();
     ckint("non-interlaced frames are all the same length", f1, f2);
 
-    // LOF can be SET BY SOFTWARE through VPOS. When not interlaced it
-    // must still make no difference to the frame length -- otherwise a
-    // program that forces a field changes the frame rate.
+    // LOF can be SET BY SOFTWARE through VPOS, and Kickstart does: a
+    // non-interlaced frame with LOF set is the LONG one. A real A4000
+    // counts 263 lines NTSC (acct beam.lines), a PAL Amiga's 49.92 Hz is
+    // 313 lines, and WinUAE ends the frame at maxvpos + lof_store
+    // whatever LACE says. Only the alternation needs LACE.
     reset_chip(false, false);
     wr(A_VPOS, 0x8000);                // LOF set, not interlaced
     ck("software can set LOF", (rd(A_VPOSR) >> 15) & 1);
     int fl = measure_frame();
-    ckint("but a non-interlaced frame is still the short one", fl,
-          227 * 312);
+    ckint("and a non-interlaced frame with LOF set is the long one", fl, 227 * 313);
 
     reset_chip(false, true);           // interlaced
     f1 = measure_frame();
