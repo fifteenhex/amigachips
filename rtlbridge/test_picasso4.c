@@ -152,7 +152,7 @@ int main(void) {
     ck("pixel (9,3) is palette[x+2y]'s red", (pix[3 * W + 9] >> 16) & 0xff, (unsigned long)((i0 >> 2) << 2 | (i0 >> 2) >> 4));
 
     /* /INT2 from the vertical interrupt */
-    wcr(0x11, 0x05); wcr(0x11, 0x25);           /* enabled, cleared, then not clearing */
+    wcr(0x11, 0x05); wcr(0x11, 0x15);           /* enabled and cleared (CR11[4] = 0), then armed */
     wgr(0x17, 0x04);
     amigachips_picasso4_write(p, BASE + 0, 1, 0x02, NULL);     /* the bank byte: registers, not flash */
     amigachips_picasso4_run_frame(p, 10000000, NULL, NULL, NULL);

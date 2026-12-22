@@ -277,16 +277,17 @@ static void test_chip_through_the_board() {
         fclose(fp);
     }
     // the vertical interrupt reaches /INT2 and +408h
+    // (CR11[4] = 0 clears and holds clear, CR11[5] = 1 disables: TRM 4.38)
     wcr(0x11, (uint8_t)((rcr(0x11) & ~0x10) & ~0x20));
-    wcr(0x11, (uint8_t)(rcr(0x11) | 0x20));
+    wcr(0x11, (uint8_t)(rcr(0x11) | 0x10));
     wgr(0x17, 0x04);
     target = frames_seen + 2;
     t0 = cycles;
     while (frames_seen < target && cycles - t0 < 5000000) tick();
     ck("the vertical interrupt pulls /INT2", m->int2_pull, 1);
     ck("+408h bit 7 shows it", rb(BASE + 0x408) >> 7, 1);
-    wcr(0x11, (uint8_t)(rcr(0x11) & ~0x20));
-    ck("cleared through CR11[5]", m->int2_pull | (rb(BASE + 0x408) >> 7), 0);
+    wcr(0x11, (uint8_t)(rcr(0x11) & ~0x10));
+    ck("cleared through CR11[4]", m->int2_pull | (rb(BASE + 0x408) >> 7), 0);
 }
 
 int main(int argc, char **argv) {

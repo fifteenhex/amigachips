@@ -126,6 +126,39 @@ defects, each caught. The bridge (`rtlbridge/amigachips_picasso4.h`):
 C render of the same registers agreeing pixel for pixel through the
 board.
 
+## AmigaOS 3.1 and Picasso96 2.0 on it (qemu-amiga, 22 Dec)
+
+**Picasso96 opens the Workbench on this board**: Kickstart 3.1 on the
+A4000 runs the flash's diag ROM, `PicassoIV.card` finds
+`PicassoIV.resource`, `CirrusGD5446.chip` programs 640 x 480 x 8 and the
+Workbench (`FakeNativeModes=Yes`) draws through the BitBLT engine --
+title bar, icons, window, gadgets, all where the native screen has
+them. Three faults stood in the way, one in the emulator's backplane and
+two in the chip:
+
+* qemu-amiga's Zorro III bus built every board's configuration space
+  from its er_* bytes and answered er_InitDiagVec with 0, so the diag
+  ROM never ran and `PicassoIV.resource` never existed ("Could not
+  create graphics board context"). The bus now asks a board that can
+  answer for itself; this one's ExpansionRom is the RTL's.
+* CR11's interrupt bits (retrochips 14a8ab1): the core had Table 9-44's
+  reading, the register page has the other; under the table's, P96's
+  CR11 = 03h left the vertical interrupt asserted and AmigaOS spun in
+  its INT2 chain reading +408h.
+* The CRTC index (retrochips 529b986): six bits, so P96's writes to
+  CR50-CR5E (video capture off) landed on CR10-CR1E and cleared
+  CR17[7]; the CRTC stopped and the screen stayed dark.
+
+And one in the host: the chip only aged while the guest touched it or a
+display refreshed it, so P96 waiting in SetDisplay for a vertical
+interrupt waited for ever under `-display none`. The device now clocks
+the chip on a virtual-time timer.
+
+**Open**: in the RTL's own frame the last eight pixels of each line are
+black where the C render shows them, because P96 programs blank start
+equal to display end, which the TRM forbids (retrochips
+`doc/gd5446.md`, Unverified). The QEMU console shows the render.
+
 ## On the AS02MC04, for later
 
 Nothing here has been near the card; these are the measurements the
