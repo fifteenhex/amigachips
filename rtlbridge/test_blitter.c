@@ -24,6 +24,8 @@
 #define R_BLTAPTH   0x050
 #define R_BLTDPTH   0x054
 #define R_BLTSIZE   0x058
+#define R_BLTSIZV   0x05c
+#define R_BLTSIZH   0x05e
 #define R_BLTCMOD   0x060
 #define R_BLTBMOD   0x062
 #define R_BLTAMOD   0x064
@@ -89,7 +91,7 @@ static unsigned blit(AmigaChipsBlitter *b, int w, int h)
 int main(void)
 {
     AmigaChipsBlitterOps ops = { mem_read, mem_write, NULL };
-    AmigaChipsBlitter *b = amigachips_blitter_new(&ops);
+    AmigaChipsBlitter *b = amigachips_blitter_new(&ops, 1);   /* ECS */
     unsigned i;
     int ok;
 
@@ -227,6 +229,45 @@ int main(void)
     ck("and nothing past them", (mem[0x80] & 0x0fff) == 0);
     ck("and nothing in the next word -- the width is ignored",
        mem[0x81] == 0);
+
+    /*
+     * BLTSIZV AND BLTSIZH ARE ECS. The block's default is the ECS
+     * blitter and the bridge used to build every machine's with it,
+     * so an A1000 had registers its Agnus has not. The same blit is
+     * asked of both builds, and the OCS one has to do NOTHING: a check
+     * only the ECS build passes is the one that says the part is set.
+     */
+    printf("\nBLTSIZV/BLTSIZH: an ECS blitter has them, an OCS one has not\n");
+    for (int ecs = 0; ecs < 2; ecs++) {
+        AmigaChipsBlitter *p = amigachips_blitter_new(&ops, ecs);
+        unsigned n = 0;
+
+        memset(mem, 0, sizeof(mem));
+        amigachips_blitter_set_dma(p, 1);
+        amigachips_blitter_write(p, R_BLTCON0, USED | 0xf0);
+        amigachips_blitter_write(p, R_BLTCON1, 0);
+        amigachips_blitter_write(p, R_BLTAFWM, 0xffff);
+        amigachips_blitter_write(p, R_BLTALWM, 0xffff);
+        amigachips_blitter_write(p, R_BLTADAT, 0x5a5a);
+        ptr(p, R_BLTDPTH, 0x100);
+        amigachips_blitter_write(p, R_BLTDMOD, 0);
+        amigachips_blitter_write(p, R_BLTSIZV, 3);
+        amigachips_blitter_write(p, R_BLTSIZH, 2);   /* the trigger */
+        amigachips_blitter_run(p, 100000);
+        for (i = 0; i < 8; i++) {
+            n += mem[0x80 + i] == 0x5a5a;
+        }
+        printf("       %s: %u words written\n", ecs ? "ECS" : "OCS", n);
+        if (ecs) {
+            ck("ECS: a 2x3 blit through BLTSIZV/BLTSIZH", n == 6 &&
+               amigachips_blitter_take_irq(p));
+        } else {
+            ck("OCS: BLTSIZH starts nothing", n == 0 &&
+               !amigachips_blitter_busy(p) &&
+               !amigachips_blitter_take_irq(p));
+        }
+        amigachips_blitter_free(p);
+    }
 
     amigachips_blitter_free(b);
     printf("\n%s: %d failure(s)\n", fails ? "FAILED" : "passed", fails);

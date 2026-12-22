@@ -53,7 +53,13 @@ typedef struct {
     void *opaque;
 } AmigaChipsBlitterOps;
 
-AmigaChipsBlitter *amigachips_blitter_new(const AmigaChipsBlitterOps *ops);
+/*
+ * `ecs` picks the part: an ECS or AGA Agnus has BLTCON0L ($05A),
+ * BLTSIZV ($05C) and BLTSIZH ($05E, which starts a big blit); an OCS
+ * one has not, and a write to them there lands on nothing.
+ */
+AmigaChipsBlitter *amigachips_blitter_new(const AmigaChipsBlitterOps *ops,
+                                         int ecs);
 void amigachips_blitter_free(AmigaChipsBlitter *b);
 void amigachips_blitter_reset(AmigaChipsBlitter *b);
 

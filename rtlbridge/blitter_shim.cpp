@@ -19,20 +19,33 @@
 #include "amigachips_models.h"
 
 #include "Vagnus_blitter.h"
+#include "Vagnus_blitter_ocs.h"
 #include "verilated.h"
 
 #include <cstdlib>
 
+/*
+ * THE BLITTER IS THE PART THE MACHINE HAS. An ECS or AGA Agnus has
+ * BLTCON0L, BLTSIZV and BLTSIZH (big blits); an OCS one has not, and
+ * the block's default is the ECS one. So an A1000 was being given
+ * registers its Agnus does not have. Two builds; the host says which.
+ */
 struct AmigaChipsBlitter {
-    Vagnus_blitter *top;
+    Vagnus_blitter *top;            /* ECS and AGA */
+    Vagnus_blitter_ocs *ocs;        /* OCS */
     AmigaChipsBlitterOps ops;
     int irq;
 };
 
-static void service_dma(AmigaChipsBlitter *b)
-{
-    Vagnus_blitter *t = b->top;
+/* Run `body` with `t` as whichever model this blitter is. */
+#define WITH_T(b, body) do {                                   \
+        if ((b)->ocs) { auto *t = (b)->ocs; body; }            \
+        else          { auto *t = (b)->top; body; }            \
+    } while (0)
 
+template <typename M>
+static void service_dma(AmigaChipsBlitter *b, M *t)
+{
     if (t->dma_req && !t->dma_ack) {
         uint32_t byte_addr = (uint32_t)t->dma_addr << 1;
 
@@ -47,12 +60,11 @@ static void service_dma(AmigaChipsBlitter *b)
     }
 }
 
-static void step(AmigaChipsBlitter *b)
+template <typename M>
+static void step(AmigaChipsBlitter *b, M *t)
 {
-    Vagnus_blitter *t = b->top;
-
     t->eval();
-    service_dma(b);
+    service_dma(b, t);
     t->eval();
     t->clk = 0;
     t->eval();
@@ -65,7 +77,8 @@ static void step(AmigaChipsBlitter *b)
 
 extern "C" {
 
-AmigaChipsBlitter *amigachips_blitter_new(const AmigaChipsBlitterOps *ops)
+AmigaChipsBlitter *amigachips_blitter_new(const AmigaChipsBlitterOps *ops,
+                                         int ecs)
 {
     AmigaChipsBlitter *b = (AmigaChipsBlitter *)calloc(1, sizeof(*b));
 
@@ -74,17 +87,23 @@ AmigaChipsBlitter *amigachips_blitter_new(const AmigaChipsBlitterOps *ops)
         return NULL;
     }
     b->ops = *ops;
-    b->top = AC_NEW(Vagnus_blitter);
-    b->top->clk = 0;
-    b->top->rst = 1;
-    b->top->we = 0;
-    b->top->addr = 0;
-    b->top->din = 0;
-    b->top->dma_ena = 0;
-    b->top->cyc = 1;          /* every step is a memory cycle (idle cycles last one) */
-    b->top->dma_din = 0;
-    b->top->dma_ack = 0;
-    b->top->eval();
+    if (ecs) {
+        b->top = AC_NEW(Vagnus_blitter);
+    } else {
+        b->ocs = AC_NEW(Vagnus_blitter_ocs);
+    }
+    WITH_T(b, {
+        t->clk = 0;
+        t->rst = 1;
+        t->we = 0;
+        t->addr = 0;
+        t->din = 0;
+        t->dma_ena = 0;
+        t->cyc = 1;     /* every step is a memory cycle (idle cycles last one) */
+        t->dma_din = 0;
+        t->dma_ack = 0;
+        t->eval();
+    });
     amigachips_blitter_reset(b);
     return b;
 }
@@ -95,37 +114,39 @@ void amigachips_blitter_free(AmigaChipsBlitter *b)
         return;
     }
     delete b->top;
+    delete b->ocs;
     free(b);
 }
 
 void amigachips_blitter_reset(AmigaChipsBlitter *b)
 {
-    b->top->rst = 1;
-    step(b);
-    step(b);
-    b->top->rst = 0;
-    b->top->eval();
+    WITH_T(b, {
+        t->rst = 1;
+        step(b, t);
+        step(b, t);
+        t->rst = 0;
+        t->eval();
+    });
     b->irq = 0;
 }
 
 void amigachips_blitter_write(AmigaChipsBlitter *b, unsigned addr,
                               uint16_t val)
 {
-    Vagnus_blitter *t = b->top;
-
-    t->addr = (addr >> 1) & 0xff;
-    t->we = 1;
-    t->din = val;
-    t->eval();
-    step(b);
-    t->we = 0;
-    t->eval();
+    WITH_T(b, {
+        t->addr = (addr >> 1) & 0xff;
+        t->we = 1;
+        t->din = val;
+        t->eval();
+        step(b, t);
+        t->we = 0;
+        t->eval();
+    });
 }
 
 void amigachips_blitter_set_dma(AmigaChipsBlitter *b, int ena)
 {
-    b->top->dma_ena = ena ? 1 : 0;
-    b->top->eval();
+    WITH_T(b, { t->dma_ena = ena ? 1 : 0; t->eval(); });
 }
 
 unsigned amigachips_blitter_run(AmigaChipsBlitter *b, unsigned max_cycles)
@@ -138,24 +159,32 @@ unsigned amigachips_blitter_run(AmigaChipsBlitter *b, unsigned max_cycles)
      * blit is over before it has begun -- and the one word that did
      * get out makes it look like a blitter that can only do one.
      */
-    while (n < max_cycles) {
-        step(b);
-        n++;
-        if (!b->top->busy) {
-            break;
+    WITH_T(b, {
+        while (n < max_cycles) {
+            step(b, t);
+            n++;
+            if (!t->busy) {
+                break;
+            }
         }
-    }
+    });
     return n;
 }
 
 int amigachips_blitter_busy(const AmigaChipsBlitter *b)
 {
-    return b->top->busy;
+    int v;
+
+    WITH_T(b, { v = t->busy; });
+    return v;
 }
 
 int amigachips_blitter_zero(const AmigaChipsBlitter *b)
 {
-    return b->top->zero;
+    int v;
+
+    WITH_T(b, { v = t->zero; });
+    return v;
 }
 
 int amigachips_blitter_take_irq(AmigaChipsBlitter *b)

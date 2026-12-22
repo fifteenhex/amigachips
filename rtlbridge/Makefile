@@ -54,7 +54,8 @@ CFLAGS   ?= -O2 -g -Wall
 # THE VERILATED MODELS, one per top-level module...
 MODELS_L := cia ciapins kbd kbdpins akiko akikoio akikocd akikodec akikopins \
             akikomem akikoi2s paulaint paulapots paulafloppy paulauart \
-            blitter copper bpldma bpldmaocs dmaslots sprdma ptrdma \
+            blitter blitterocs copper copperocs \
+            bpldma bpldmaocs bpldmaecs dmaslots sprdma ptrdma \
             alice agnusecs agnusfat denisesuper deniselisa paulachip \
             paulapins denisepins dsuperpins dlisapins \
             alicepins agnusecspins agnusfatpins agnusocspins \
@@ -87,7 +88,9 @@ SHIMS_L := cia kbd akiko paulaint paulapots paulafloppy paulauart \
            dmac dmac2091 \
            paulaaudio
 MOD_mobo := fatgary ramsey fatgarypins ramseypins
-MOD_agnusdma := bpldma bpldmaocs dmaslots sprdma ptrdma
+MOD_agnusdma := bpldma bpldmaocs bpldmaecs dmaslots sprdma ptrdma
+MOD_copper := copper copperocs
+MOD_blitter := blitter blitterocs
 MOD_beam := beam beamecs
 MOD_agnus := alice agnusecs agnusfat \
              alicepins agnusecspins agnusfatpins agnusocspins
@@ -444,7 +447,13 @@ PFX_colortableocs := Vdenise_colortable_ocs
 # OCS fetch anyway, where a six-plane build would give an AGA guest a
 # word count that is four times short -- which looks like a picture
 # sheared across the screen.
-GEN_bpldma := -GPLANES=8
+#
+# ECS=1 IS THE CHIP'S, as HDELAY is Denise's: agnus8367.sv passes its
+# own ECS down to the fetch engine, and Alice is built with ECS=1
+# (agnus_alice.sv). The block's default is 0, and building it with the
+# default kept DIWHIGH -- the window's high bits as registers -- out of
+# every machine.
+GEN_bpldma := -GPLANES=8 -GECS=1
 
 # ...and the six-plane part, which is every Agnus before Alice: six
 # bitplane pointers, no FMODE and no page mode.
@@ -452,6 +461,13 @@ TOP_bpldmaocs := agnus_bpldma
 SRC_bpldmaocs := $(RTL)/rtl/agnus8367/agnus_bpldma.sv
 GEN_bpldmaocs := -GPLANES=6
 PFX_bpldmaocs := Vagnus_bpldma_ocs
+
+# ...and the ECS part between them: six pointers, no FMODE, and
+# DIWHIGH. An A500 with an 8372A, an A600, an A3000.
+TOP_bpldmaecs := agnus_bpldma
+SRC_bpldmaecs := $(RTL)/rtl/agnus8367/agnus_bpldma.sv
+GEN_bpldmaecs := -GPLANES=6 -GECS=1
+PFX_bpldmaecs := Vagnus_bpldma_ecs
 
 TOP_paulaaudio := paula_audio
 SRC_paulaaudio := $(RTL)/rtl/paula8364/paula_audio.sv \
@@ -581,11 +597,29 @@ SRC_sprdma := $(RTL)/rtl/agnus8367/agnus_sprdma.sv
 TOP_ptrdma := agnus_ptrdma
 SRC_ptrdma := $(RTL)/rtl/agnus8367/agnus_ptrdma.sv
 
+# THE COPPER AND THE BLITTER, each twice, because each takes the
+# chip's ECS parameter (agnus8367.sv) and the bridge used to build
+# both with the block's default -- which is OCS for the copper (so no
+# ECS or AGA machine had the ECS CDANG) and ECS for the blitter (so an
+# OCS machine had BLTSIZV and BLTSIZH). The defaults differ, which is
+# why "build with the default" was wrong in both directions.
 TOP_copper := agnus_copper
 SRC_copper := $(RTL)/rtl/agnus8367/agnus_copper.sv
+GEN_copper := -GECS=1
+
+TOP_copperocs := agnus_copper
+SRC_copperocs := $(RTL)/rtl/agnus8367/agnus_copper.sv
+GEN_copperocs := -GECS=0
+PFX_copperocs := Vagnus_copper_ocs
 
 TOP_blitter := agnus_blitter
 SRC_blitter := $(RTL)/rtl/agnus8367/agnus_blitter.sv
+GEN_blitter := -GECS=1
+
+TOP_blitterocs := agnus_blitter
+SRC_blitterocs := $(RTL)/rtl/agnus8367/agnus_blitter.sv
+GEN_blitterocs := -GECS=0
+PFX_blitterocs := Vagnus_blitter_ocs
 
 # ...and the A600's part, which answers /DTACK where the A1200's
 # answers /DSACK: a 68000 bus and a 68020 one.

@@ -48,7 +48,14 @@ typedef struct {
     void *opaque;
 } AmigaChipsCopperOps;
 
-AmigaChipsCopper *amigachips_copper_new(const AmigaChipsCopperOps *ops);
+/*
+ * `ecs` picks the part, and the difference is CDANG (COPCON bit 1):
+ * on an OCS Agnus it lets the copper write $040..$07E as well as
+ * $080 up, on an ECS or AGA one it lets it write every register.
+ * Without CDANG both stop below $080.
+ */
+AmigaChipsCopper *amigachips_copper_new(const AmigaChipsCopperOps *ops,
+                                       int ecs);
 void amigachips_copper_free(AmigaChipsCopper *c);
 void amigachips_copper_reset(AmigaChipsCopper *c);
 

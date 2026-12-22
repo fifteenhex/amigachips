@@ -23,6 +23,7 @@
 
 #include "Vagnus_bpldma.h"
 #include "Vagnus_bpldma_ocs.h"
+#include "Vagnus_bpldma_ecs.h"
 #include "Vagnus_dma.h"
 #include "Vagnus_sprdma.h"
 #include "Vagnus_ptrdma.h"
@@ -36,10 +37,18 @@
  * her has six pointers and none of the rest, so the six-plane build
  * is what an OCS or ECS machine gets and an AGA register write there
  * lands on a chip that has not got the register.
+ *
+ * ...AND ECS IS A THIRD PART, not a flavour of either: an ECS Agnus
+ * has six pointers like the OCS one and DIWHIGH ($1E4) like Alice --
+ * the display window's high bits as real registers. The chip sets
+ * the block's ECS from the part (agnus8367.sv); this bridge used to
+ * leave it at its default, OCS, for all three, so DIWHIGH was a write
+ * to nothing even on an Alice.
  */
 struct AmigaChipsAgnusDma {
-    Vagnus_bpldma *top;
-    Vagnus_bpldma_ocs *top6;
+    Vagnus_bpldma *top;         /* Alice: eight planes, ECS */
+    Vagnus_bpldma_ocs *top6;    /* OCS: six planes */
+    Vagnus_bpldma_ecs *top6e;   /* ECS: six planes, DIWHIGH */
     Vagnus_dma *slots;
     Vagnus_sprdma *spr;
     Vagnus_ptrdma *ptr;
@@ -79,12 +88,15 @@ template <typename T> static void clk_one(T *m)
     m->eval();
 }
 
-#define T(a, expr) ((a)->top6 ? ((a)->top6->expr) : ((a)->top->expr))
+#define T(a, expr) ((a)->top6 ? ((a)->top6->expr) :                    \
+                    (a)->top6e ? ((a)->top6e->expr) : ((a)->top->expr))
 
 static void step(AmigaChipsAgnusDma *a)
 {
     if (a->top6) {
         clk_one(a->top6);
+    } else if (a->top6e) {
+        clk_one(a->top6e);
     } else {
         clk_one(a->top);
     }
@@ -238,7 +250,7 @@ static unsigned run_line(AmigaChipsAgnusDma *a, BPL *t, unsigned vpos,
 extern "C" {
 
 AmigaChipsAgnusDma *amigachips_agnusdma_new(const AmigaChipsAgnusDmaOps *ops,
-                                            int aga)
+                                            int ecs, int aga)
 {
     AmigaChipsAgnusDma *a = (AmigaChipsAgnusDma *)calloc(1, sizeof(*a));
 
@@ -249,6 +261,8 @@ AmigaChipsAgnusDma *amigachips_agnusdma_new(const AmigaChipsAgnusDmaOps *ops,
     a->ops = *ops;
     if (aga) {
         a->top = AC_NEW(Vagnus_bpldma);
+    } else if (ecs) {
+        a->top6e = AC_NEW(Vagnus_bpldma_ecs);
     } else {
         a->top6 = AC_NEW(Vagnus_bpldma_ocs);
     }
@@ -325,6 +339,7 @@ void amigachips_agnusdma_free(AmigaChipsAgnusDma *a)
     }
     delete a->top;
     delete a->top6;
+    delete a->top6e;
     delete a->slots;
     delete a->spr;
     delete a->ptr;
@@ -414,6 +429,9 @@ unsigned amigachips_agnusdma_line(AmigaChipsAgnusDma *a, unsigned vpos,
     if (a->top6) {
         return run_line(a, a->top6, vpos, ccks, vblank, vblend);
     }
+    if (a->top6e) {
+        return run_line(a, a->top6e, vpos, ccks, vblank, vblend);
+    }
     return run_line(a, a->top, vpos, ccks, vblank, vblend);
 }
 
@@ -430,7 +448,7 @@ void amigachips_agnusdma_clock_every(AmigaChipsAgnusDma *a, int on)
 
 int amigachips_agnusdma_diw_line(const AmigaChipsAgnusDma *a)
 {
-    return a->top6 ? a->top6->diw_line : a->top->diw_line;
+    return T(a, diw_line);
 }
 
 }

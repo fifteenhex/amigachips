@@ -76,7 +76,7 @@ static void ins(uint16_t a, uint16_t b)
 int main(void)
 {
     AmigaChipsCopperOps ops = { mem_read, reg_write, NULL };
-    AmigaChipsCopper *c = amigachips_copper_new(&ops);
+    AmigaChipsCopper *c = amigachips_copper_new(&ops, 1);   /* ECS */
     struct timespec t0, t1;
     unsigned steps;
     double ms;
@@ -147,6 +147,52 @@ int main(void)
     amigachips_copper_write(c, R_COPJMP1, 0);
     amigachips_copper_run_frame(c, LINES, CCKS, 0);
     ck("with CDANG it is", nmoves == 1);
+
+    /*
+     * CDANG IS WHERE THE PARTS DIFFER, and the bridge used to build
+     * every machine's copper as the OCS one (the block's default):
+     * with CDANG an OCS copper may write $040 and up, an ECS or AGA one
+     * every register (HRM; minimig agnus_copper.v; WinUAE custom.cpp,
+     * `(copcon & 2) ? (ecs_agnus ? 0 : 0x40) : 0x80`). So the same
+     * list is run on both builds, and the OCS one has to REFUSE the
+     * write below $040: a check that only the ECS build passes is the
+     * one that says the parameter is set.
+     */
+    printf("\nCDANG below $040: an ECS copper may, an OCS one may not\n");
+    for (int ecs = 0; ecs < 2; ecs++) {
+        AmigaChipsCopper *p = amigachips_copper_new(&ops, ecs);
+
+        amigachips_copper_set_dma(p, 1);
+        list_words = nmoves = 0;
+        memset(list, 0, sizeof(list));
+        ins(0x0020, 0x0001);            /* MOVE to DSKPTH, below $040 */
+        ins(0x0040, 0x09f0);            /* MOVE to BLTCON0 */
+        ins(0x0180, 0x0abc);
+        ins(0xffff, 0xfffe);
+        amigachips_copper_write(p, R_COPCON, 0x0002);   /* CDANG on */
+        amigachips_copper_write(p, R_COP1LCH, 0);
+        amigachips_copper_write(p, R_COP1LCL, 0);
+        amigachips_copper_run_frame(p, LINES, CCKS, 0);
+        printf("       %s: %u MOVEs, the first to $%03x\n",
+               ecs ? "ECS" : "OCS", nmoves, nmoves ? moves[0].reg : 0);
+        if (ecs) {
+            ck("ECS with CDANG writes $020, and goes on",
+               nmoves == 3 && moves[0].reg == 0x020 &&
+               moves[1].reg == 0x040 && moves[2].reg == 0x180);
+        } else {
+            ck("OCS with CDANG refuses $020 and stops there", nmoves == 0);
+        }
+        /* and with CDANG off both stop below $080 */
+        list_words = nmoves = 0;
+        memset(list, 0, sizeof(list));
+        ins(0x0040, 0x09f0);
+        ins(0xffff, 0xfffe);
+        amigachips_copper_write(p, R_COPCON, 0);
+        amigachips_copper_write(p, R_COPJMP1, 0);
+        amigachips_copper_run_frame(p, LINES, CCKS, 0);
+        ck("without CDANG neither part writes $040", nmoves == 0);
+        amigachips_copper_free(p);
+    }
 
     printf("\nthe copper stops when its DMA does\n");
     amigachips_copper_set_dma(c, 0);

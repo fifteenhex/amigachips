@@ -31,6 +31,7 @@
 #define R_SPR0DATA  0x144
 #define R_SPR0DATB  0x146
 #define R_FMODE     0x1fc
+#define R_DIWHIGH   0x1e4
 
 #define CCKS        227
 
@@ -120,7 +121,7 @@ static unsigned rga_count(unsigned reg, uint16_t *last)
 int main(void)
 {
     AmigaChipsAgnusDmaOps ops = { fetch, read16, rga_write, NULL };
-    AmigaChipsAgnusDma *a = amigachips_agnusdma_new(&ops, 1);  /* Alice */
+    AmigaChipsAgnusDma *a = amigachips_agnusdma_new(&ops, 1, 1);  /* Alice */
     struct timespec t0, t1;
     double ms;
     unsigned n, y, i;
@@ -401,7 +402,7 @@ int main(void)
      */
     printf("\nan Agnus before Alice has no FMODE to widen\n");
     {
-        AmigaChipsAgnusDma *o = amigachips_agnusdma_new(&ops, 0);
+        AmigaChipsAgnusDma *o = amigachips_agnusdma_new(&ops, 0, 0);
         unsigned narrow, wide_try;
 
         amigachips_agnusdma_write(o, R_DDFSTRT, 0x0038);
@@ -420,6 +421,62 @@ int main(void)
                narrow, wide_try);
         ck("twenty words either way", narrow == 20 && wide_try == 20);
         amigachips_agnusdma_free(o);
+    }
+
+    /*
+     * DIWHIGH IS ECS, and it is the chip's parameter rather than the
+     * block's default: agnus8367.sv builds the fetch engine with the
+     * part's ECS, and this bridge used to leave it at 0 for every
+     * machine. The test asks each of the three builds the same
+     * question -- a window whose stop is $1F4 by DIWHIGH and $0F4
+     * without it -- and the OCS part has to say NO: a check that only
+     * the ECS build passes is the one that says the parameter is set.
+     */
+    printf("\nDIWHIGH: an ECS or AGA Agnus has it, an OCS one has not\n");
+    {
+        static const struct { int ecs, aga; const char *name; } part[] = {
+            { 0, 0, "OCS" }, { 1, 0, "ECS" }, { 1, 1, "AGA" },
+        };
+
+        for (i = 0; i < 3; i++) {
+            AmigaChipsAgnusDma *o = amigachips_agnusdma_new(&ops,
+                                                            part[i].ecs,
+                                                            part[i].aga);
+            unsigned below, beyond, undone;
+            int shown;
+
+            amigachips_agnusdma_write(o, R_DDFSTRT, 0x0038);
+            amigachips_agnusdma_write(o, R_DDFSTOP, 0x00d0);
+            amigachips_agnusdma_write(o, R_DIWSTRT, 0x2c81);
+            amigachips_agnusdma_write(o, R_DIWSTOP, 0xf4c1);   /* $0F4 */
+            amigachips_agnusdma_write(o, R_BPL1PTH, 0x0000);
+            amigachips_agnusdma_write(o, R_BPL1PTH + 2, 0x1000);
+            amigachips_agnusdma_set_mode(o, 1, 0);
+            ngot = 0; nrga = 0;
+            below = amigachips_agnusdma_line(o, 0x80, CCKS, 0, 0);
+            /* V10..V8 of the stop = 1, H8 of the stop = 1 (as made up) */
+            amigachips_agnusdma_write(o, R_DIWHIGH, 0x2100);
+            ngot = 0; nrga = 0;
+            beyond = amigachips_agnusdma_line(o, 0x100, CCKS, 0, 0);
+            shown = amigachips_agnusdma_diw_line(o);
+            /* ...and a DIWSTOP write puts the made-up bits back */
+            amigachips_agnusdma_write(o, R_DIWSTOP, 0xf4c1);
+            ngot = 0; nrga = 0;
+            undone = amigachips_agnusdma_line(o, 0x101, CCKS, 0, 0);
+            printf("       %s: %u words on line $80, %u on line $100 "
+                   "after DIWHIGH, %u after DIWSTOP again\n",
+                   part[i].name, below, beyond, undone);
+            ck("line $80 is inside the window on every part", below == 20);
+            if (part[i].ecs) {
+                ck("DIWHIGH moves the stop to $1F4, so line $100 fetches",
+                   beyond == 20 && shown);
+                ck("and writing DIWSTOP undoes it", undone == 0);
+            } else {
+                ck("an OCS Agnus has no DIWHIGH: line $100 fetches nothing",
+                   beyond == 0 && !shown);
+            }
+            amigachips_agnusdma_free(o);
+        }
     }
 
     amigachips_agnusdma_free(a);

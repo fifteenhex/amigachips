@@ -77,13 +77,15 @@ typedef struct {
 } AmigaChipsAgnusDmaOps;
 
 /*
- * `aga` picks the fetch engine: ALICE has eight bitplane pointers,
- * FMODE and chip RAM page mode, and an Agnus before her has six
- * pointers and none of the rest. The sprite engine, the pointers and
- * the allocator are the same part on both.
+ * `ecs` and `aga` pick the fetch engine, which is three parts: ALICE
+ * (aga; `ecs` is implied) has eight bitplane pointers, FMODE and chip
+ * RAM page mode; an ECS Agnus has six pointers and DIWHIGH ($1E4),
+ * the display window's high bits as real registers; an OCS one has
+ * six pointers and neither. The sprite engine, the pointers and the
+ * allocator are the same part on all three.
  */
 AmigaChipsAgnusDma *amigachips_agnusdma_new(const AmigaChipsAgnusDmaOps *ops,
-                                            int aga);
+                                            int ecs, int aga);
 void amigachips_agnusdma_free(AmigaChipsAgnusDma *a);
 void amigachips_agnusdma_reset(AmigaChipsAgnusDma *a);
 

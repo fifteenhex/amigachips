@@ -26,19 +26,34 @@
 #include "amigachips_models.h"
 
 #include "Vagnus_copper.h"
+#include "Vagnus_copper_ocs.h"
 #include "verilated.h"
 
 #include <cstdlib>
 
+/*
+ * THE COPPER IS THE PART THE MACHINE HAS. The one thing that differs
+ * is CDANG: an OCS Agnus's copper may then write $040..$07E (the
+ * blitter) and nothing below, an ECS or AGA one may write every
+ * register (agnus_copper.sv). The chip sets ECS from the part; this
+ * bridge used to build the block with its default, OCS, for every
+ * machine. So there are two builds and the host says which.
+ */
 struct AmigaChipsCopper {
-    Vagnus_copper *top;
+    Vagnus_copper *top;         /* ECS and AGA */
+    Vagnus_copper_ocs *ocs;     /* OCS */
     AmigaChipsCopperOps ops;
 };
 
-static void service(AmigaChipsCopper *c)
-{
-    Vagnus_copper *t = c->top;
+/* Run `body` with `t` as whichever model this copper is. */
+#define WITH_T(c, body) do {                                   \
+        if ((c)->ocs) { auto *t = (c)->ocs; body; }            \
+        else          { auto *t = (c)->top; body; }            \
+    } while (0)
 
+template <typename M>
+static void service(AmigaChipsCopper *c, M *t)
+{
     if (t->dma_req && !t->dma_ack) {
         t->dma_data = c->ops.mem_read(c->ops.opaque,
                                       (uint32_t)t->dma_addr << 1);
@@ -48,12 +63,11 @@ static void service(AmigaChipsCopper *c)
     }
 }
 
-static void step(AmigaChipsCopper *c)
+template <typename M>
+static void step(AmigaChipsCopper *c, M *t)
 {
-    Vagnus_copper *t = c->top;
-
     t->eval();
-    service(c);
+    service(c, t);
     t->eval();
     t->clk = 0;
     t->eval();
@@ -69,7 +83,8 @@ static void step(AmigaChipsCopper *c)
 
 extern "C" {
 
-AmigaChipsCopper *amigachips_copper_new(const AmigaChipsCopperOps *ops)
+AmigaChipsCopper *amigachips_copper_new(const AmigaChipsCopperOps *ops,
+                                       int ecs)
 {
     AmigaChipsCopper *c = (AmigaChipsCopper *)calloc(1, sizeof(*c));
 
@@ -78,20 +93,26 @@ AmigaChipsCopper *amigachips_copper_new(const AmigaChipsCopperOps *ops)
         return NULL;
     }
     c->ops = *ops;
-    c->top = AC_NEW(Vagnus_copper);
-    c->top->clk = 0;
-    c->top->rst = 1;
-    c->top->we = 0;
-    c->top->addr = 0;
-    c->top->din = 0;
-    c->top->dma_ena = 0;
-    c->top->vpos = 0;
-    c->top->hpos = 0;
-    c->top->blitter_busy = 0;
-    c->top->vblank_start = 0;
-    c->top->dma_data = 0;
-    c->top->dma_ack = 0;
-    c->top->eval();
+    if (ecs) {
+        c->top = AC_NEW(Vagnus_copper);
+    } else {
+        c->ocs = AC_NEW(Vagnus_copper_ocs);
+    }
+    WITH_T(c, {
+        t->clk = 0;
+        t->rst = 1;
+        t->we = 0;
+        t->addr = 0;
+        t->din = 0;
+        t->dma_ena = 0;
+        t->vpos = 0;
+        t->hpos = 0;
+        t->blitter_busy = 0;
+        t->vblank_start = 0;
+        t->dma_data = 0;
+        t->dma_ack = 0;
+        t->eval();
+    });
     amigachips_copper_reset(c);
     return c;
 }
@@ -102,49 +123,51 @@ void amigachips_copper_free(AmigaChipsCopper *c)
         return;
     }
     delete c->top;
+    delete c->ocs;
     free(c);
 }
 
 void amigachips_copper_reset(AmigaChipsCopper *c)
 {
-    c->top->rst = 1;
-    step(c);
-    step(c);
-    c->top->rst = 0;
-    c->top->eval();
+    WITH_T(c, {
+        t->rst = 1;
+        step(c, t);
+        step(c, t);
+        t->rst = 0;
+        t->eval();
+    });
 }
 
 void amigachips_copper_write(AmigaChipsCopper *c, unsigned addr,
                              uint16_t val)
 {
-    Vagnus_copper *t = c->top;
-
-    t->addr = (addr >> 1) & 0xff;
-    t->we = 1;
-    t->din = val;
-    t->eval();
-    step(c);
-    t->we = 0;
-    t->eval();
+    WITH_T(c, {
+        t->addr = (addr >> 1) & 0xff;
+        t->we = 1;
+        t->din = val;
+        t->eval();
+        step(c, t);
+        t->we = 0;
+        t->eval();
+    });
 }
 
 void amigachips_copper_set_dma(AmigaChipsCopper *c, int ena)
 {
-    c->top->dma_ena = ena ? 1 : 0;
-    c->top->eval();
+    WITH_T(c, { t->dma_ena = ena ? 1 : 0; t->eval(); });
 }
 
 void amigachips_copper_set_blitter_busy(AmigaChipsCopper *c, int busy)
 {
-    c->top->blitter_busy = busy ? 1 : 0;
-    c->top->eval();
+    WITH_T(c, { t->blitter_busy = busy ? 1 : 0; t->eval(); });
 }
 
-unsigned amigachips_copper_run_frame(AmigaChipsCopper *c, unsigned lines,
-                                     unsigned ccks_per_line,
-                                     unsigned stride)
+}
+
+template <typename M>
+static unsigned run_frame(AmigaChipsCopper *c, M *t, unsigned lines,
+                          unsigned ccks_per_line, unsigned stride)
 {
-    Vagnus_copper *t = c->top;
     unsigned steps = 0;
     unsigned v, h;
 
@@ -157,7 +180,7 @@ unsigned amigachips_copper_run_frame(AmigaChipsCopper *c, unsigned lines,
     t->hpos = 0;
     t->vblank_start = 1;
     t->eval();
-    step(c);
+    step(c, t);
     steps++;
     t->vblank_start = 0;
     t->eval();
@@ -167,11 +190,23 @@ unsigned amigachips_copper_run_frame(AmigaChipsCopper *c, unsigned lines,
         for (h = 0; h < ccks_per_line; h += stride) {
             t->hpos = h & 0x1ff;
             t->eval();
-            step(c);
+            step(c, t);
             steps++;
         }
     }
     return steps;
+}
+
+extern "C" {
+
+unsigned amigachips_copper_run_frame(AmigaChipsCopper *c, unsigned lines,
+                                     unsigned ccks_per_line,
+                                     unsigned stride)
+{
+    unsigned n;
+
+    WITH_T(c, { n = run_frame(c, t, lines, ccks_per_line, stride); });
+    return n;
 }
 
 }

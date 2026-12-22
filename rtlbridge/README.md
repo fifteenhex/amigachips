@@ -77,8 +77,8 @@ A3000, A4000, A4000T, CD32 -- three times over: the default path, the
 whole-chip switches, and the parts in their sockets. The answer today:
 
 ```
-models in the library:      77
-built by qemu-amiga:        77
+models in the library:      80
+built by qemu-amiga:        80
 in the library, never built: 0
 ```
 
@@ -297,18 +297,31 @@ cut of the chip, and that is now a measurement rather than a belief.
 
 ## Built as the part the machine has
 
-Six of these blocks are built TWICE, because the Amiga's chipset came
-in three generations and the difference is not a flag a host passes
-in -- it is a different piece of silicon:
+Eight of these blocks are built more than once, because the Amiga's
+chipset came in three generations and the difference is not a flag a
+host passes in -- it is a different piece of silicon:
 
-| block | OCS/ECS | AGA |
-| --- | --- | --- |
-| `agnus_beam.sv` | no BEAMCON0 at all | BEAMCON0 and the programmable beam |
-| `agnus_bpldma.sv` | six pointers, no FMODE | eight, FMODE, page mode |
-| `denise_bitplanes.sv` | six planes, 16-bit shifters | eight, 64-bit |
-| `denise_sprites.sv` | 16-bit shifters | 64-bit |
-| `denise_priority.sv` | six planes to compare | eight, with BPLAM |
-| `denise_colortable.sv` | 32 registers of twelve bits | 256 of 24, LOCT, the bank |
+| block                  | OCS                         | ECS                                | AGA                              |
+| ---------------------- | --------------------------- | ---------------------------------- | -------------------------------- |
+| `agnus_beam.sv`        | no BEAMCON0 at all          | BEAMCON0 and the programmable beam | as ECS                           |
+| `agnus_bpldma.sv`      | six pointers, no FMODE      | six pointers, DIWHIGH              | eight, FMODE, page mode, DIWHIGH |
+| `agnus_copper.sv`      | CDANG opens $040..$07E      | CDANG opens every register         | as ECS                           |
+| `agnus_blitter.sv`     | BLTSIZE only                | BLTCON0L, BLTSIZV, BLTSIZH         | as ECS                           |
+| `denise_bitplanes.sv`  | six planes, 16-bit shifters | as OCS                             | eight, 64-bit                    |
+| `denise_sprites.sv`    | 16-bit shifters             | as OCS                             | 64-bit                           |
+| `denise_priority.sv`   | six planes to compare       | as OCS                             | eight, with BPLAM                |
+| `denise_colortable.sv` | 32 registers of twelve bits | as OCS                             | 256 of 24, LOCT, the bank        |
+
+**The ECS column is Agnus's, and for three blocks it was missing until
+22 Dec**: the chip passes its own `ECS` down to the copper, the
+blitter and the fetch engine (`agnus8367.sv`), and the bridge built
+each with the BLOCK'S default -- which is OCS for the copper and the
+fetch engine and ECS for the blitter, so it was wrong in both
+directions at once: no machine had DIWHIGH or the ECS CDANG, and an
+A1000 had BLTSIZV. The same class as Denise's HDELAY. Each block's
+test now asks every build the same ECS-only question and the OCS build
+has to say no (`test_copper.c`, `test_blitter.c`, `test_agnusdma.c`);
+building the ECS one with the default fails it.
 
 The host says which when it makes the model, and the machine is what
 knows: in qemu-amiga an A500 declares an Agnus whose VPOSR reads $00
