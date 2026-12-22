@@ -131,6 +131,7 @@ static void take_rga(AmigaChipsAgnusDma *a)
 
 template <typename BPL>
 static unsigned run_line(AmigaChipsAgnusDma *a, BPL *t, unsigned vpos,
+                         unsigned h0, unsigned h1,
                          unsigned ccks, int vblank, int vblend)
 {
     Vagnus_dma *d = a->slots;
@@ -143,7 +144,7 @@ static unsigned run_line(AmigaChipsAgnusDma *a, BPL *t, unsigned vpos,
     sp->vblank = vblank ? 1 : 0;
     sp->vblend = vblend ? 1 : 0;
 
-    for (h = 0; h < ccks; h++) {
+    for (h = h0; h < h1 && h < ccks; h++) {
         unsigned ack, n;
 
         t->hpos = h & 0x1ff;
@@ -426,13 +427,21 @@ void amigachips_agnusdma_set_mode(AmigaChipsAgnusDma *a, unsigned bpu,
 unsigned amigachips_agnusdma_line(AmigaChipsAgnusDma *a, unsigned vpos,
                                   unsigned ccks, int vblank, int vblend)
 {
+    return amigachips_agnusdma_line_part(a, vpos, 0, ccks, ccks, vblank,
+                                         vblend);
+}
+
+unsigned amigachips_agnusdma_line_part(AmigaChipsAgnusDma *a, unsigned vpos,
+                                       unsigned h0, unsigned h1,
+                                       unsigned ccks, int vblank, int vblend)
+{
     if (a->top6) {
-        return run_line(a, a->top6, vpos, ccks, vblank, vblend);
+        return run_line(a, a->top6, vpos, h0, h1, ccks, vblank, vblend);
     }
     if (a->top6e) {
-        return run_line(a, a->top6e, vpos, ccks, vblank, vblend);
+        return run_line(a, a->top6e, vpos, h0, h1, ccks, vblank, vblend);
     }
-    return run_line(a, a->top, vpos, ccks, vblank, vblend);
+    return run_line(a, a->top, vpos, h0, h1, ccks, vblank, vblend);
 }
 
 void amigachips_agnusdma_set_harddis(AmigaChipsAgnusDma *a, int on)

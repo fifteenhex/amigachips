@@ -153,6 +153,72 @@ int main(void)
     printf("       attached, the first pixel is colour %u\n", out[1]);
     ck("attached, the four bitplanes make one index", out[1] == 25);
 
+    printf("\nwhich sprites show a pixel, for the collision detector\n");
+    {
+        uint8_t act[32];
+        int ok = 1;
+
+        memset(pf, 0, sizeof(pf));
+        /* from reset: the spans above leave shifters half emptied */
+        amigachips_desprites_reset(d);
+        put_sprite(d, 0, 0x40, 0xff00, 0x0000);     /* pixels 1..8 */
+        put_sprite(d, 2, 0x42, 0xff00, 0x0000);     /* pixels 5..12 */
+        amigachips_desprites_span_active(d, 0x40, 24, 2, pf, out, act);
+        for (i = 0; i < 24; i++) {
+            unsigned want = ((i >= 1 && i <= 8) ? 0x01 : 0) |
+                            ((i >= 5 && i <= 12) ? 0x04 : 0);
+
+            ok = ok && act[i] == want;
+        }
+        printf("       active:");
+        for (i = 0; i < 24; i++) {
+            printf(" %x", act[i]);
+        }
+        printf("\n");
+        ck("sprite 0 on 1..8, sprite 2 on 5..12, both on 5..8", ok);
+        ck("where both show, the colour is only the winner's",
+           out[6] == 17 && act[6] == 0x05);
+    }
+
+    printf("\na sprite the walk reaches is where one it starts at is\n");
+    {
+        int ok = 1;
+        unsigned hs;
+
+        /*
+         * HSTART $080..$087 with the span starting well left of all of
+         * them, at colour clock $3E (lores pixel $07C): the first pixel
+         * shown must be HSTART + 1 whatever the parity -- which is
+         * where a span STARTED at the sprite puts it, and where the
+         * whole of Denise does (hpos counted as the colour clock a
+         * pixel ends in). It was HSTART + 2 for every sprite the walk
+         * reached, before the walk clocked the beam a pixel ahead.
+         */
+        for (hs = 0x80; hs < 0x88; hs++) {
+            uint8_t act[40];
+            int first = -1;
+
+            amigachips_desprites_reset(o);
+            amigachips_desprites_write(o, SPR(0, 0), (hs >> 1) | 0x2c00);
+            amigachips_desprites_write(o, SPR(0, 1), hs & 1);
+            amigachips_desprites_write(o, SPR(0, 2), 0x8000);
+            amigachips_desprites_span_active(o, 0x3e, 40, 2, NULL, NULL,
+                                             act);
+            for (i = 0; i < 40; i++) {
+                if (act[i] && first < 0) {
+                    first = (int)i;
+                }
+            }
+            if (0x7c + first != (int)hs + 1) {
+                printf("       HSTART $%03x shows at $%03x\n", hs,
+                       0x7c + first);
+                ok = 0;
+            }
+        }
+        ck("HSTART $080..$087 each show at HSTART + 1", ok);
+        amigachips_desprites_reset(o);
+    }
+
     printf("\nwhat a line of sprites costs\n");
     for (n = 0; n < 8; n++) {
         put_sprite(d, n, 0x40 + n * 8, 0xffff, 0xffff);

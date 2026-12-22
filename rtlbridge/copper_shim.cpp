@@ -197,7 +197,57 @@ static unsigned run_frame(AmigaChipsCopper *c, M *t, unsigned lines,
     return steps;
 }
 
+/*
+ * The same walk a line at a time, so that a host can keep the copper
+ * level with the beam instead of running a frame in one go. Line 0
+ * starts with the vertical blank's restart, exactly as run_frame()
+ * does, so running lines 0..n-1 in pieces takes the same steps as a
+ * frame of n lines.
+ */
+template <typename M>
+static unsigned run_lines(AmigaChipsCopper *c, M *t, unsigned first,
+                          unsigned n, unsigned ccks_per_line,
+                          unsigned stride)
+{
+    unsigned steps = 0;
+    unsigned v, h;
+
+    if (!stride) {
+        stride = 2;
+    }
+    for (v = first; v < first + n; v++) {
+        if (v == 0) {
+            t->vpos = 0;
+            t->hpos = 0;
+            t->vblank_start = 1;
+            t->eval();
+            step(c, t);
+            steps++;
+            t->vblank_start = 0;
+            t->eval();
+        }
+        t->vpos = v & 0x1ff;
+        for (h = 0; h < ccks_per_line; h += stride) {
+            t->hpos = h & 0x1ff;
+            t->eval();
+            step(c, t);
+            steps++;
+        }
+    }
+    return steps;
+}
+
 extern "C" {
+
+unsigned amigachips_copper_run_lines(AmigaChipsCopper *c, unsigned first,
+                                     unsigned n, unsigned ccks_per_line,
+                                     unsigned stride)
+{
+    unsigned r;
+
+    WITH_T(c, { r = run_lines(c, t, first, n, ccks_per_line, stride); });
+    return r;
+}
 
 unsigned amigachips_copper_run_frame(AmigaChipsCopper *c, unsigned lines,
                                      unsigned ccks_per_line,

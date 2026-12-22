@@ -81,6 +81,17 @@ unsigned amigachips_copper_run_frame(AmigaChipsCopper *c, unsigned lines,
                                      unsigned ccks_per_line,
                                      unsigned stride);
 
+/*
+ * ...or `n` lines of it from line `first`, for a host that keeps the
+ * copper level with the beam rather than running a frame at once.
+ * Line 0 begins with the vertical blank's restart from COP1LC, so
+ * lines 0..n-1 run in any number of pieces take exactly the steps
+ * run_frame() takes for a frame of n lines.
+ */
+unsigned amigachips_copper_run_lines(AmigaChipsCopper *c, unsigned first,
+                                     unsigned n, unsigned ccks_per_line,
+                                     unsigned stride);
+
 #ifdef __cplusplus
 }
 #endif

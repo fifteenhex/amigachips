@@ -83,6 +83,19 @@ void amigachips_desprites_span(AmigaChipsDeSprites *d, unsigned hpos,
                                unsigned npix, unsigned ppc,
                                const uint8_t *pf, uint8_t *out);
 
+/*
+ * ...and the same walk, saying for each pixel WHICH SPRITES ARE
+ * SHOWING A PIXEL THERE: bit n for sprite n, a non-zero pixel of an
+ * armed sprite (denise_sprites.sv's `active`). That is what the
+ * collision detector is fed, and it is not recoverable from `out`,
+ * which is only the sprite that WON. `out` and `active` may each be
+ * NULL.
+ */
+void amigachips_desprites_span_active(AmigaChipsDeSprites *d, unsigned hpos,
+                                      unsigned npix, unsigned ppc,
+                                      const uint8_t *pf, uint8_t *out,
+                                      uint8_t *active);
+
 /* Is any sprite armed? A host with nothing to draw can skip the walk
  * entirely, and on most lines of most screens that is the answer. */
 int amigachips_desprites_any(const AmigaChipsDeSprites *d);

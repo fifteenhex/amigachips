@@ -128,6 +128,88 @@ int main(void)
     uint16_t v;
     int ok;
 
+    printf("\na line run in pieces is the same line\n");
+    {
+        static struct { int plane; uint32_t addr; } one[40000];
+        static struct { unsigned reg; uint16_t val; } oner[8000];
+        unsigned none = 0, noner = 0, pass;
+        int same = 1;
+
+        for (i = 0; i < SPR_WORDS; i++) {
+            sprmem[i] = 0;
+        }
+        sprmem[0] = 0x3050;             /* VSTART $30, HSTART $A0 */
+        sprmem[1] = 0x3800;             /* VSTOP $38 */
+        for (i = 2; i < 18; i++) {
+            sprmem[i] = (uint16_t)(0x1111 * i);
+        }
+        for (pass = 0; pass < 2; pass++) {
+            unsigned k = 0, kr = 0;
+
+            amigachips_agnusdma_reset(a);
+            amigachips_agnusdma_write(a, R_SPR0PTH, SPR_BASE >> 16);
+            amigachips_agnusdma_write(a, R_SPR0PTH + 2, SPR_BASE & 0xffff);
+            amigachips_agnusdma_write(a, R_DDFSTRT, 0x0038);
+            amigachips_agnusdma_write(a, R_DDFSTOP, 0x00d0);
+            amigachips_agnusdma_write(a, R_DIWSTRT, 0x2c81);
+            amigachips_agnusdma_write(a, R_DIWSTOP, 0xf4c1);
+            ptr(a, 0, 0x002000);
+            ptr(a, 1, 0x003000);
+            amigachips_agnusdma_set_mode(a, 2, 0);
+            for (y = 0; y < 312; y++) {
+                ngot = 0;
+                nrga = 0;
+                if (pass == 0) {
+                    amigachips_agnusdma_line(a, y, CCKS, y < 0x1a,
+                                             y == 0x19);
+                } else {
+                    /* uneven pieces, some of them inside a fetch */
+                    static const unsigned cut[] = {
+                        0, 1, 0x15, 0x3a, 0x40, 0x41, 0x90, CCKS
+                    };
+                    for (i = 0; i + 1 < 8; i++) {
+                        amigachips_agnusdma_line_part(a, y, cut[i],
+                                                      cut[i + 1], CCKS,
+                                                      y < 0x1a, y == 0x19);
+                    }
+                }
+                for (i = 0; i < ngot; i++) {
+                    if (pass == 0) {
+                        if (none < 40000) {
+                            one[none].plane = got[i].plane;
+                            one[none++].addr = got[i].addr;
+                        }
+                    } else if (k >= none || one[k].plane != got[i].plane ||
+                               one[k++].addr != got[i].addr) {
+                        same = 0;
+                    }
+                }
+                for (i = 0; i < nrga; i++) {
+                    if (pass == 0) {
+                        if (noner < 8000) {
+                            oner[noner].reg = rga[i].reg;
+                            oner[noner++].val = rga[i].val;
+                        }
+                    } else if (kr >= noner || oner[kr].reg != rga[i].reg ||
+                               oner[kr++].val != rga[i].val) {
+                        same = 0;
+                    }
+                }
+            }
+            if (pass == 1) {
+                same = same && k == none && kr == noner;
+            }
+        }
+        printf("       %u bitplane words and %u sprite writes a frame\n",
+               none, noner);
+        ck("the same fetches and the same sprite writes, in order",
+           same && none > 1000 && noner > 8);
+        for (i = 0; i < SPR_WORDS; i++) {
+            sprmem[i] = 0;
+        }
+        amigachips_agnusdma_reset(a);
+    }
+
     printf("agnus's display DMA: two windows, and they differ\n");
 
     /* A standard lores screen: DDF $38..$D0, DIW $2C81..$2CC1 */

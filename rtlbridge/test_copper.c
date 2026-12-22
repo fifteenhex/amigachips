@@ -194,6 +194,45 @@ int main(void)
         amigachips_copper_free(p);
     }
 
+    printf("\na frame run a few lines at a time is the same frame\n");
+    {
+        struct Move whole[64];
+        unsigned nwhole, v, n, i, same;
+        static const unsigned piece[] = { 1, 3, 7, 2, 16, 5 };
+
+        list_words = nmoves = 0;
+        memset(list, 0, sizeof(list));
+        ins(0x0180, 0x0111);                /* at the top */
+        ins(0x2c07, 0xfffe);                /* WAIT $2C,$06 */
+        ins(0x0180, 0x0222);
+        ins(0x2c41, 0xfffe);                /* WAIT $2C,$40: the same line */
+        ins(0x0180, 0x0333);
+        ins(0x9001, 0xff00);                /* WAIT $90 */
+        ins(0x0180, 0x0444);
+        ins(0xffff, 0xfffe);
+        amigachips_copper_write(c, R_COP1LCH, 0);
+        amigachips_copper_write(c, R_COP1LCL, 0);
+        amigachips_copper_run_frame(c, LINES, CCKS, 0);
+        nwhole = nmoves;
+        memcpy(whole, moves, sizeof(whole));
+        nmoves = 0;
+        for (v = 0, i = 0; v < LINES; v += n, i++) {
+            n = piece[i % 6];
+            if (v + n > LINES) {
+                n = LINES - v;
+            }
+            amigachips_copper_run_lines(c, v, n, CCKS, 0);
+        }
+        same = nmoves == nwhole && nwhole == 4;
+        for (i = 0; same && i < nwhole; i++) {
+            same = moves[i].reg == whole[i].reg &&
+                   moves[i].val == whole[i].val &&
+                   moves[i].vpos == whole[i].vpos &&
+                   moves[i].hpos == whole[i].hpos;
+        }
+        ck("four MOVEs, each at the same beam position both ways", same);
+    }
+
     printf("\nthe copper stops when its DMA does\n");
     amigachips_copper_set_dma(c, 0);
     nmoves = 0;

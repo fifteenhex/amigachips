@@ -117,6 +117,17 @@ void amigachips_agnusdma_set_mode(AmigaChipsAgnusDma *a, unsigned bpu,
  */
 unsigned amigachips_agnusdma_line(AmigaChipsAgnusDma *a, unsigned vpos,
                                   unsigned ccks, int vblank, int vblend);
+/*
+ * PART OF A LINE: colour clocks `h0` up to (not including) `h1` of a
+ * line of `ccks`. A host that has other things happening on the line
+ * -- the copper moving a pointer, the CPU writing a register -- runs
+ * the beam up to each of them and then makes the write, which is what
+ * the chip sees. Running 0..ccks in any number of pieces is the same
+ * as one call to amigachips_agnusdma_line().
+ */
+unsigned amigachips_agnusdma_line_part(AmigaChipsAgnusDma *a, unsigned vpos,
+                                       unsigned h0, unsigned h1,
+                                       unsigned ccks, int vblank, int vblend);
 
 /*
  * CLOCK EVERY COLOUR CLOCK, whether or not the chip can act on it.

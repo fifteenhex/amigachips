@@ -117,7 +117,7 @@ template <typename B> static void init_pri(B *b)
 
 template <typename A, typename B>
 static void span(A *s, B *p, unsigned hpos, unsigned npix, unsigned ppc,
-                 const uint8_t *pf, uint8_t *out)
+                 const uint8_t *pf, uint8_t *out, uint8_t *active)
 {
     unsigned i;
 
@@ -132,7 +132,17 @@ static void span(A *s, B *p, unsigned hpos, unsigned npix, unsigned ppc,
     step2(s, p);
 
     for (i = 0; i < npix; i++) {
-        s->hpos = (hpos + i / ppc) & 0x1ff;
+        /*
+         * THE BEAM A PIXEL AHEAD: each pixel is clocked with the colour
+         * clock it ENDS in, which is where the chip's hpos has got to by
+         * the edge that shows it (the whole of Denise is driven the
+         * same way). Clocked with the one it starts in, a sprite whose
+         * HSTART the walk reached -- rather than one the span started
+         * at -- showed a lores pixel right of where it belongs, and two
+         * sprites at the same parity sixteen pixels apart came out
+         * seventeen apart.
+         */
+        s->hpos = (hpos + (i + 1) / ppc) & 0x1ff;
         s->pix_en = s->lo_en = 0;
         s->eval();
         p->sprdat = s->sprdat;
@@ -141,6 +151,9 @@ static void span(A *s, B *p, unsigned hpos, unsigned npix, unsigned ppc,
         p->eval();
         if (out) {
             out[i] = p->index;
+        }
+        if (active) {
+            active[i] = s->active;
         }
         /* ...and the pixel moves on */
         s->pix_en = s->lo_en = 1;
@@ -268,10 +281,21 @@ void amigachips_desprites_span(AmigaChipsDeSprites *d, unsigned hpos,
     if (!ppc) {
         ppc = 2;
     }
+    amigachips_desprites_span_active(d, hpos, npix, ppc, pf, out, NULL);
+}
+
+void amigachips_desprites_span_active(AmigaChipsDeSprites *d, unsigned hpos,
+                                      unsigned npix, unsigned ppc,
+                                      const uint8_t *pf, uint8_t *out,
+                                      uint8_t *active)
+{
+    if (!ppc) {
+        ppc = 2;
+    }
     if (d->spr6) {
-        span(d->spr6, d->pri6, hpos, npix, ppc, pf, out);
+        span(d->spr6, d->pri6, hpos, npix, ppc, pf, out, active);
     } else {
-        span(d->spr, d->pri, hpos, npix, ppc, pf, out);
+        span(d->spr, d->pri, hpos, npix, ppc, pf, out, active);
     }
 }
 
