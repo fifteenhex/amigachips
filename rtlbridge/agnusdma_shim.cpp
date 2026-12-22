@@ -54,6 +54,9 @@ struct AmigaChipsAgnusDma {
     Vagnus_ptrdma *ptr;
     AmigaChipsAgnusDmaOps ops;
     int clock_every;            /* the slow path: see the header */
+    /* DDFSTRT and DDFSTOP as written, for the colour clocks on which
+     * the fetch engine's DDF flip-flop can change (see run_line) */
+    unsigned ddfstrt, ddfstop;
 };
 
 /*
@@ -289,7 +292,17 @@ static unsigned run_line(AmigaChipsAgnusDma *a, BPL *t, unsigned vpos,
             d->clk = 1;
             d->eval();
         }
-        if (a->clock_every || t->dma_ack || t->line_end) {
+        /*
+         * ...AND ON THE TWO COLOUR CLOCKS ITS DDF FLIP-FLOP CAN CHANGE:
+         * agnus_bpldma.sv (39984e6) sets it where hpos meets DDFSTRT and
+         * clears it where it meets DDFSTOP, whether or not anything is
+         * fetched, and carries it over the line end. Skipping those two
+         * clocks lost the carry, so a DDFSTOP the line never reaches
+         * ($E8) fetched 21 lores words where the chip and a real A4000
+         * fetch 25.
+         */
+        if (a->clock_every || t->dma_ack || t->line_end ||
+            h == a->ddfstrt || h == a->ddfstop) {
             tick(t);
         }
         if (a->clock_every || sp->line_start || ack) {
@@ -413,6 +426,7 @@ void amigachips_agnusdma_free(AmigaChipsAgnusDma *a)
 
 void amigachips_agnusdma_reset(AmigaChipsAgnusDma *a)
 {
+    a->ddfstrt = a->ddfstop = 0;
     T(a, rst) = 1;
     a->slots->rst = 1;
     a->spr->rst = 1;
@@ -475,6 +489,12 @@ void amigachips_agnusdma_write(AmigaChipsAgnusDma *a, unsigned addr,
                       & 1;
     a->spr->words_wide = T(a, spr_words);
     a->spr->eval();
+
+    if (r == (0x092 >> 1)) {
+        a->ddfstrt = val & 0xff;
+    } else if (r == (0x094 >> 1)) {
+        a->ddfstop = val & 0xff;
+    }
 }
 
 void amigachips_agnusdma_set_mode(AmigaChipsAgnusDma *a, unsigned bpu,

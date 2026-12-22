@@ -266,6 +266,45 @@ int main(void)
         amigachips_agnusdma_reset(a);
     }
 
+    printf("\na DDFSTOP no line reaches carries the fetch over (Alice)\n");
+    {
+        unsigned got_slow = 0, got_fast = 0, pass;
+
+        /*
+         * DDF $38..$E8, one lores plane: agnus_bpldma.sv's DDF flop is
+         * still set when the next line starts, so the fetch begins at
+         * the hard start $18 -- 25 words, as the whole chip
+         * (tb_agnus_alice) and a real A4000 give. The flop changes on
+         * the clocks where hpos meets DDFSTRT and DDFSTOP whether or
+         * not anything is fetched, so the bridge has to clock those
+         * two: it did not, and gave 21.
+         */
+        for (pass = 0; pass < 2; pass++) {
+            amigachips_agnusdma_reset(a);
+            amigachips_agnusdma_clock_every(a, pass == 0);
+            amigachips_agnusdma_write(a, R_DDFSTRT, 0x0038);
+            amigachips_agnusdma_write(a, R_DDFSTOP, 0x00e8);
+            amigachips_agnusdma_write(a, R_DIWSTRT, 0x2c81);
+            amigachips_agnusdma_write(a, R_DIWSTOP, 0xf4c1);
+            ptr(a, 0, 0x001000);
+            amigachips_agnusdma_set_mode(a, 1, 0);
+            for (y = 0; y < 0x30; y++) {
+                n = line(a, y);
+            }
+            if (pass == 0) {
+                got_slow = n;
+            } else {
+                got_fast = n;
+            }
+        }
+        amigachips_agnusdma_clock_every(a, 0);
+        printf("       every colour clock %u words, skipping %u\n",
+               got_slow, got_fast);
+        ck("25 words a line, and the same either way",
+           got_slow == 25 && got_fast == 25);
+        amigachips_agnusdma_reset(a);
+    }
+
     printf("\nsuper-hires: a word period of two colour clocks\n");
     {
         unsigned lo, hi, sh;
