@@ -138,6 +138,23 @@ this implementation does nothing with them: there is no RAS/CAS
 generation, because an FPGA recreation talks to a memory controller
 rather than to DRAM directly.
 
+**A CPU register write never loses to a DMA write.** One write a clock
+goes through the register bus, and the copper, the bitplane fetch and the
+sprite engine each write in a DMA slot. On the real chip the CPU reaches a
+register only in a slot of its own, so the two never meet; a host that
+offers a write in any clock can, and the bus mux used to give that clock
+to the DMA write and drop the CPU's without a trace (the AGA audit's
+item 19). Such a write now waits in a four-entry queue and goes in the
+first clock no DMA write uses, in order, ahead of any later CPU write.
+Four covers the longest run of DMA writes, an FMODE 3 fetch's four words
+on four clocks. A host that writes every clock for longer must watch
+`rga_we`, as the A4000 build does (it holds both reads and writes off a
+DMA write's clock). Reads are not queued: a read in a DMA write's clock
+is decoded against the DMA write's address. `tb_agnus8367` sweeps a CPU
+write over every clock of a copper list of MOVEs (23 of 96 were lost
+before) and `tb_agnus_alice_wide` offers six in a row into a four-word
+fetch.
+
 ## The two windows
 
 This is the part that confuses people, and getting it wrong gives a

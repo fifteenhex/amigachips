@@ -20,14 +20,15 @@ s = s.replace(".vpos(vpos[8:0]), .line_start(spr_line_first),",
 '
 
 mutate "copper writes do not reach Agnus's own registers" agnus8367/agnus8367.sv '
-s = s.replace("    wire        reg_we   = cpu_we | cop_we | bpl_we | spr_rga_we;",
-              "    wire        reg_we   = cpu_we | bpl_we | spr_rga_we;")
+s = s.replace("    wire        reg_we   = cpu_wr | dma_we;",
+              "    wire        reg_we   = cpu_wr | bpl_we | spr_rga_we;")
 '
 
 mutate "the register read address follows whoever is writing" agnus8367/agnus8367.sv '
 s = s.replace("""    wire [8:1]  reg_addr = cop_we     ? cop_addr
                          : bpl_we     ? bpl_addr
-                         : spr_rga_we ? spr_rga_addr : cpu_addr;""",
+                         : spr_rga_we ? spr_rga_addr
+                         : cpu_wr     ? cpu_wa : cpu_addr;""",
 """    wire [8:1]  reg_addr = cpu_we     ? cpu_addr
                          : bpl_we     ? bpl_addr
                          : spr_rga_we ? spr_rga_addr : cop_addr;""")
@@ -245,6 +246,28 @@ s = s.replace("            mem_dout = dsk_dout;", "            mem_dout = 16\x27
 mutate "the disk slot always writes" agnus8367/agnus8367.sv '
 s = s.replace("            mem_wr   = dsk_wr;\n            mem_addr = dsk_addr;",
               "            mem_wr   = 1\x27b1;\n            mem_addr = dsk_addr;")
+'
+
+mutate "a CPU write in the clock of a DMA write is dropped" agnus8367/agnus8367.sv '
+s = s.replace("    wire        hq_push  = cpu_we & (dma_we | (hq_n != 3\x27d0))",
+              "    wire        hq_push  = 1\x27b0 & (dma_we | (hq_n != 3\x27d0))")
+'
+
+mutate "a CPU write in the clock of a DMA write wins it" agnus8367/agnus8367.sv '
+s = s.replace("    wire        cpu_wr   = ~dma_we & ((hq_n != 3\x27d0) | cpu_we);",
+              "    wire        cpu_wr   = (hq_n != 3\x27d0) | cpu_we;")
+'
+
+mutate "a write offered while one waits overtakes it" agnus8367/agnus8367.sv '
+s = s.replace("    wire        hq_push  = cpu_we & (dma_we | (hq_n != 3\x27d0))",
+              "    wire        hq_push  = cpu_we & dma_we")
+s = s.replace("    wire        cpu_wr   = ~dma_we & ((hq_n != 3\x27d0) | cpu_we);\n    wire [8:1]  cpu_wa   = (hq_n != 3\x27d0) ? hq_addr[0] : cpu_addr;\n    wire [15:0] cpu_wd   = (hq_n != 3\x27d0) ? hq_din[0]  : cpu_din;",
+              "    wire        cpu_wr   = ~dma_we & ((hq_n != 3\x27d0) | cpu_we);\n    wire [8:1]  cpu_wa   = cpu_we ? cpu_addr : hq_addr[0];\n    wire [15:0] cpu_wd   = cpu_we ? cpu_din : hq_din[0];")
+'
+
+mutate "a waiting write goes in with the offered write\x27s data" agnus8367/agnus8367.sv '
+s = s.replace("    wire [15:0] cpu_wd   = (hq_n != 3\x27d0) ? hq_din[0]  : cpu_din;",
+              "    wire [15:0] cpu_wd   = cpu_din;")
 '
 
 mut_summary

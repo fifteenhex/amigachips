@@ -323,6 +323,52 @@ int main(int argc, char **argv) {
         ck("each four is four consecutive words of memory, in order", ok);
     }
 
+    // ---- CPU WRITES OFFERED DURING A WIDE FETCH'S WRITES WAIT THEIR TURN ----
+    //
+    // An FMODE 3 fetch writes its four words to BPL1DAT on four clocks in
+    // a row, so a host offering a register write every clock meets all
+    // four. None of its writes may be lost and none may overtake another:
+    // six DMACON writes from the clock the run starts, the fourth clearing
+    // what the first set.
+    printf("\nCPU writes offered during a wide fetch's writes wait their turn\n");
+    {
+        int tried = 0, wrong = 0;
+        for (int skip = 0; skip < 4; skip++) {
+            run_display(1, 0x0003, 50);
+            int ph = 0, runs = 0;
+            auto tick = [&]() { clk1(ph == 0); ph = (ph + 1) & 7; };
+            // to the start of a run of BPL1DAT writes, skipping `skip` runs
+            for (int guard = 0; guard < 227 * 8 * 4; guard++) {
+                tick();
+                if (top->rga_we && top->rga_addr == (0x110 >> 1)) {
+                    if (runs++ == skip) break;
+                    while (top->rga_we) tick();
+                }
+            }
+            static const uint16_t seq[6] = { SET | 0x01, SET | 0x02, SET | 0x04,
+                                             0x0001, SET | 0x08, SET | 0x10 };
+            int met = 0;
+            for (int i = 0; i < 6; i++) {
+                if (top->rga_we) met++;
+                top->cpu_addr = A_DMACON; top->cpu_we = 1; top->cpu_din = seq[i];
+                tick();
+            }
+            top->cpu_we = 0; top->cpu_addr = 0; top->cpu_din = 0; top->eval();
+            for (int i = 0; i < 16; i++) tick();
+            for (int g = 0; top->rga_we && g < 16; g++) tick();
+            top->cpu_addr = 0x002 >> 1; top->eval();
+            uint16_t got = top->dout;
+            top->cpu_addr = 0; top->eval();
+            tried++;
+            if (met < 3 || (got & 0x001F) != 0x001E) {
+                if (!wrong) printf("       run %d: %d of the writes met a DMA write; DMACONR %04x\n",
+                                   skip, met, got);
+                wrong++;
+            }
+        }
+        ck("six writes into four-word runs: none lost, none out of order", tried == 4 && wrong == 0);
+    }
+
     printf(fails ? "FAILED: %d\n" : "passed: 0 failure(s)\n", fails);
     delete top;
     return fails ? 1 : 0;

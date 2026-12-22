@@ -438,6 +438,86 @@ int main(int argc, char **argv) {
     }
     ck("a sprite inside vertical blank never starts", !any_data);
 
+    // ---- A CPU WRITE IN THE CLOCK OF A DMA WRITE IS NOT LOST ----------------
+    //
+    // One register write a clock goes through this chip, and the copper,
+    // the bitplane fetch and the sprite engine each take it in a DMA slot.
+    // On the real chip the CPU reaches a register only in a slot of its
+    // own, so the two never meet; a host that is not that careful offers
+    // a CPU write in the same clock as a copper MOVE, and the mux used to
+    // give the clock to the MOVE and drop the CPU's write without a word.
+    // So the CPU's write waits for the first clock nothing else writes.
+    // Swept over every clock of a copper list of MOVEs: the CPU's DMACON
+    // write must take every time, and the MOVEs must all still arrive.
+    printf("\na CPU write in the clock of a DMA write is not lost\n");
+    {
+        int lost = 0, met = 0, moves_short = 0;
+        for (int k = 0; k < 96; k++) {
+            reset_chip();
+            wr(A_DMACON, SET | DMAEN | COPEN);
+            wr(A_COPCON, 0x0002);
+            for (int i = 0; i < 24; i++) {
+                ram[2 * i] = 0x0100;                       // MOVE BPLCON0
+                ram[2 * i + 1] = (uint16_t)(0x0200 | i);   // harmless values
+            }
+            ram[48] = 0xFFFF; ram[49] = 0xFFFE;            // end of list
+            wr(A_COP1LCH, 0x0000);
+            wr(A_COP1LCL, 0x0000);
+            wr(A_COPJMP1, 0x0000);
+            colour(k);
+            size_t before = rga.size();
+            top->cpu_addr = A_DMACON; top->cpu_we = 1; top->cpu_din = SET | 0x0001;
+            clk1(true);
+            top->cpu_we = 0; top->cpu_addr = 0; top->cpu_din = 0; top->eval();
+            if (rga.size() != before) met++;
+            colour(120);
+            top->eval();
+            for (int g = 0; top->rga_we && g < 16; g++) clk1(false);
+            if (!(rd(A_DMACONR) & 0x0001)) lost++;
+            int moves = 0;
+            for (auto &w : rga) if (w.first == A_BPLCON0) moves++;
+            if (moves != 24) moves_short++;
+        }
+        ck("the sweep did offer a write in the clock of a MOVE", met > 0);
+        ckx("CPU writes lost to a MOVE in the same clock", lost, 0);
+        ckx("sweeps in which the copper lost a MOVE", moves_short, 0);
+
+        // ...and a write that waits keeps its place: six writes on six
+        // clocks in a row, from every clock of the same list, each
+        // setting one DMACON bit and the fourth clearing the first. A
+        // write overtaking the one waiting ahead of it leaves bit 0 set.
+        int wrong = 0;
+        for (int k = 0; k < 96; k++) {
+            reset_chip();
+            wr(A_DMACON, SET | DMAEN | COPEN);
+            wr(A_COPCON, 0x0002);
+            wr(A_COP1LCH, 0x0000);
+            wr(A_COP1LCL, 0x0000);
+            wr(A_COPJMP1, 0x0000);
+            colour(k);
+            static const uint16_t seq[6] = { SET | 0x01, SET | 0x02, SET | 0x04,
+                                             0x0001, SET | 0x08, SET | 0x10 };
+            for (int i = 0; i < 6; i++) {
+                top->cpu_addr = A_DMACON; top->cpu_we = 1; top->cpu_din = seq[i];
+                clk1(true);
+            }
+            top->cpu_we = 0; top->cpu_addr = 0; top->cpu_din = 0; top->eval();
+            colour(20);
+            // a READ has no queue: it is decoded against whatever address
+            // the bus carries, so it is taken in a clock with no DMA write
+            // in it, as the CPU's own slot would be
+            top->eval();
+            for (int g = 0; top->rga_we && g < 16; g++) clk1(false);
+            uint16_t got = rd(A_DMACONR);
+            if ((got & 0x001F) != 0x001E) {
+                if (!wrong) printf("       k %d: DMACONR %04x\n", k, got);
+                wrong++;
+            }
+        }
+        ckx("six writes in a row against the MOVEs: sweeps that lost or reordered one",
+            wrong, 0);
+    }
+
     printf("\nreset\n");
     reset_chip();
     ckx("DMACON is clear", rd(A_DMACONR) & 0x07FF, 0);

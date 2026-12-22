@@ -170,11 +170,57 @@ module agnus8367 #(
     logic [8:1]  bpl_addr;
     logic [15:0] bpl_data;
 
-    // One write wins per cycle. A bitplane fetch and a copper MOVE
-    // cannot both complete in the same colour clock, because they are
-    // granted different slots, so the priority here never actually
-    // arbitrates -- it is here to make the mux total.
-    wire        reg_we   = cpu_we | cop_we | bpl_we | spr_rga_we;
+    // One write a clock goes through the register bus. A bitplane fetch,
+    // a copper MOVE and a sprite fetch cannot meet -- each writes on the
+    // strength of a DMA slot and the allocator grants one at a time.
+    //
+    // A CPU WRITE IS NEVER LOST TO ONE OF THEM. On the real chip the CPU
+    // reaches a register only in a slot of its own, so it cannot meet a
+    // DMA write either; a host that offers its write in any clock can,
+    // and the mux used to give that clock to the DMA write and drop the
+    // CPU's without a trace -- a lost DMACON, BLTSIZE or colour write,
+    // which looks like a random hang. So a CPU write offered in the clock
+    // of a DMA write waits in a short queue and goes in the first clock
+    // nobody else writes, in order, ahead of any later CPU write. Four
+    // entries cover the longest run of DMA writes (an FMODE 3 fetch's
+    // four words) against a host that writes every clock through it;
+    // a host that keeps writing every clock for longer than that has to
+    // look at rga_we, as the A4000 build's does. A read is not queued:
+    // it sees the CPU's address unless a write is going through.
+    wire        dma_we = cop_we | bpl_we | spr_rga_we;
+
+    logic [2:0]  hq_n;                    // writes waiting, 0..4
+    logic [8:1]  hq_addr [4];
+    logic [15:0] hq_din  [4];
+    // The CPU's write this clock: the oldest waiting, else the one offered.
+    wire        cpu_wr   = ~dma_we & ((hq_n != 3'd0) | cpu_we);
+    wire [8:1]  cpu_wa   = (hq_n != 3'd0) ? hq_addr[0] : cpu_addr;
+    wire [15:0] cpu_wd   = (hq_n != 3'd0) ? hq_din[0]  : cpu_din;
+    // An offered write that does not go in this clock joins the queue --
+    // a full one too, when its oldest entry leaves in the same clock.
+    wire        hq_pop   = cpu_wr & (hq_n != 3'd0);
+    wire        hq_push  = cpu_we & (dma_we | (hq_n != 3'd0))
+                         & ((hq_n != 3'd4) | hq_pop);
+    wire [2:0]  hq_tail  = hq_n - 3'(hq_pop);
+
+    always_ff @(posedge clk) begin
+        if (rst)
+            hq_n <= 3'd0;
+        else begin
+            if (hq_pop)
+                for (int i = 0; i < 3; i++) begin
+                    hq_addr[i] <= hq_addr[i + 1];
+                    hq_din[i]  <= hq_din[i + 1];
+                end
+            if (hq_push) begin
+                hq_addr[2'(hq_tail)] <= cpu_addr;
+                hq_din[2'(hq_tail)]  <= cpu_din;
+            end
+            hq_n <= hq_tail + 3'(hq_push);
+        end
+    end
+
+    wire        reg_we   = cpu_wr | dma_we;
     // The address DEFAULTS to the CPU's, because a READ needs it too --
     // and on a read cpu_we is low. Selecting the CPU's address only
     // when it is writing left every read looking at whatever Agnus
@@ -183,10 +229,11 @@ module agnus8367 #(
     // happen in DMA slots rather than in the CPU's.
     wire [8:1]  reg_addr = cop_we     ? cop_addr
                          : bpl_we     ? bpl_addr
-                         : spr_rga_we ? spr_rga_addr : cpu_addr;
+                         : spr_rga_we ? spr_rga_addr
+                         : cpu_wr     ? cpu_wa : cpu_addr;
     wire [15:0] reg_din  = cop_we     ? cop_data
                          : bpl_we     ? bpl_data
-                         : spr_rga_we ? spr_rga_data : cpu_din;
+                         : spr_rga_we ? spr_rga_data : cpu_wd;
 
     // Three things write to the rest of the chipset: the copper, the
     // bitplane fetch and the sprite engine. They cannot collide --

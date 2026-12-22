@@ -115,4 +115,13 @@ s = s.replace("    wire [3:0] unit_sh = 4\x27(word_sh) + (shres ? 4\x27d1 : hire
               "    wire [3:0] unit_sh = (shres ? 4\x27d1 : hires ? 4\x27d2 : 4\x27d3);")
 '
 
+mutate "a full write queue refuses a write even as one leaves" agnus8367/agnus8367.sv '
+s = s.replace("                         & ((hq_n != 3\x27d4) | hq_pop);",
+              "                         & (hq_n != 3\x27d4);")
+'
+
+mutate "a write queue that does not move up" agnus8367/agnus8367.sv '
+s = s.replace("                    hq_din[i]  <= hq_din[i + 1];", "                    hq_din[i]  <= hq_din[i];")
+'
+
 mut_summary
