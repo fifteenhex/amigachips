@@ -59,11 +59,21 @@ Zorro II form; 4Ch shuts the board up. `cfgout` passes the chain on in
 either case.
 
 Without a flash the diag ROM is not claimed; with one the firmware is
-the flash's. The flash image was not fetched (Village Tronic's firmware,
-`PIV_FlashImage`; not in the permission) -- and **Picasso96 needs it**:
-`PicassoIV.card` opens `PicassoIV.resource` at its FindCard entry and
-returns "no board" without it (disassembled, offset 226h of the card
-file). Linux cirrusfb needs nothing from it.
+the flash's. **Picasso96 needs the flash**: `PicassoIV.card` opens
+`PicassoIV.resource` at its FindCard entry and returns "no board"
+without it (disassembled, offset 226h of the card file). Linux cirrusfb
+needs nothing from it.
+
+The firmware image (`PIV_FlashImage74`, 131072 bytes, from the vendor's
+successor site; `/workspace/files/rtg-refs/picasso4/`, never in git)
+settled one thing about this model: **its bytes 192-223 are the Zorro
+III autoconfig block, and decoded as nybbles they are 91h, 18h, 30h,
+0877h, serial 0, diag vector 0200h -- the values in the table above,
+which had been generated from the IDs and WinUAE's reading before the
+image was seen.** The Zorro II block is at bytes 0-31 (er_Type Cxh).
+The firmware code that follows is what the ROM loader at +200h runs;
+whether the flash view `flash[A >> 1]` serves it the way the real board
+does is the first thing to watch with the image loaded.
 
 ## The windows (offsets from the board's base)
 
