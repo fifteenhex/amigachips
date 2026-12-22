@@ -88,6 +88,20 @@ template <typename T> static void clk_one(T *m)
     m->eval();
 }
 
+/*
+ * The same edge in two evaluations rather than three: settling the
+ * inputs and taking the clock low are one evaluation, because every
+ * flop in these blocks is on the rising edge. The line walk does this
+ * a thousand times a line.
+ */
+template <typename T> static void tick(T *m)
+{
+    m->clk = 0;
+    m->eval();
+    m->clk = 1;
+    m->eval();
+}
+
 #define T(a, expr) ((a)->top6 ? ((a)->top6->expr) :                    \
                     (a)->top6e ? ((a)->top6e->expr) : ((a)->top->expr))
 
@@ -138,6 +152,12 @@ static unsigned run_line(AmigaChipsAgnusDma *a, BPL *t, unsigned vpos,
     Vagnus_sprdma *sp = a->spr;
     Vagnus_ptrdma *pt = a->ptr;
     unsigned h, got = 0;
+    /*
+     * THE SPRITE ENGINE HAS NO BEAM INPUT but the line's, so it is
+     * evaluated when one of its inputs has changed and not on every
+     * colour clock: its outputs cannot move otherwise.
+     */
+    int sp_dirty = 1;
 
     t->vpos = vpos & 0x7ff;
     sp->vpos = vpos & 0x1ff;
@@ -156,9 +176,16 @@ static unsigned run_line(AmigaChipsAgnusDma *a, BPL *t, unsigned vpos,
          * because the two slots that follow have to know where their
          * words are going before the first of them is granted.
          */
-        sp->line_start = (h == 0);
+        if (sp->line_start != (h == 0)) {
+            sp->line_start = (h == 0);
+            sp_dirty = 1;
+        }
+        t->clk = 0;
         t->eval();
-        sp->eval();
+        if (sp_dirty) {
+            sp->eval();
+            sp_dirty = 0;
+        }
 
         /* the engines ask, the allocator decides whose slot this is */
         d->display_window = t->display_window;
@@ -169,6 +196,7 @@ static unsigned run_line(AmigaChipsAgnusDma *a, BPL *t, unsigned vpos,
         d->bpl_start = t->bpl_start;
         d->bpl_req = t->dma_req;
         d->spr_req = sp->dma_req;
+        d->clk = 0;
         d->eval();
 
         if (t->dma_req && d->bpl_ack) {
@@ -211,34 +239,59 @@ static unsigned run_line(AmigaChipsAgnusDma *a, BPL *t, unsigned vpos,
 
         ack = d->spr_ack & sp->dma_req;
         if (ack) {
-            for (n = 0; n < 8; n++) {
-                if (ack & (1u << n)) {
-                    /*
-                     * The POINTER is the pointer block's, and the word
-                     * goes back to the engine because the engine reads
-                     * it: a control word tells it where the sprite is
-                     * and when it stops.
-                     */
-                    sp->dma_din = a->ops.read16(a->ops.opaque,
-                                                spr_ptr(a, n) << 1);
-                    break;
-                }
+            int w;
+
+            for (n = 0; n < 8 && !(ack & (1u << n)); n++) {
             }
-            sp->dma_ack = ack;
-            pt->spr_ack = ack;
+            /*
+             * ONE SLOT, AND EVERY WORD OF THE FETCH IN IT -- the same
+             * as a wide bitplane fetch, and for the same reason: the
+             * engine holds the slot while it says there are words to
+             * come (`dma_more`; agnus8367.sv keeps c_spr granted). An
+             * AGA sprite fetches two or four words for each of POS,
+             * CTL, DATA and DATB, and answering one word a slot read
+             * the second word of POS as CTL and the CTL word as data:
+             * a 32-pixel sprite showed three pixels and a 64-pixel one
+             * none.
+             */
+            for (w = 0; w < 8; w++) {
+                /*
+                 * The POINTER is the pointer block's, and the word
+                 * goes back to the engine because the engine reads
+                 * it: a control word tells it where the sprite is
+                 * and when it stops.
+                 */
+                sp->dma_din = a->ops.read16(a->ops.opaque,
+                                            spr_ptr(a, n) << 1);
+                sp->dma_ack = ack;
+                pt->spr_ack = ack;
+                sp->eval();
+                if (!sp->dma_more) {
+                    break;      /* the last word: clocked below */
+                }
+                tick(sp);
+                tick(pt);
+                take_rga(a);
+            }
         }
 
-        clk_one(d);
+        /* the allocator's inputs have not changed since it settled */
+        d->clk = 1;
+        d->eval();
         if (a->clock_every || t->dma_ack || t->line_end) {
-            clk_one(t);
+            tick(t);
         }
         if (a->clock_every || sp->line_start || ack) {
-            clk_one(sp);
-            clk_one(pt);
+            tick(sp);
+            tick(pt);
             take_rga(a);
+            sp_dirty = 1;
         }
         t->dma_ack = 0;
         t->dma_grant = 0;
+        if (sp->dma_ack || sp->line_start) {
+            sp_dirty = 1;
+        }
         sp->dma_ack = 0;
         pt->spr_ack = 0;
         sp->line_start = 0;
@@ -420,6 +473,15 @@ void amigachips_agnusdma_set_mode(AmigaChipsAgnusDma *a, unsigned bpu,
     T(a, hires) = hires ? 1 : 0;
     a->slots->bpu = bpu & 0xf;
     a->slots->hires = hires ? 1 : 0;
+    T(a, eval());
+    a->slots->eval();
+}
+
+void amigachips_agnusdma_set_shres(AmigaChipsAgnusDma *a, int shres)
+{
+    /* an OCS fetch engine has the input and the chip ties it low */
+    T(a, shres) = (shres && !a->top6) ? 1 : 0;
+    a->slots->shres = (shres && !a->top6) ? 1 : 0;
     T(a, eval());
     a->slots->eval();
 }

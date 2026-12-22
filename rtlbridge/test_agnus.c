@@ -67,10 +67,15 @@ static void mem_write(void *o, uint32_t w, uint16_t v)
     ram[w & 0xfffff] = v;
 }
 
+static int first_bpl = -1;
+
 static void rga_write(void *o, unsigned reg, uint16_t val)
 {
     if (reg >= 0x110 && reg <= 0x11e) {
         bpl_words++;
+    }
+    if (reg == 0x110 && first_bpl < 0) {
+        first_bpl = val;
     }
     if (reg == R_COLOR00) {
         color_writes++;
@@ -80,10 +85,19 @@ static void rga_write(void *o, unsigned reg, uint16_t val)
 
 static int use_pins;
 
+static AmigaChipsAgnus *make_as(const AmigaChipsAgnusOps *ops, int part,
+                                unsigned id, unsigned ram_512k)
+{
+    return use_pins ? amigachips_agnus_new_pins(ops, part, id, ram_512k)
+                    : amigachips_agnus_new(ops, part, id, ram_512k);
+}
+
+/* each part as the core's own defaults build it */
 static AmigaChipsAgnus *make(const AmigaChipsAgnusOps *ops, int part)
 {
-    return use_pins ? amigachips_agnus_new_pins(ops, part)
-                    : amigachips_agnus_new(ops, part);
+    return part == AC_AGNUS_ALICE ? make_as(ops, part, 0x22, 4)
+         : part == AC_AGNUS_ECS ? make_as(ops, part, 0x20, 2)
+         : make_as(ops, part, 0x00, 1);
 }
 
 static int run(const char *what)
@@ -193,7 +207,7 @@ static int run(const char *what)
      */
     printf("\nand a Fat Agnus fetches the same screen\n");
     {
-        AmigaChipsAgnus *f = amigachips_agnus_new(&ops, AC_AGNUS_FAT);
+        AmigaChipsAgnus *f = amigachips_agnus_new(&ops, AC_AGNUS_FAT, 0, 1);
 
         amigachips_agnus_write(f, R_DIWSTRT, 0x2c81);
         amigachips_agnus_write(f, R_DIWSTOP, 0xf4c1);
@@ -228,6 +242,74 @@ static int run(const char *what)
         printf("       VPOSR reads %04x\n", v);
         ck("the identification is there", (v & 0x7f00) != 0);
         amigachips_agnus_free(e);
+    }
+
+    printf("\nand each part is the part it was asked for\n");
+    {
+        static const struct {
+            int part;
+            unsigned id, ram;
+        } want[] = {
+            { AC_AGNUS_FAT, 0x00, 1 }, { AC_AGNUS_ECS, 0x20, 2 },
+            { AC_AGNUS_ECS, 0x22, 4 }, { AC_AGNUS_ALICE, 0x22, 4 },
+            { AC_AGNUS_ALICE, 0x23, 4 },
+        };
+        unsigned k;
+        int ok = 1, wrap_ok = 1;
+
+        for (k = 0; k < sizeof(want) / sizeof(want[0]); k++) {
+            AmigaChipsAgnus *e = make_as(&ops, want[k].part, want[k].id,
+                                         want[k].ram);
+            uint16_t v;
+            uint32_t base = 0x180000;   /* 1.5 MB: past a 1 MB part */
+            unsigned got;
+
+            if (!e) {
+                printf("       part %d $%02x %u: not built\n", want[k].part,
+                       want[k].id, want[k].ram);
+                ok = 0;
+                continue;
+            }
+            v = amigachips_agnus_read(e, R_VPOSR, &oe);
+            if (((v >> 8) & 0x6f) != want[k].id) {
+                printf("       part %d $%02x: VPOSR reads %04x\n",
+                       want[k].part, want[k].id, v);
+                ok = 0;
+            }
+            /*
+             * AND THE RAM: one plane at 1.5 MB, with a marker there
+             * and a different one at 0.5 MB, where a 1 MB part's
+             * address wraps to. The word Denise is handed says which.
+             */
+            if (want[k].ram >= 2) {
+                ram[(base >> 1) & 0xfffff] = 0x1234;
+                ram[(base & 0xfffff) >> 1] = 0x5678;   /* 1.5 MB mod 1 MB */
+                amigachips_agnus_write(e, R_DIWSTRT, 0x2c81);
+                amigachips_agnus_write(e, R_DIWSTOP, 0xf4c1);
+                amigachips_agnus_write(e, R_DDFSTRT, 0x0038);
+                amigachips_agnus_write(e, R_DDFSTOP, 0x00d0);
+                amigachips_agnus_write(e, R_BPLCON0, 0x1000);
+                amigachips_agnus_write(e, R_BPL1PTH, base >> 16);
+                amigachips_agnus_write(e, R_BPL1PTH + 2, base & 0xffff);
+                amigachips_agnus_write(e, R_DMACON, 0x8300);
+                first_bpl = -1;
+                amigachips_agnus_run(e, 0x2d * CCKS);
+                got = (unsigned)first_bpl;
+                if (got != (want[k].ram >= 4 ? 0x1234u : 0x5678u)) {
+                    printf("       part %d $%02x, %u x 512 KB: the first "
+                           "word from 1.5 MB is %04x\n", want[k].part,
+                           want[k].id, want[k].ram, got);
+                    wrap_ok = 0;
+                }
+            }
+            amigachips_agnus_free(e);
+        }
+        ck("VPOSR reports the identification each build was asked for", ok);
+        ck("and a 2 MB part fetches from 1.5 MB, a 1 MB one wraps to 0.5",
+           wrap_ok);
+        ck("a part the library does not have is refused",
+           !make_as(&ops, AC_AGNUS_ECS, 0x23, 4) &&
+           !make_as(&ops, AC_AGNUS_ALICE, 0x22, 2));
     }
 
     amigachips_agnus_free(a);

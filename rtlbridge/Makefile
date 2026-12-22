@@ -59,6 +59,7 @@ MODELS_L := cia ciapins kbd kbdpins akiko akikoio akikocd akikodec akikopins \
             alice agnusecs agnusfat denisesuper deniselisa paulachip \
             paulapins denisepins dsuperpins dlisapins \
             alicepins agnusecspins agnusfatpins agnusocspins \
+            alice23 agnusecs2m alice23pins agnusecs2mpins \
             beam beamecs desprites depri despritesocs depriocs \
             debpl debplaga demouse declx declxocs \
             colortable colortableocs denise amber amberpins gayle gaylepins \
@@ -93,7 +94,8 @@ MOD_copper := copper copperocs
 MOD_blitter := blitter blitterocs
 MOD_beam := beam beamecs
 MOD_agnus := alice agnusecs agnusfat \
-             alicepins agnusecspins agnusfatpins agnusocspins
+             alicepins agnusecspins agnusfatpins agnusocspins \
+             alice23 agnusecs2m alice23pins agnusecs2mpins
 MOD_denise := denise denisesuper deniselisa \
               denisepins dsuperpins dlisapins
 MOD_paula := paulachip paulapins
@@ -541,6 +543,21 @@ SRC_agnusecs := $(RTL)/rtl/agnus8367/agnus_ecs.sv \
              $(RTL)/rtl/agnus8367/agnus_sprdma.sv
 PFX_agnusecs := Vagnus_ecs_chip
 
+# THE IDENTIFICATION AND THE CHIP RAM ARE THE PART'S TOO: VPOSR bits
+# 14..8 and how many address bits reach the DRAM are parameters of the
+# cores, and a machine that has a 2 MB Fatter Agnus ($22, an A500+, an
+# A600, an A3000) or an Alice that reports $23 (every AGA machine here)
+# gets that build, not the cores' defaults ($20 and 1 MB; $22).
+TOP_agnusecs2m := agnus_ecs
+SRC_agnusecs2m := $(SRC_agnusecs)
+PFX_agnusecs2m := Vagnus_ecs2m_chip
+GEN_agnusecs2m := -GCHIP_ID=34 -GCHIP_RAM_512K=4
+
+TOP_alice23 := agnus_alice
+SRC_alice23 := $(SRC_alice)
+PFX_alice23 := Vagnus_alice23
+GEN_alice23 := -GCHIP_ID=35 -GCHIP_RAM_512K=4
+
 # ...and all four pad layers, which is one more than there are cores:
 # agnus8367_pins.sv is the original 8367, the part an A1000 has.
 AGNUS_SUB := $(RTL)/rtl/agnus8367/agnus_fat.sv \
@@ -572,6 +589,16 @@ $(BUILD)/pinwrap/agnus_ecs_pins_wrap.sv: \
 		$(RTL)/rtl/agnus8367/agnus_ecs_pins.sv mkpinwrap.py
 	@mkdir -p $(dir $@)
 	python3 mkpinwrap.py --tri1 $< agnus_ecs_pins $@
+
+TOP_alice23pins := agnus_alice_pins_wrap
+SRC_alice23pins := $(SRC_alicepins)
+PFX_alice23pins := Vagnus_alice23_pins_wrap
+GEN_alice23pins := -GCHIP_ID=35 -GCHIP_RAM_512K=4
+
+TOP_agnusecs2mpins := agnus_ecs_pins_wrap
+SRC_agnusecs2mpins := $(SRC_agnusecspins)
+PFX_agnusecs2mpins := Vagnus_ecs2m_pins_wrap
+GEN_agnusecs2mpins := -GCHIP_ID=34 -GCHIP_RAM_512K=4
 
 TOP_agnusfatpins := agnus_fat_pins_wrap
 SRC_agnusfatpins := $(BUILD)/pinwrap/agnus_fat_pins_wrap.sv \

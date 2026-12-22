@@ -155,8 +155,17 @@ static void span(A *s, B *p, unsigned hpos, unsigned npix, unsigned ppc,
         if (active) {
             active[i] = s->active;
         }
-        /* ...and the pixel moves on */
-        s->pix_en = s->lo_en = 1;
+        /*
+         * ...and the pixel moves on. `lo_en` is the LORES boundary,
+         * which is every pixel at the lores rate and every second or
+         * fourth for a sprite faster than that (AGA's SPRES): an odd
+         * HSTART starts half a colour clock in whatever the sprite's
+         * own rate, which is the clock BEFORE the second half of the
+         * colour clock begins -- `ppc/2 - 1` pixels after the one
+         * hpos arrived on, counted as the walk counts it.
+         */
+        s->pix_en = 1;
+        s->lo_en = (i % (ppc / 2 ? ppc / 2 : 1)) == (ppc / 2 ? ppc / 2 - 1 : 0);
         step2(s, p);
         s->pix_en = s->lo_en = 0;
     }

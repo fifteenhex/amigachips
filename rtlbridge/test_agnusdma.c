@@ -210,6 +210,103 @@ int main(void)
         amigachips_agnusdma_reset(a);
     }
 
+    printf("\nan AGA sprite fetch is as wide as FMODE says, control "
+           "words too\n");
+    {
+        unsigned pos = 0, ctl = 0, data = 0, datb = 0;
+        uint16_t pv = 0, cv = 0, dv = 0;
+
+        amigachips_agnusdma_reset(a);
+        for (i = 0; i < SPR_WORDS; i++) {
+            sprmem[i] = 0;
+        }
+        /* four-word units: POS, CTL, then DATA and DATB of one line */
+        sprmem[0] = 0x6080;             /* VSTART $60, HSTART $100 */
+        sprmem[4] = 0x6100;             /* VSTOP $61 */
+        for (i = 0; i < 4; i++) {
+            sprmem[8 + i] = (uint16_t)(0xa000 + i);
+            sprmem[12 + i] = (uint16_t)(0xb000 + i);
+        }
+        amigachips_agnusdma_write(a, R_SPR0PTH, SPR_BASE >> 16);
+        amigachips_agnusdma_write(a, R_SPR0PTH + 2, SPR_BASE & 0xffff);
+        amigachips_agnusdma_write(a, R_FMODE, 0x000c);
+        for (y = 0; y < 0x61; y++) {
+            ngot = nrga = 0;
+            amigachips_agnusdma_line(a, y, CCKS, y < 0x1a, y == 0x19);
+            for (i = 0; i < nrga; i++) {
+                switch (rga[i].reg) {
+                case R_SPR0POS:
+                    pos++;
+                    pv = rga[i].val;
+                    break;
+                case R_SPR0CTL:
+                    ctl++;
+                    cv = rga[i].val;
+                    break;
+                case R_SPR0DATA:
+                    data++;
+                    dv = rga[i].val;
+                    break;
+                case R_SPR0DATB:
+                    datb++;
+                    break;
+                }
+            }
+        }
+        printf("       POS %u x (%04x), CTL %u x (%04x), DATA %u x "
+               "(last %04x), DATB %u x\n", pos, pv, ctl, cv, data, dv, datb);
+        ck("one POS and one CTL, each the first word of its unit",
+           pos == 1 && ctl == 1 && pv == 0x6080 && cv == 0x6100);
+        ck("and four DATA and four DATB words on line $60",
+           data == 4 && datb == 4 && dv == 0xa003);
+        amigachips_agnusdma_write(a, R_FMODE, 0);
+        for (i = 0; i < SPR_WORDS; i++) {
+            sprmem[i] = 0;
+        }
+        amigachips_agnusdma_reset(a);
+    }
+
+    printf("\nsuper-hires: a word period of two colour clocks\n");
+    {
+        unsigned lo, hi, sh;
+        AmigaChipsAgnusDma *o = amigachips_agnusdma_new(&ops, 0, 0);
+
+        amigachips_agnusdma_reset(a);
+        amigachips_agnusdma_write(a, R_DDFSTRT, 0x0038);
+        amigachips_agnusdma_write(a, R_DDFSTOP, 0x00d0);
+        amigachips_agnusdma_write(a, R_DIWSTRT, 0x2c81);
+        amigachips_agnusdma_write(a, R_DIWSTOP, 0x2cc1);
+        ptr(a, 0, 0x001000);
+        for (y = 0; y < 0x2c; y++) {
+            amigachips_agnusdma_line(a, y, CCKS, y < 0x1a, y == 0x19);
+        }
+        amigachips_agnusdma_set_mode(a, 1, 0);
+        lo = line(a, 0x2c);
+        amigachips_agnusdma_set_mode(a, 1, 1);
+        hi = line(a, 0x2d);
+        amigachips_agnusdma_set_shres(a, 1);
+        sh = line(a, 0x2e);
+        amigachips_agnusdma_set_shres(a, 0);
+        printf("       DDF $38..$D0, one plane: lores %u, hires %u, "
+               "super-hires %u words\n", lo, hi, sh);
+        ck("each resolution fetches twice the one below it",
+           lo == 20 && hi == 2 * lo && sh == 2 * hi);
+        /* an OCS part has no SHRES: the same line stays hires */
+        amigachips_agnusdma_write(o, R_DDFSTRT, 0x0038);
+        amigachips_agnusdma_write(o, R_DDFSTOP, 0x00d0);
+        amigachips_agnusdma_write(o, R_DIWSTRT, 0x2c81);
+        amigachips_agnusdma_write(o, R_DIWSTOP, 0x2cc1);
+        ptr(o, 0, 0x001000);
+        for (y = 0; y < 0x2c; y++) {
+            amigachips_agnusdma_line(o, y, CCKS, y < 0x1a, y == 0x19);
+        }
+        amigachips_agnusdma_set_mode(o, 1, 1);
+        amigachips_agnusdma_set_shres(o, 1);
+        ck("and an OCS Agnus ignores it", line(o, 0x2c) == hi);
+        amigachips_agnusdma_free(o);
+        amigachips_agnusdma_reset(a);
+    }
+
     printf("agnus's display DMA: two windows, and they differ\n");
 
     /* A standard lores screen: DDF $38..$D0, DIW $2C81..$2CC1 */

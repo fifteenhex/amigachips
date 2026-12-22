@@ -219,6 +219,49 @@ int main(void)
         amigachips_desprites_reset(o);
     }
 
+    printf("\na faster sprite (AGA SPRES) starts at the same place\n");
+    {
+        int ok = 1;
+        unsigned ppc, hs;
+
+        /*
+         * Walked at two, four and eight pixels a colour clock (a lores,
+         * hires and super-hires sprite): the first pixel is at lores
+         * HSTART + 1 for both parities, and sixteen sprite pixels are
+         * 16, 8 and 4 lores pixels wide. The odd HSTART is the one
+         * that needs the lores boundary rather than every pixel.
+         */
+        for (ppc = 2; ppc <= 8; ppc *= 2) {
+            for (hs = 0x84; hs < 0x86; hs++) {
+                uint8_t act[320];
+                int first = -1, cnt = 0;
+
+                amigachips_desprites_reset(d);
+                amigachips_desprites_write(d, SPR(0, 0), (hs >> 1) | 0x2c00);
+                amigachips_desprites_write(d, SPR(0, 1), hs & 1);
+                amigachips_desprites_write(d, SPR(0, 2), 0xffff);
+                amigachips_desprites_span_active(d, 0x3e, 40 * ppc, ppc,
+                                                 NULL, NULL, act);
+                for (i = 0; i < 40 * ppc; i++) {
+                    if (act[i]) {
+                        cnt++;
+                        if (first < 0) {
+                            first = (int)i;
+                        }
+                    }
+                }
+                if (first < 0 || (first * 2) % (int)ppc ||
+                    0x7c + first * 2 / (int)ppc != (int)hs + 1 || cnt != 16) {
+                    printf("       %u a colour clock, HSTART $%03x: first "
+                           "pixel %d, %d pixels\n", ppc, hs, first, cnt);
+                    ok = 0;
+                }
+            }
+        }
+        ck("at HSTART + 1, sixteen pixels, at every rate and parity", ok);
+        amigachips_desprites_reset(d);
+    }
+
     printf("\nwhat a line of sprites costs\n");
     for (n = 0; n < 8; n++) {
         put_sprite(d, n, 0x40 + n * 8, 0xffff, 0xffff);

@@ -81,6 +81,35 @@ static void step(AmigaChipsCopper *c, M *t)
     t->eval();
 }
 
+/*
+ * ONE STEP OF THE BEAM WALK, with the evaluations it needs and no
+ * more: the new beam position settles with the clock low, the fetch
+ * is answered (and settled again only if it was), and the clock rises.
+ * step() evaluates five times and the walk evaluated once more before
+ * it, with nothing changed in between for most of them; this is the
+ * same sequence of edges and of inputs at each edge, in two or three.
+ * A frame is 35,000 of these, so it is most of what the copper costs.
+ */
+template <typename M>
+static void walk_step(AmigaChipsCopper *c, M *t, unsigned vpos, unsigned hpos)
+{
+    t->vpos = vpos & 0x1ff;
+    t->hpos = hpos & 0x1ff;
+    t->clk = 0;
+    t->eval();
+    service(c, t);
+    if (t->dma_ack) {
+        t->eval();
+    }
+    t->clk = 1;
+    t->eval();
+    if (t->cop_we && c->ops.reg_write) {
+        c->ops.reg_write(c->ops.opaque, (unsigned)t->cop_addr << 1,
+                         t->cop_data, t->vpos, t->hpos);
+    }
+    t->dma_ack = 0;
+}
+
 extern "C" {
 
 AmigaChipsCopper *amigachips_copper_new(const AmigaChipsCopperOps *ops,
@@ -186,14 +215,12 @@ static unsigned run_frame(AmigaChipsCopper *c, M *t, unsigned lines,
     t->eval();
 
     for (v = 0; v < lines; v++) {
-        t->vpos = v & 0x1ff;
         for (h = 0; h < ccks_per_line; h += stride) {
-            t->hpos = h & 0x1ff;
-            t->eval();
-            step(c, t);
+            walk_step(c, t, v, h);
             steps++;
         }
     }
+    t->eval();
     return steps;
 }
 
@@ -226,14 +253,12 @@ static unsigned run_lines(AmigaChipsCopper *c, M *t, unsigned first,
             t->vblank_start = 0;
             t->eval();
         }
-        t->vpos = v & 0x1ff;
         for (h = 0; h < ccks_per_line; h += stride) {
-            t->hpos = h & 0x1ff;
-            t->eval();
-            step(c, t);
+            walk_step(c, t, v, h);
             steps++;
         }
     }
+    t->eval();
     return steps;
 }
 

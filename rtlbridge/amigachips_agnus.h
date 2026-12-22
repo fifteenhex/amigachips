@@ -72,8 +72,26 @@ typedef struct {
  * Only amigachips_agnus_new_pins() accepts it. */
 #define AC_AGNUS_8367   3
 
+/*
+ * ...AND WHICH ONE OF IT: `chip_id` is VPOSR bits 14..8 on a PAL
+ * machine and `ram_512k` the chip RAM the part addresses, in 512 KB
+ * units. Each is a parameter of the core, so each pair is a separate
+ * build, and the library has these:
+ *
+ *   AC_AGNUS_FAT    $00, 1 (512 KB)      the 8371 Fat Agnus
+ *   AC_AGNUS_ECS    $20, 2 (1 MB)        the 8372A Fatter Agnus
+ *                   $22, 4 (2 MB)        the 2 MB 8375
+ *   AC_AGNUS_ALICE  $22, 4               an Alice as the core's default
+ *                   $23, 4               the Alice every AGA machine
+ *                                        here declares
+ *
+ * Anything else returns NULL rather than the nearest build: a host
+ * that got a 1 MB part for a 2 MB machine would see a fetch above
+ * 1 MB wrap in the chip and nowhere else.
+ */
 AmigaChipsAgnus *amigachips_agnus_new(const AmigaChipsAgnusOps *ops,
-                                      int part);
+                                      int part, unsigned chip_id,
+                                      unsigned ram_512k);
 
 /*
  * ...or the part in its socket. AGNUS HAS ONE DATA BUS: the core has
@@ -84,7 +102,8 @@ AmigaChipsAgnus *amigachips_agnus_new(const AmigaChipsAgnusOps *ops,
  * machine takes its sync from outside.
  */
 AmigaChipsAgnus *amigachips_agnus_new_pins(const AmigaChipsAgnusOps *ops,
-                                           int part);
+                                           int part, unsigned chip_id,
+                                           unsigned ram_512k);
 int amigachips_agnus_is_pins(const AmigaChipsAgnus *a);
 void amigachips_agnus_free(AmigaChipsAgnus *a);
 void amigachips_agnus_reset(AmigaChipsAgnus *a);

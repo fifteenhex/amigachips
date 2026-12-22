@@ -41,6 +41,9 @@ import re
 import sys
 
 
+types = {}
+
+
 def params(src, top):
     """The module's parameters and their defaults, for widths that use
     them -- `[SLOTS-1:0]` is a port width in this project and the
@@ -50,9 +53,13 @@ def params(src, top):
     if not m:
         return out
     tail = src[m.end():m.end() + 4000]
-    for mm in re.finditer(r"parameter\s+(?:int\s+|bit\s+|logic[^=]*)?(\w+)"
-                          r"\s*=\s*([^,\n)]+)", tail):
-        out[mm.group(1)] = mm.group(2).strip()
+    # THE TYPE IS PART OF IT, and so is the range: `logic [6:0] CHIP_ID`
+    # was read as a parameter called D, because `logic[^=]*` ate the
+    # name up to its last character.
+    for mm in re.finditer(r"parameter\s+((?:int|bit|logic)\b(?:\s*\[[^\]]*\])?"
+                          r"\s+)?(\w+)\s*=\s*([^,\n)]+)", tail):
+        out[mm.group(2)] = mm.group(3).strip()
+        types[mm.group(2)] = (mm.group(1) or "").strip()
     return out
 
 
@@ -142,7 +149,9 @@ def main():
     lines.append("")
     if par:
         lines.append("module %s_wrap #(" % top)
-        lines.append(",\n".join("    parameter %s = %s" % (k, v)
+        lines.append(",\n".join("    parameter %s%s = %s"
+                                % ((types.get(k) + " ") if types.get(k)
+                                   else "", k, v)
                                 for k, v in par.items()))
         lines.append(") (")
     else:
@@ -196,7 +205,14 @@ def main():
             lines.append("    tri1 %s%s_net;" % ((w + " ") if w else "", n))
             lines.append("    assign %s = %s_net;" % (n, n))
     lines.append("")
-    lines.append("    %s u (" % top)
+    # ...and HANDED ON: a wrapper that declared its parameters and
+    # instantiated the chip with its defaults made every -G on the
+    # wrapper a no-op, so a pad layer could only ever be the default part.
+    if par:
+        lines.append("    %s #(%s) u (" % (top, ", ".join(
+            ".%s(%s)" % (k, k) for k in par)))
+    else:
+        lines.append("    %s u (" % top)
     conns = []
     for (d, w, n) in pl:
         wire = n

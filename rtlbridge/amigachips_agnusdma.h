@@ -109,6 +109,15 @@ void amigachips_agnusdma_set_mode(AmigaChipsAgnusDma *a, unsigned bpu,
                                   int hires);
 
 /*
+ * ...and BPLCON0's SHRES (bit 6), ECS and AGA: a super-hires word
+ * period of two colour clocks, in the fetch engine and the allocator
+ * both. An OCS part has no SHRES and the bridge ties it low, as the
+ * chip does. Separate from set_mode() so a host that never draws
+ * super-hires need not know it exists.
+ */
+void amigachips_agnusdma_set_shres(AmigaChipsAgnusDma *a, int shres);
+
+/*
  * One scanline: `ccks` colour clocks of beam at line `vpos`, with
  * every fetch handed to the callbacks. `vblank` says this line is in
  * vertical blanking and `vblend` that it is the LAST line of it,
