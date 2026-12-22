@@ -19,16 +19,16 @@ in the machine, runs the copper and the blitter, and feeds Denise its
 bitplane data. The CPU gets what is left over — which is why an Amiga
 slows down when the display gets wide.
 
-| Block | What it is | Status |
-|---|---|---|
-| **Beam counters** | the two counters, sync and composite sync, VPOSR/VHPOSR, interlace, ERSY, the light pen | **done** — 75 checks, 38 mutations, 314 cells / 42 flops |
-| **DMA allocator** | DMACON and the time-slot arbitration | **done** — the manual's counts and priority order; 58 checks, 23 mutations, 249 cells / 13 flops |
-| **Bitplane DMA** | pointers, modulos, the display and fetch windows and their hardware limits | **done** — 56 checks, 23 mutations, 2063 cells / 248 flops |
-| **Pointer DMA** | sprite, audio and disk pointers | **done** — 27 checks, 10 mutations, 1189 cells / 340 flops |
-| **Sprite DMA** | the sprite lists: the vertical comparison, the fetch width and the writes to Denise | **done** — 49 checks, 29 mutations, 1403 cells / 223 flops |
-| **Copper** | MOVE, WAIT, SKIP; CDANG and BFD | **done** — 36 checks, 14 mutations, 509 cells / 143 flops |
-| **Blitter** | 3 sources, any boolean function, shifts, masks, modulos, fill, line, the ECS size registers | **done** — 91 checks, 53 mutations |
-| **the chip** | `agnus8367.sv` | **done** — 36 checks, 32 mutations, 10559 cells / 1467 flops |
+| Block             | What it is                                                                                  | Status                                                                                           |
+| ----------------- | ------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| **Beam counters** | the two counters, sync and composite sync, VPOSR/VHPOSR, interlace, ERSY, the light pen     | **done** — 75 checks, 38 mutations, 314 cells / 42 flops                                         |
+| **DMA allocator** | DMACON and the time-slot arbitration                                                        | **done** — the manual's counts and priority order; 58 checks, 23 mutations, 249 cells / 13 flops |
+| **Bitplane DMA**  | pointers, modulos, the display and fetch windows and their hardware limits                  | **done** — 56 checks, 23 mutations, 2063 cells / 248 flops                                       |
+| **Pointer DMA**   | sprite, audio and disk pointers                                                             | **done** — 27 checks, 10 mutations, 1189 cells / 340 flops                                       |
+| **Sprite DMA**    | the sprite lists: the vertical comparison, the fetch width and the writes to Denise         | **done** — 49 checks, 29 mutations, 1403 cells / 223 flops                                       |
+| **Copper**        | MOVE, WAIT, SKIP; CDANG and BFD                                                             | **done** — 36 checks, 14 mutations, 509 cells / 143 flops                                        |
+| **Blitter**       | 3 sources, any boolean function, shifts, masks, modulos, fill, line, the ECS size registers | **done** — 91 checks, 53 mutations                                                               |
+| **the chip**      | `agnus8367.sv`                                                                              | **done** — 36 checks, 32 mutations, 10559 cells / 1467 flops                                     |
 
 ## The numbers that fall out of the frame rate
 
@@ -58,13 +58,13 @@ the counter by a factor of two. Worth stating because the datasheet's
 From the Hardware Reference Manual, quoted as counts per horizontal
 line:
 
-| Client | Cycles |
-|---|---|
-| memory refresh | 4 |
-| disk DMA | 3 |
-| audio DMA | 4 (one per channel) |
-| sprite DMA | 16 (two per sprite) |
-| bitplane DMA | 80, in the display window |
+| Client         | Cycles                    |
+| -------------- | ------------------------- |
+| memory refresh | 4                         |
+| disk DMA       | 3                         |
+| audio DMA      | 4 (one per channel)       |
+| sprite DMA     | 16 (two per sprite)       |
+| bitplane DMA   | 80, in the display window |
 
 A disk READ writes memory in the disk slot: Paula's word (`dsk_dout`, her
 DSKDATR) at DSKPT, with `dsk_wr` saying which way the disk DMA runs. This
@@ -240,8 +240,8 @@ whole last fetch.
 And hires gets **one group more than the arithmetic suggests**. The
 published word counts are not symmetrical:
 
-| | words per plane per line |
-|---|---|
+|       | words per plane per line      |
+| ----- | ----------------------------- |
 | lores | `(DDFSTOP - DDFSTRT) / 8 + 1` |
 | hires | `(DDFSTOP - DDFSTRT) / 4 + 2` |
 
@@ -266,10 +266,10 @@ point of it is **fewer slots, not more data**: a 64-bit fetch covers
 four word periods of screen at once, so a plane needs a slot a quarter
 as often. The fetch unit is therefore
 
-| | colour clocks per fetch |
-|---|---|
-| lores | `8 × words` |
-| hires | `4 × words` |
+|       | colour clocks per fetch |
+| ----- | ----------------------- |
+| lores | `8 × words`             |
+| hires | `4 × words`             |
 
 and the slot allocator has to know it. It cannot see FMODE, so
 `agnus_bpldma.sv` hands it the width and the window's start, exactly
@@ -450,11 +450,11 @@ is the LARGEST count: height 0 is 1024 lines and width 0 is 64 words.
 **The ECS blitter has three more registers**, and the 8372A, the 8375
 and Alice have them (`ECS` parameter, passed down from `agnus8367`):
 
-| | | |
-|---|---|---|
-| BLTCON0L | `$05A` | BLTCON0's low byte, the minterms, alone |
-| BLTSIZV | `$05C` | bits 14..0, the height in lines (0 = 32768) |
-| BLTSIZH | `$05E` | bits 10..0, the width in words (0 = 2048) -- **and the trigger** |
+|          |        |                                                                  |
+| -------- | ------ | ---------------------------------------------------------------- |
+| BLTCON0L | `$05A` | BLTCON0's low byte, the minterms, alone                          |
+| BLTSIZV  | `$05C` | bits 14..0, the height in lines (0 = 32768)                      |
+| BLTSIZH  | `$05E` | bits 10..0, the width in words (0 = 2048) -- **and the trigger** |
 
 They were missing for a long time, and nothing here could have noticed:
 no testbench wrote them, and qemu-amiga's notes list "the blitter's ECS
@@ -506,11 +506,11 @@ next person to wonder does not have to guess either.
 each bit of the result is XORed with everything to its right, so a set
 bit toggles the fill state and the state is what comes out.
 
-| BLTCON1 | | |
-|---|---|---|
-| bit 4 | **EFE** | exclusive fill: the chain itself |
-| bit 3 | **IFE** | inclusive fill: the chain OR the original bits |
-| bit 2 | **FCI** | the carry into the first word of each line |
+| BLTCON1 |         |                                                |
+| ------- | ------- | ---------------------------------------------- |
+| bit 4   | **EFE** | exclusive fill: the chain itself               |
+| bit 3   | **IFE** | inclusive fill: the chain OR the original bits |
+| bit 2   | **FCI** | the carry into the first word of each line     |
 
 Inclusive fill keeps the outline; exclusive fill does not, so the bit
 that *closes* each span is left clear.
@@ -544,13 +544,13 @@ subtraction folded into what software put in the modulo.
 **The always axis and the sometimes axis.** One coordinate changes on
 every pixel and the other only when the error term says so. In BLTCON1:
 
-| bit | | |
-|---|---|---|
-| 6 | **SIGN** | the accumulator's initial sign |
-| 4 | **SUD** | "sometimes up or down" — the Y axis is the sometimes axis |
-| 3 | **SUL** | which way the sometimes axis goes |
-| 2 | **AUL** | which way the always axis goes |
-| 1 | **SING** | one dot per horizontal row |
+| bit |          |                                                           |
+| --- | -------- | --------------------------------------------------------- |
+| 6   | **SIGN** | the accumulator's initial sign                            |
+| 4   | **SUD**  | "sometimes up or down" — the Y axis is the sometimes axis |
+| 3   | **SUL**  | which way the sometimes axis goes                         |
+| 2   | **AUL**  | which way the always axis goes                            |
+| 1   | **SING** | one dot per horizontal row                                |
 
 Those three direction bits are the octant number, and the always/
 sometimes split is why one adder can draw a line in any direction.
@@ -605,12 +605,12 @@ applies sync pulses on the HSY* and VSY* pins". The pins are
 
 ### The horizontal counter
 
-| | NTSC | PAL |
-|---|---|---|
-| no reset at the end of a **short** line | the next line is a **long** line, as normal | (there are no long lines) |
-| no reset at the end of a **long** line | rolls over and is **held at count 00** until a pulse arrives | the same at the end of every line |
-| a reset at the end of a **short** line | the next line is forced to be **short** too | — |
-| a reset at the end of a **long** line | the next line is **short and starts at count 01** | the next line **starts at 01**, skipping 00 |
+|                                         | NTSC                                                         | PAL                                         |
+| --------------------------------------- | ------------------------------------------------------------ | ------------------------------------------- |
+| no reset at the end of a **short** line | the next line is a **long** line, as normal                  | (there are no long lines)                   |
+| no reset at the end of a **long** line  | rolls over and is **held at count 00** until a pulse arrives | the same at the end of every line           |
+| a reset at the end of a **short** line  | the next line is forced to be **short** too                  | —                                           |
+| a reset at the end of a **long** line   | the next line is **short and starts at count 01**            | the next line **starts at 01**, skipping 00 |
 
 **The asymmetry is the locking mechanism, and it is worth stating
 plainly.** An externally reset line is **one colour clock shorter** than
@@ -678,11 +678,11 @@ documented-width pulse is what caught it.
 
 §15.3, for completeness, because it is what the testbench models:
 
-| | NTSC | PAL |
-|---|---|---|
-| HSY* | every **two** lines (127.11 µs, 7.8671 kHz) | every line (63.99 µs, 15.625 kHz) |
-| VSY* | every two fields (33.36 ms, 29.97 Hz) | every two fields (39.99 ms, 25.0 Hz) |
-| XCLK | 28.63636 MHz | 28.375156 MHz |
+|      | NTSC                                        | PAL                                  |
+| ---- | ------------------------------------------- | ------------------------------------ |
+| HSY* | every **two** lines (127.11 µs, 7.8671 kHz) | every line (63.99 µs, 15.625 kHz)    |
+| VSY* | every two fields (33.36 ms, 29.97 Hz)       | every two fields (39.99 ms, 25.0 Hz) |
+| XCLK | 28.63636 MHz                                | 28.375156 MHz                        |
 
 Both pulses must be sent whether or not there is source video. "After
 the VSY* reset pulse the next field will be an even field (long field)",
@@ -715,12 +715,12 @@ pin numbering — 25 checks, 16 mutations, 9667 cells / 1395 flops; pads
 in `agnus_fat_pins.sv`, whose header carries Appendix J's Fat Agnus
 table.
 
-| Addition | What it is |
-|---|---|
-| **a DRAM controller** | /RAS, /CAS, /WE and a 10-bit multiplexed address, so chip RAM is plain DRAM with no glue |
-| **clock generation** | the colour clock and the CPU clock divided from the 28 MHz crystal, as pins |
-| **a chip identification** | VPOSR bits 14..8, zero on OCS |
-| **a chip RAM size** | an address mask, so a 512 KB part wraps |
+| Addition                  | What it is                                                                               |
+| ------------------------- | ---------------------------------------------------------------------------------------- |
+| **a DRAM controller**     | /RAS, /CAS, /WE and a 10-bit multiplexed address, so chip RAM is plain DRAM with no glue |
+| **clock generation**      | the colour clock and the CPU clock divided from the 28 MHz crystal, as pins              |
+| **a chip identification** | VPOSR bits 14..8, zero on OCS                                                            |
+| **a chip RAM size**       | an address mask, so a 512 KB part wraps                                                  |
 
 **The address is latched for the whole DRAM cycle.** It has to be: a
 bitplane pointer advances when Agnus is *granted* its slot, not when

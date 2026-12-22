@@ -69,12 +69,12 @@ HAM6:** the code is in the index's bottom two bits and the value in the
 top six, where HAM6 has the code at the top. A core that kept HAM6's
 layout decodes an 8-plane HAM picture as noise.
 
-| Code | Effect |
-|---|---|
+| Code | Effect                                               |
+| ---- | ---------------------------------------------------- |
 | `00` | set all three components from the first 64 registers |
-| `01` | hold red and green, replace **blue**'s top six bits |
-| `10` | hold green and blue, replace **red**'s |
-| `11` | hold red and blue, replace **green**'s |
+| `01` | hold red and green, replace **blue**'s top six bits  |
+| `10` | hold green and blue, replace **red**'s               |
+| `11` | hold red and blue, replace **green**'s               |
 
 The six bits replace the **top** six of the component and the bottom two
 are held with everything else, which is why HAM8 looks as good as it
