@@ -187,97 +187,108 @@ static unsigned run_line(AmigaChipsAgnusDma *a, BPL *t, unsigned vpos,
             sp_dirty = 0;
         }
 
-        /* the engines ask, the allocator decides whose slot this is */
-        d->display_window = t->display_window;
-        /* ...and the fetch width and where its units start, which
-           only the fetch engine knows: both come out of FMODE and
-           DDFSTRT. */
-        d->bpl_words = t->bpl_words;
-        d->bpl_start = t->bpl_start;
-        d->bpl_req = t->dma_req;
-        d->spr_req = sp->dma_req;
-        d->clk = 0;
-        d->eval();
+        /*
+         * NOBODY ASKING, NOTHING TO DECIDE: the allocator's only clocked
+         * state besides DMACON (which changes on a register write, not
+         * here) is the count of refused CPU cycles, and this bridge
+         * never asks for the CPU -- so on a colour clock with no
+         * request it neither grants nor changes, and is not evaluated.
+         * Most colour clocks of most lines are like that.
+         */
+        ack = 0;
+        if (t->dma_req || sp->dma_req || a->clock_every) {
+            /* the engines ask, the allocator decides whose slot this is */
+            d->display_window = t->display_window;
+            /* ...and the fetch width and where its units start, which
+               only the fetch engine knows: both come out of FMODE and
+               DDFSTRT. */
+            d->bpl_words = t->bpl_words;
+            d->bpl_start = t->bpl_start;
+            d->bpl_req = t->dma_req;
+            d->spr_req = sp->dma_req;
+            d->clk = 0;
+            d->eval();
 
-        if (t->dma_req && d->bpl_ack) {
-            /*
-             * ONE SLOT, AND EVERY WORD OF THE FETCH IN IT. On AGA a
-             * bitplane fetch is one, two or four words wide, and all
-             * of them belong to the slot that was granted -- the chip
-             * level holds the memory selected while the engine says
-             * there are words to come (`c_bpl & bpl_dma_more` in
-             * agnus8367.sv). A host that answered one word per grant
-             * instead spends four slots on a four-word fetch, and the
-             * planes come out of the window with different numbers of
-             * words: 44 for the first and 40 for the second, which
-             * drifts them apart by four words a line. That is what an
-             * AGA Workbench looked like before this loop was here.
-             */
-            int w;
-
-            /* which plane is the slot's, the allocator's to say: the
-               engine fetches it and holds it to the fetch's last word */
-            t->slot_plane = d->bpl_slot_plane;
-            t->dma_grant = 1;
-            t->eval();
-            for (w = 0; w < 8; w++) {
-                a->ops.bpl_fetch(a->ops.opaque, t->fetch_plane,
-                                 (uint32_t)t->dma_addr << 1);
-                got++;
-                if (!t->dma_more) {
-                    break;
-                }
-                /* the memory answers again inside the same slot */
-                t->dma_ack = 1;
-                clk_one(t);
-                t->dma_ack = 0;
-                t->dma_grant = 0;
-                t->eval();
-            }
-            t->dma_ack = 1;
-        }
-
-        ack = d->spr_ack & sp->dma_req;
-        if (ack) {
-            int w;
-
-            for (n = 0; n < 8 && !(ack & (1u << n)); n++) {
-            }
-            /*
-             * ONE SLOT, AND EVERY WORD OF THE FETCH IN IT -- the same
-             * as a wide bitplane fetch, and for the same reason: the
-             * engine holds the slot while it says there are words to
-             * come (`dma_more`; agnus8367.sv keeps c_spr granted). An
-             * AGA sprite fetches two or four words for each of POS,
-             * CTL, DATA and DATB, and answering one word a slot read
-             * the second word of POS as CTL and the CTL word as data:
-             * a 32-pixel sprite showed three pixels and a 64-pixel one
-             * none.
-             */
-            for (w = 0; w < 8; w++) {
+            if (t->dma_req && d->bpl_ack) {
                 /*
-                 * The POINTER is the pointer block's, and the word
-                 * goes back to the engine because the engine reads
-                 * it: a control word tells it where the sprite is
-                 * and when it stops.
+                 * ONE SLOT, AND EVERY WORD OF THE FETCH IN IT. On AGA a
+                 * bitplane fetch is one, two or four words wide, and all
+                 * of them belong to the slot that was granted -- the chip
+                 * level holds the memory selected while the engine says
+                 * there are words to come (`c_bpl & bpl_dma_more` in
+                 * agnus8367.sv). A host that answered one word per grant
+                 * instead spends four slots on a four-word fetch, and the
+                 * planes come out of the window with different numbers of
+                 * words: 44 for the first and 40 for the second, which
+                 * drifts them apart by four words a line. That is what an
+                 * AGA Workbench looked like before this loop was here.
                  */
-                sp->dma_din = a->ops.read16(a->ops.opaque,
-                                            spr_ptr(a, n) << 1);
-                sp->dma_ack = ack;
-                pt->spr_ack = ack;
-                sp->eval();
-                if (!sp->dma_more) {
-                    break;      /* the last word: clocked below */
-                }
-                tick(sp);
-                tick(pt);
-                take_rga(a);
-            }
-        }
+                int w;
 
-        /* the allocator's inputs have not changed since it settled */
-        d->clk = 1;
-        d->eval();
+                /* which plane is the slot's, the allocator's to say: the
+                   engine fetches it and holds it to the fetch's last word */
+                t->slot_plane = d->bpl_slot_plane;
+                t->dma_grant = 1;
+                t->eval();
+                for (w = 0; w < 8; w++) {
+                    a->ops.bpl_fetch(a->ops.opaque, t->fetch_plane,
+                                     (uint32_t)t->dma_addr << 1);
+                    got++;
+                    if (!t->dma_more) {
+                        break;
+                    }
+                    /* the memory answers again inside the same slot */
+                    t->dma_ack = 1;
+                    clk_one(t);
+                    t->dma_ack = 0;
+                    t->dma_grant = 0;
+                    t->eval();
+                }
+                t->dma_ack = 1;
+            }
+
+            ack = d->spr_ack & sp->dma_req;
+            if (ack) {
+                int w;
+
+                for (n = 0; n < 8 && !(ack & (1u << n)); n++) {
+                }
+                /*
+                 * ONE SLOT, AND EVERY WORD OF THE FETCH IN IT -- the same
+                 * as a wide bitplane fetch, and for the same reason: the
+                 * engine holds the slot while it says there are words to
+                 * come (`dma_more`; agnus8367.sv keeps c_spr granted). An
+                 * AGA sprite fetches two or four words for each of POS,
+                 * CTL, DATA and DATB, and answering one word a slot read
+                 * the second word of POS as CTL and the CTL word as data:
+                 * a 32-pixel sprite showed three pixels and a 64-pixel one
+                 * none.
+                 */
+                for (w = 0; w < 8; w++) {
+                    /*
+                     * The POINTER is the pointer block's, and the word
+                     * goes back to the engine because the engine reads
+                     * it: a control word tells it where the sprite is
+                     * and when it stops.
+                     */
+                    sp->dma_din = a->ops.read16(a->ops.opaque,
+                                                spr_ptr(a, n) << 1);
+                    sp->dma_ack = ack;
+                    pt->spr_ack = ack;
+                    sp->eval();
+                    if (!sp->dma_more) {
+                        break;      /* the last word: clocked below */
+                    }
+                    tick(sp);
+                    tick(pt);
+                    take_rga(a);
+                }
+            }
+
+            /* the allocator's inputs have not changed since it settled */
+            d->clk = 1;
+            d->eval();
+        }
         if (a->clock_every || t->dma_ack || t->line_end) {
             tick(t);
         }
