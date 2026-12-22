@@ -28,11 +28,17 @@ SECS=${CENSUS_SECONDS:-8}
 OUT=$(mktemp -d /tmp/amigachips-census.XXXXXX)
 TRACE=$OUT/seen.txt
 : > "$TRACE"
+# THE WHOLE-CHIP SWITCHES TAKE A FILE: AGNUS_CHIP, DENISE_CHIP and
+# PAULA_CHIP (and the *_PINS that imply them) are also where qemu-amiga
+# writes the chip-against-blocks comparison. Set to 1 they wrote it to a
+# file called "1" in this directory, which got committed here and in
+# qemu-amiga before anybody noticed.
+CK=$OUT/chip-check.txt
 
 # every switch this tree has, so a run reaches the models behind them
 ALL="CIA_PINS=1 KBD_PINS=1 GARY_PINS=1 MOBO_PINS=1 BRIDGETTE_PINS=1 \
      AMBER_PINS=1 BUSTER_PINS=1 GAYLE_PINS=1 DMAC_PINS=1 BUDGIE_PINS=1 \
-     PAULA_PINS=1 DENISE_PINS=1 AGNUS_PINS=1 AKIKO_PINS=1 \
+     PAULA_PINS=$CK DENISE_PINS=$CK AGNUS_PINS=$CK AKIKO_PINS=1 \
      AKIKO_BLOCKS=1 AKIKO_I2S=1 BUDGIE_XBUS=1 BUDGIE_CLOCKS=1"
 
 run() {
@@ -76,7 +82,7 @@ done
 
 # ...the whole chips, which are a switch and are the machine's part
 for mr in $MACHINES; do
-    run "${mr%%:*}" "${mr##*:}" AGNUS_CHIP=1 DENISE_CHIP=1 PAULA_CHIP=1
+    run "${mr%%:*}" "${mr##*:}" AGNUS_CHIP=$CK DENISE_CHIP=$CK PAULA_CHIP=$CK
 done
 
 # ...and the parts in their sockets
