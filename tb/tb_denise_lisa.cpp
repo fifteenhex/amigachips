@@ -820,6 +820,67 @@ int main(int argc, char **argv) {
         ck("a super-hires load on a strobe shows what one a clock before does", a == b);
     }
 
+    // ...AND A SUPER-HIRES WIDE UNIT STARTS ON ITS FIRST WORD. The grid a
+    // wide load is shown on is in colour clocks and BPLCON1 0 is no
+    // delay, so a unit's pixel 0 is on a lores boundary and pixel 4n on
+    // lores pixel n: a real A4000 shows super-hires FMODE 3 pixel 400 on
+    // the sprite's $0E4 and 399 on $0E3 (acct collide.shres.fm3.first400).
+    // Its four words come one a clock and every clock is a pixel, so a
+    // unit loaded on the fourth sat three super-hires pixels late. With
+    // the first word on the grid, the unit's 64 pixels must come out from
+    // that clock on, in order, every unit.
+    printf("\na super-hires wide unit starts on its first word\n");
+    {
+        static const uint16_t unit[4] = { 0xC000, 0x8001, 0x0180, 0x0003 };
+        auto run = [&](uint16_t fmode, int words, bool wide32 = false) {
+            reset_chip();
+            set_bank(0);
+            wr_color(0, 0x0000);
+            wr_color(1, 0x0F00);
+            wr(A_BPLCON2, 0x0004);
+            wr(A_BPLCON0, 0x1040);           // super-hires, one plane
+            wrb(0x1FC, fmode);
+            top->hpos = 0x80; top->eval();   // on the grid: no alignment delay
+            // a blank unit first: the playfield is shown from the line's
+            // first BPL1DAT write on, which is not what this is about
+            for (int w = 0; w < words; w++) wr_plane(0, 0x0000);
+            // on Lisa's 32-bit bus (WIDE) two words a write
+            top->wide = wide32;
+            int writes = wide32 ? words / 2 : words;
+            std::string seen;
+            for (int u = 0; u < 3; u++)
+                for (int c = 0; c < 16 * words; c++) {
+                    top->pix_en = 1;
+                    if (c < writes) {
+                        top->addr = 0x110 >> 1; top->we = 1;
+                        if (wide32) { top->din_hi = unit[2 * c]; top->din = unit[2 * c + 1]; }
+                        else top->din = unit[c];
+                    }
+                    top->eval();
+                    seen += top->rgb24 == 0xFF0000 ? '1' : '0';
+                    clk1();
+                    top->we = 0; top->addr = 0; top->pix_en = 0; top->eval();
+                }
+            return seen;
+        };
+        auto want = [&](int words) {
+            std::string w;
+            for (int i = 0; i < 16 * words; i++)
+                w += (unit[i / 16] >> (15 - i % 16)) & 1 ? '1' : '0';
+            return w + w + w;
+        };
+        std::string a = run(0x0003, 4), b = run(0x0001, 2);
+        if (a != want(4)) printf("       got:  %s\n       want: %s\n", a.c_str(), want(4).c_str());
+        ck("FMODE 3: every unit's pixel 0 on its first word's clock, the rest in order",
+           a == want(4));
+        if (b != want(2)) printf("       got:  %s\n       want: %s\n", b.c_str(), want(2).c_str());
+        ck("FMODE 1: the same with two words", b == want(2));
+        std::string c = run(0x0003, 4, true);
+        top->wide = 0;
+        if (c != want(4)) printf("       got:  %s\n       want: %s\n", c.c_str(), want(4).c_str());
+        ck("FMODE 3 over the 32-bit bus: two writes, the same pixels", c == want(4));
+    }
+
     // ---- a hires window opens on a lores pixel ------------------------------
     //
     // DIWSTRT is in lores pixels, and on a hires screen the odd edge $81 is

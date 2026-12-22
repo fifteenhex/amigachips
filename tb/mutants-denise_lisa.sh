@@ -536,4 +536,34 @@ s = s.replace("                     & ((words != 3\x27d1) | bplcon0[6]);",
               "                     & (words != 3\x27d1);")
 '
 
+mutate "a super-hires wide unit is loaded on its last word" denise8362/denise_bitplanes.sv '
+s = s.replace("    wire stream = (PLANES >= 8) & bplcon0[6] & (words > step);",
+              "    wire stream = 1\x27b0;")
+'
+
+mutate "a super-hires wide unit streams in lores and hires too" denise8362/denise_bitplanes.sv '
+s = s.replace("    wire stream = (PLANES >= 8) & bplcon0[6] & (words > step);",
+              "    wire stream = (PLANES >= 8) & (words > step);")
+'
+
+mutate "a streamed unit later words are dropped" denise8362/denise_bitplanes.sv '
+s = s.replace("""            else if (fill && wr_this)""", """            else if (1\x27b0)""")
+'
+
+mutate "a streamed word is placed without this clock shift" denise8362/denise_bitplanes.sv '
+s = s.replace("(at_unit << (shifted + 7\x27(pix_en)))", "(at_unit << shifted)")
+'
+
+mutate "a streamed word ignores where it is in the unit" denise8362/denise_bitplanes.sv '
+s = s.replace(">> (7\x27d16 * 7\x27(wcount[p]));", ">> 7\x27d16;")
+'
+
+mutate "a streamed 32-bit write loses its high half" denise8362/denise_bitplanes.sv '
+s = s.replace("(wide ? {din_hi, din, 32\x27h0} : {din, 48\x27h0})", "({din, 48\x27h0})")
+'
+
+mutate "a streamed load puts the whole stale latch up" denise8362/denise_bitplanes.sv '
+s = s.replace("        wire [SW-1:0] lv = (stream && wr_this)", "        wire [SW-1:0] lv = 1\x27b0")
+'
+
 mut_summary

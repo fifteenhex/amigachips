@@ -135,6 +135,26 @@ of the resolution. `hpos` is in colour clocks, as for the sprites.
 Workbench 3.1 screen exactly in its window (smol68k's A4000, bitmap pixel 0
 at the window edge, 0 pixels differing). FMODE 0 is unchanged.
 
+### A super-hires wide unit starts on its first word
+
+The grid is in colour clocks (DDFSTRT and the fetch unit both are) and
+BPLCON1's delay is in super-hires pixels, so with a delay of 0 a
+super-hires unit starts on a lores pixel boundary and pixel 4n is lores
+pixel n. A real A4000 agrees: at FMODE 3 pixel 399 ends at sprite
+position $0E3 and pixel 400 meets $0E4, at FMODE 0 the same at $0D7 and
+$0D8 (acct `collide.shres.fm3.first400`, `.fm0.first400`). A four-word fetch written
+one word a clock lands its last word three clocks after its first, and
+in super-hires every clock is a pixel, so a unit loaded on that last word
+showed three super-hires pixels late (two words: one late); lores and
+hires strobes are too far apart to show it. Nothing needs to wait: pixel
+16 is not due until sixteen clocks after pixel 0, and the other planes'
+slots come before plane 1's in the unit. So in super-hires with FMODE 1..3
+the shifters load when plane 1's FIRST word arrives and each later word is
+placed where its pixels have shifted to by then. Measured in the A4000
+build (`tb_chipset`, CLXDAT against a sprite): FMODE 3 pixel 400 moved from
+three clocks into $0E4 to its start, FMODE 1 from one clock in. qemu-amiga
+writes a whole fetch between two pixels, so its picture does not change.
+
 ## FMODE 3..2: the wide SPRITE fetch
 
 The other half of FMODE, and a separate field for a reason. A sprite is

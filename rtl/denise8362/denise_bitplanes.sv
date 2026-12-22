@@ -180,6 +180,9 @@ module denise_bitplanes #(
     // Each plane's top bit as the load leaves it, for the scroller when
     // a load and a strobe share a clock (see A WIDE LOAD ON A STROBE).
     logic [PLANES-1:0] load_top;
+    // Pixels shifted out since the load (see A LOAD NEED NOT COME ON A
+    // PIXEL STROBE below).
+    logic [6:0] shifted;
 
     wire wr_bpldat = we & (addr[8:4] == A_BPL1DAT[8:4]);
     wire [2:0] bpldat_n = addr[3:1] - A_BPL1DAT[3:1];   // 0..7
@@ -196,9 +199,35 @@ module denise_bitplanes #(
 
     wire [2:0] step = wide ? 3'd2 : 3'd1;
 
-    // The load happens on the last word of plane 1's fetch.
-    wire load = wr_bpldat & (bpldat_n == 3'd0)
-              & (wcount[0] == words - step);
+    // The load happens on the last word of plane 1's fetch...
+    wire p1_first = wr_bpldat & (bpldat_n == 3'd0) & (wcount[0] == 3'd0);
+    wire p1_last  = wr_bpldat & (bpldat_n == 3'd0)
+                  & (wcount[0] == words - step);
+
+    // ...BUT A SUPER-HIRES WIDE FETCH STARTS ON ITS FIRST WORD. The grid
+    // a wide load is shown on (A WIDE FETCH IS SHOWN ON A FETCH BOUNDARY,
+    // below) is a whole number of colour clocks -- DDFSTRT and the fetch
+    // unit are both counted in them -- and BPLCON1's delay is in
+    // super-hires pixels, so with a delay of 0 a super-hires unit starts
+    // on a lores pixel boundary and its pixel 4n is lores pixel n. A real
+    // A4000 shows exactly that: at FMODE 3 pixel 399 ends at the sprite's
+    // $0E3 and 400 meets $0E4, at FMODE 0 the same at $0D7 and $0D8 (acct
+    // collide.shres.fm3.first400 and .fm0.first400). But a four-word
+    // fetch written one word a clock lands its last word three clocks
+    // after its first, and on a super-hires screen every clock is a
+    // pixel, so a unit loaded on its last word sat three super-hires
+    // pixels late -- which a lores or hires screen hides, its strobes
+    // being four and two clocks apart. Nothing has to wait for the rest:
+    // pixel 16 of plane 1 is not shown until sixteen clocks after pixel
+    // 0, and every other plane was written in an earlier slot of the
+    // same unit (plane 1's slot is the unit's last). So the unit is
+    // loaded when plane 1's first word arrives, and each later word is
+    // put into the shifter where the pixels it carries have got to by
+    // then. Lores and hires are as they were.
+    wire stream = (PLANES >= 8) & bplcon0[6] & (words > step);
+    wire load   = stream ? p1_first : p1_last;
+    wire fill   = stream & wr_bpldat & (bpldat_n == 3'd0)
+                & (wcount[0] != 3'd0);
 
     // A LOAD ON A STROBE IS TAKEN AS IF IT CAME A CLOCK EARLIER.
     // Agnus writes a fetch's words one a clock just after a pixel strobe,
@@ -260,8 +289,21 @@ module denise_bitplanes #(
         wire [SW-1:0] fresh = wide ? SW'({latch[p], din_hi, din})
                                    : SW'({latch[p], din});
 
-        wire [SW-1:0] lv = (wr_this ? fresh : latch[p]) << align;
+        // A streamed load has only plane 1's first word (or two, on a
+        // wide write): it goes at the top and the rest follows (`part`).
+        wire [SW-1:0] lv = (stream && wr_this)
+                         ? (wide ? SW'({din_hi, din, 32'h0} >> (64 - SW))
+                                 : SW'({din, 48'h0} >> (64 - SW)))
+                         : (wr_this ? fresh : latch[p]) << align;
         assign load_top[p] = lv[SW-1];
+
+        // A later word of a streamed unit, at its place in the unit and
+        // then shifted as far as the unit has gone, this clock's shift
+        // included.
+        wire [63:0]   at_unit = (wide ? {din_hi, din, 32'h0} : {din, 48'h0})
+                                >> (7'd16 * 7'(wcount[p]));
+        wire [SW-1:0] part    = SW'((at_unit << (shifted + 7'(pix_en)))
+                                    >> (64 - SW));
 
         always_ff @(posedge clk) begin
             if (rst)
@@ -270,6 +312,9 @@ module denise_bitplanes #(
                 shifter[p] <= {lv[SW-2:0], 1'b0};
             else if (load)
                 shifter[p] <= lv;
+            else if (fill && wr_this)
+                shifter[p] <= (pix_en ? {shifter[p][SW-2:0], 1'b0}
+                                      : shifter[p]) | part;
             else if (pix_en)
                 shifter[p] <= {shifter[p][SW-2:0], 1'b0};
         end
@@ -343,7 +388,6 @@ module denise_bitplanes #(
     // a load came or not, and a strobe's own clock is never changed --
     // nor anything before a unit's last pixel has gone, which is what a
     // shifter loaded out of turn would hide behind.
-    logic [6:0] shifted;                    // pixels out since the load
     always_ff @(posedge clk) begin
         if (rst)
             shifted <= 7'h7F;
