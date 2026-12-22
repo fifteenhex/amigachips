@@ -354,13 +354,13 @@ s = s.replace("    assign bpagem = (PLANES >= 8) & fmode[1];", "    assign bpage
 
 
 mutate "DDFSTOP ends the fetch rather than the last block that started" agnus8367/agnus_bpldma.sv '
-s = s.replace("    wire ddf_in = (hpos >= ddf_start) & (block_base <= ddf_lim);",
-              "    wire ddf_in = (hpos >= ddf_start) & (hpos <= ddf_stop);")
+s = s.replace("    wire ddf_in = (hpos >= ddf_open) & (block_base <= ddf_lim);",
+              "    wire ddf_in = (hpos >= ddf_open) & (hpos <= ddf_stop);")
 '
 
 mutate "the hard limit cuts a fetch block in half" agnus8367/agnus_bpldma.sv '
-s = s.replace("                 & (block_base <= HARD_DDF_STOP + fetch_unit - 9\x27d1);",
-              "                 & (hpos <= HARD_DDF_STOP);")
+s = s.replace("    wire hard_stop_in  = (block_base <= HARD_DDF_STOP + fetch_unit - 9\x27d1);",
+              "    wire hard_stop_in  = (hpos <= HARD_DDF_STOP);")
 '
 
 mutate "the units are counted from the line and not the window" agnus8367/agnus_bpldma.sv '

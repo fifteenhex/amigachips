@@ -251,6 +251,17 @@ An OCS part has no BEAMCON0, so the limits always apply there — which
 `tb_agnus8367.cpp` checks by writing $1DC with HARDDIS set and measuring
 that nothing changed.
 
+**On AGA, super-hires opens the stop as well**, measured on a real A4000
+(22 Dec 2026; see [agnus_alice.md](agnus_alice.md), "The hard stop at
+$D8"): lores and hires with DDFSTOP $E0 are clamped at $D8, super-hires
+is not. WinUAE has that term (and UHRES); minimig does not. The same
+measurement showed DDFSTRT and DDFSTOP driving a flip-flop that a line
+end does not reset, so a DDFSTOP no line reaches starts the next line's
+fetch at $18. Both are modelled for an eight-plane build only; this ECS
+part was not measured and keeps minimig's rule. VARVBEN in the
+horizontal term is minimig's and is unverified (WinUAE has it in the
+vertical limit only).
+
 ## LPENDIS, and the light pen
 
 A light pen is a photodiode in a stick, held against the screen: it

@@ -146,6 +146,61 @@ from the other side — a core that widened the fetch anyway would write
 BPLxDAT four times per plane and Denise's 16-bit shifter would show the
 last of the four, throwing away three quarters of the picture.
 
+## The hard stop at $D8, measured on a real A4000
+
+The fetch window's hard limits are colour clocks `$18` and `$D8`
+([agnus_ecs.md](agnus_ecs.md), "HARDDIS"). On 22 Dec 2026 Daniel's
+A4000 (Alice `$33` NTSC, Lisa) was asked what it does with a DDFSTOP
+past `$D8`: acct `linux/ddfprobe` under Linux, BEAMCON0 0, DDFSTRT
+`$38`, one plane, readings in acct
+`readings/a4000-ntsc-lisa-tf4060-linux-ddfprobe-20261222.log`. Words a
+plane a line:
+
+| mode       | `$D0` | `$D8` | `$DA`..`$DE` | `$E0`    | `$E8` |
+| ---------- | ----- | ----- | ------------ | -------- | ----- |
+| lores      | 20    | 21    | -            | 21       | 25    |
+| hires      | -     | 42    | -            | 42       | 50    |
+| shres FM 0 | 80    | 84    | no count     | no count | -     |
+| shres FM 1 | -     | 84    | -            | no count | -     |
+| shres FM 3 | -     | 84    | -            | no count | -     |
+
+Two rules follow, and `agnus_bpldma.sv` has both, on an eight-plane
+(AGA) build only:
+
+* **Super-hires is not clamped at `$D8`.** Lores and hires at `$E0`
+  fetch exactly what `$D8` does; super-hires at `$DA`..`$E0`, in FMODE
+  0, 1 and 3, does not give the `$D8` picture, which a clamp would.
+  WinUAE has this (`check_harddis`: SHRES or UHRES opens the horizontal
+  limits); minimig, which this core followed until now, does not. How
+  far the fetch then runs could not be counted on the machine (the
+  picture after the first line was disturbed, most likely by the fetch
+  running into the next line); here the window stays open to DDFSTOP's
+  own rule or the end of the line. In FMODE 1 and 3 the unit after
+  `$D8`'s starts at `$E0` and its plane-1 slot is past the end of a
+  227-clock line, so in this model only FMODE 0 fetches more words.
+* **DDFSTRT and DDFSTOP set and clear a flip-flop that a line end does
+  not reset.** With DDFSTOP `$E8`, which no line reaches, the flop is
+  still set when the next line begins, so the fetch starts at the hard
+  start `$18`: 25 lores and 50 hires words are exactly the units
+  `$18`..`$D8`, and the probe's first window line started four lores
+  words early too. The hard stop still ends the line: a unit after
+  `$D8`'s would have its plane-1 slot past the line's end in both
+  modes, so the count cannot tell, and WinUAE (whose ECS/AGA sequencer
+  is this flop, `ddf_enable_on`) says the stop acts.
+
+**Still unverified, kept as they were:** whether SHRES opens the hard
+*start* too (WinUAE: yes); UHRES (WinUAE counts it; not modelled);
+VARVBEN, which this core counts in the horizontal term with minimig and
+WinUAE counts only in the vertical one; a DDFSTOP before DDFSTRT, where
+the flop would also carry (WinUAE then fetches from `$18` to the stop
+and from the start to `$D8`; this core fetches nothing, as
+before); how far a super-hires fetch past `$D8` runs, and whether it
+carries over the line end; and every ECS and OCS part, which was not
+measured and is unchanged. `tb_agnus_bpldma_aga.cpp` checks the window
+colour clock by colour clock, `tb_agnus_alice.cpp` counts the words
+through the whole chip, and `tb_agnus_bpldma.cpp` that a six-plane
+build is unchanged.
+
 ## WIDE_MEM: a wide fetch in one slot, on a memory that can
 
 On a 16-bit DRAM bus a 64-bit fetch is four memory cycles, and with

@@ -23,7 +23,7 @@ slows down when the display gets wide.
 | ----------------- | ------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
 | **Beam counters** | the two counters, sync and composite sync, VPOSR/VHPOSR, interlace, ERSY, the light pen     | **done** — 75 checks, 38 mutations, 314 cells / 42 flops                                         |
 | **DMA allocator** | DMACON and the time-slot arbitration                                                        | **done** — the manual's counts and priority order; 58 checks, 23 mutations, 249 cells / 13 flops |
-| **Bitplane DMA**  | pointers, modulos, the display and fetch windows and their hardware limits                  | **done** — 56 checks, 23 mutations, 2063 cells / 248 flops                                       |
+| **Bitplane DMA**  | pointers, modulos, the display and fetch windows and their hardware limits                  | **done** — 69 checks, 29 mutations, 2150 cells / 208 flops; AGA build 25 checks, 13 mutations    |
 | **Pointer DMA**   | sprite, audio and disk pointers                                                             | **done** — 27 checks, 10 mutations, 1189 cells / 340 flops                                       |
 | **Sprite DMA**    | the sprite lists: the vertical comparison, the fetch width and the writes to Denise         | **done** — 49 checks, 29 mutations, 1403 cells / 223 flops                                       |
 | **Copper**        | MOVE, WAIT, SKIP; CDANG and BFD                                                             | **done** — 36 checks, 14 mutations, 509 cells / 143 flops                                        |

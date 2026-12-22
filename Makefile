@@ -42,7 +42,7 @@ BLOCKS := cia8520 cia8520_bus gary5719 \
           denise_collision denise_colortable denise_mouse denise8362 \
           denise_super denise_lisa denise_burst denise_opts \
           agnus_beam agnus_copper agnus_copper_ecs agnus_blitter agnus_dma \
-          agnus_bpldma agnus_ptrdma agnus_ptrdma_fast agnus_sprdma \
+          agnus_bpldma agnus_bpldma_aga agnus_ptrdma agnus_ptrdma_fast agnus_sprdma \
           agnus8367 agnus_fat agnus_ecs agnus_alice agnus_alice_wide \
           kbd6570 gayle gayle_a600 gayle_pcmcia akiko akiko_mem akiko_io akiko_decode akiko_cd akiko_i2s ramsey dmac dmac_a3000 fatgary amber buster superbuster bridgette bridgette_8242 budgie budgie_clocks budgie_xbus
 
@@ -98,6 +98,11 @@ GFLAGS_agnus_copper_ecs := -GECS=1
 SRC_agnus_blitter := rtl/agnus8367/agnus_blitter.sv
 SRC_agnus_dma     := rtl/agnus8367/agnus_dma.sv
 SRC_agnus_bpldma  := rtl/agnus8367/agnus_bpldma.sv
+# The bitplane engine again, as Alice builds it (eight planes): the AGA
+# hard-limit behaviour measured on a real A4000.
+SRC_agnus_bpldma_aga := $(SRC_agnus_bpldma)
+TOP_agnus_bpldma_aga := agnus_bpldma
+GFLAGS_agnus_bpldma_aga := -GECS=1 -GPLANES=8
 SRC_agnus_ptrdma  := rtl/agnus8367/agnus_ptrdma.sv
 SRC_agnus_ptrdma_fast := $(SRC_agnus_ptrdma)
 TOP_agnus_ptrdma_fast := agnus_ptrdma

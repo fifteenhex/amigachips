@@ -501,13 +501,56 @@ module agnus_bpldma #(
     // $38..$D8 (42) and the lores ones are unchanged; a lores DDFSTOP in the
     // middle of a block ($CC) now fetches 20 words, not 19.
     wire [8:0] ddf_lim = ddf_stop + fetch_unit - 9'd1;
-    wire ddf_in = (hpos >= ddf_start) & (block_base <= ddf_lim);
+    wire ddf_in = (hpos >= ddf_open) & (block_base <= ddf_lim);
+
+    // ---- THE DDF FLIP-FLOP, AND A DDFSTOP THE LINE NEVER REACHES (AGA) ----
+    //
+    // DDFSTRT and DDFSTOP are not a range compared afresh on every line:
+    // they SET and CLEAR a flip-flop, and nothing clears it at the end of
+    // a line. WinUAE models the ECS/AGA sequencer that way (custom.cpp,
+    // decide_bpl: ddf_enable_on set on the DDFSTRT match, cleared on the
+    // DDFSTOP match, and the fetch starts when it is set and the hard
+    // start limit has opened), and the real A4000 shows it: with DDFSTOP
+    // $E8, which no line reaches (a line is $E3 colour clocks), lores and
+    // hires fetch 25 and 50 words a plane a line -- the units $18..$D8 --
+    // where DDFSTRT $38 alone would give 21 and 42. The flop was still set
+    // when the line began, so the fetch began at the hard start. The first
+    // displayed line did the same (the flop runs whether or not a line is
+    // displayed), and the hard stop at $D8 still ended every line: a unit
+    // after $D8 would put its BPL1 slot past the end of the line in both
+    // modes, so the count cannot say whether the fetch would have run on,
+    // and WinUAE says it does not.
+    //
+    // Modelled for the case that was measured: the stop lies AFTER the
+    // start and the line ends before it. With the stop before the start
+    // the same flop would carry as well, and WinUAE then fetches from $18
+    // to the stop AND from the start to the hard stop; that is unmeasured
+    // and is left as it was (nothing fetched). AGA only: the readings are
+    // from Alice, and OCS sets the flop differently (WinUAE's OCS path
+    // needs the DDFSTRT match on every line).
+    logic ddf_on, ddf_carry;
+    wire  ddf_on_d = (hpos == ddf_stop)  ? 1'b0
+                   : (hpos == ddf_start) ? 1'b1 : ddf_on;
+    always_ff @(posedge clk) begin
+        if (rst) begin
+            ddf_on    <= 1'b0;
+            ddf_carry <= 1'b0;
+        end else begin
+            ddf_on <= ddf_on_d;
+            if (line_end)
+                ddf_carry <= ddf_on_d;
+        end
+    end
+    wire carry_in = (PLANES >= 8) & ddf_carry & (ddf_stop > ddf_start);
+    // Where the software window opens on this line: DDFSTRT, or the very
+    // start of the line when the flop came into it set.
+    wire [8:0] ddf_open = carry_in ? 9'd0 : ddf_start;
 
     // The window's effective start: the hard limit is as much a start
     // as DDFSTRT is, and the units are counted from whichever of them
     // the fetch actually begins at.
-    wire [8:0] win_start = (hard_disable || (ddf_start > HARD_DDF_START))
-                         ? ddf_start : HARD_DDF_START;
+    wire [8:0] win_start = (hard_disable || (ddf_open > HARD_DDF_START))
+                         ? ddf_open : HARD_DDF_START;
 
     assign bpl_start = win_start[4:0];
 
@@ -531,6 +574,23 @@ module agnus_bpldma #(
     // On an OCS part there is no BEAMCON0 at all, so `hard_disable` is
     // tied off and the limits always apply -- which is the behaviour of
     // every machine before the A3000.
+    //
+    // AND ON AGA, SUPER-HIRES OPENS THE STOP. Measured on a real A4000
+    // (Alice and Lisa, BEAMCON0 0, DDFSTRT $38): lores and hires with
+    // DDFSTOP $E0 fetch exactly what $D8 does (21 and 42 words a plane a
+    // line), but super-hires with $DA, $DC, $DE or $E0 -- FMODE 0, 1 and 3
+    // -- leaves the $D8 picture entirely, where a clamp would make it
+    // identical. WinUAE has this (check_harddis, custom.cpp: SHRES or
+    // UHRES opens the horizontal limits) and minimig does not. How far the
+    // fetch then runs was not countable on the machine; here it runs to
+    // DDFSTOP's rule or the end of the line, whichever is first.
+    //
+    // Still UNVERIFIED, and kept as they were: whether SHRES opens the
+    // hard START as well (WinUAE says yes, with the same term); UHRES,
+    // which WinUAE also counts and which is not modelled here; VARVBEN,
+    // which minimig counts in the horizontal term and WinUAE only in the
+    // vertical one; and ECS, which was not measured.
+    wire hard_stop_open = hard_disable | ((PLANES >= 8) & shres);
     localparam logic [8:0] HARD_DDF_START = 9'h18;
     localparam logic [8:0] HARD_DDF_STOP  = 9'hD8;
 
@@ -541,10 +601,12 @@ module agnus_bpldma #(
     // 640-pixel screen with DDFSTOP at the limit is a word a line --
     // and a word a line is a picture that slides sideways as it goes
     // down the screen.
-    wire hard_in = (hpos >= HARD_DDF_START)
-                 & (block_base <= HARD_DDF_STOP + fetch_unit - 9'd1);
+    wire hard_start_in = (hpos >= HARD_DDF_START);
+    wire hard_stop_in  = (block_base <= HARD_DDF_STOP + fetch_unit - 9'd1);
 
-    assign display_window = v_in & ddf_in & (hard_in | hard_disable)
+    assign display_window = v_in & ddf_in
+                          & (hard_start_in | hard_disable)
+                          & (hard_stop_in | hard_stop_open)
                           & (bpu != 4'd0);
 
     // ---- the fetch sequence --------------------------------------------------

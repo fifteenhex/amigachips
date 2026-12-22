@@ -218,6 +218,13 @@ module agnus_beam #(
     // (`harddis_out = harddis || varbeamen || varvben`): software that
     // has taken the beam over has already said what its display window
     // is, and the hardware limits exist to protect a FIXED one.
+    //
+    // NOT THE WHOLE TERM ON AGA: a real A4000 showed SUPER-HIRES opening
+    // the hard STOP as well (WinUAE's check_harddis has SHRES and UHRES in
+    // its horizontal term). That part lives in agnus_bpldma.sv, which has
+    // BPLCON0's SHRES and knows whether it is an eight-plane build. UHRES
+    // is not modelled, and VARVBEN here is minimig's: WinUAE puts it in
+    // the vertical limit only. Both unverified.
     assign harddis = (ECS != 0) & (harddis_b | varbeamen | varvben);
 
     logic [8:0]  htotal, hsstrt, hsstop, hbstrt, hbstop, hcenter;

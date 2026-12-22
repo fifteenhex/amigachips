@@ -229,9 +229,9 @@ s = s.replace("        end else if (we && ECS != 0) begin",
 '
 
 mutate "the hardware limits are never applied" agnus8367/agnus_bpldma.sv '
-s = s.replace("""    assign display_window = v_in & ddf_in & (hard_in | hard_disable)
-                          & (bpu != 4\x27d0);""",
-"""    assign display_window = v_in & ddf_in & (bpu != 4\x27d0);""")
+s = s.replace("""                          & (hard_start_in | hard_disable)
+                          & (hard_stop_in | hard_stop_open)
+""", "")
 '
 
 mutate "a disk read never writes memory" agnus8367/agnus8367.sv '

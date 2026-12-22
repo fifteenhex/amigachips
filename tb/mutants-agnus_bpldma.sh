@@ -26,17 +26,15 @@ s = s.replace("""                    diwstop  <= din;
 '
 
 mutate "the display window is used as the fetch window" agnus8367/agnus_bpldma.sv '
-s = s.replace("""    assign display_window = v_in & ddf_in & (hard_in | hard_disable)
-                          & (bpu != 4\x27d0);""",
-"""    assign display_window = v_in & h_in & (hard_in | hard_disable)
-                          & (bpu != 4\x27d0);""")
+s = s.replace("    assign display_window = v_in & ddf_in\n",
+              "    assign display_window = v_in & h_in\n")
 '
 
 
 mutate "fetching happens with no bitplanes enabled" agnus8367/agnus_bpldma.sv '
-s = s.replace("""    assign display_window = v_in & ddf_in & (hard_in | hard_disable)
+s = s.replace("""                          & (hard_stop_in | hard_stop_open)
                           & (bpu != 4\x27d0);""",
-"""    assign display_window = v_in & ddf_in & (hard_in | hard_disable);""")
+"""                          & (hard_stop_in | hard_stop_open);""")
 '
 
 mutate "diw_active ignores the horizontal window" agnus8367/agnus_bpldma.sv '
@@ -108,14 +106,16 @@ s = s.replace("    wire [8:0] ddf_start = {1\x27b0, ddfstrt};",
 # ignored.
 
 mutate "the hardware limits are never applied" agnus8367/agnus_bpldma.sv '
-s = s.replace("""    assign display_window = v_in & ddf_in & (hard_in | hard_disable)
-                          & (bpu != 4\x27d0);""",
-"""    assign display_window = v_in & ddf_in & (bpu != 4\x27d0);""")
+s = s.replace("""                          & (hard_start_in | hard_disable)
+                          & (hard_stop_in | hard_stop_open)
+""", "")
 '
 
 mutate "HARDDIS is ignored, so a programmable mode cannot widen" agnus8367/agnus_bpldma.sv '
-s = s.replace("    assign display_window = v_in & ddf_in & (hard_in | hard_disable)",
-              "    assign display_window = v_in & ddf_in & hard_in")
+s = s.replace("                          & (hard_start_in | hard_disable)\n",
+              "                          & hard_start_in\n")
+s = s.replace("    wire hard_stop_open = hard_disable | ",
+              "    wire hard_stop_open = 1\x27b0 | ")
 '
 
 mutate "the hard window starts at the beginning of the line" agnus8367/agnus_bpldma.sv '
@@ -129,23 +129,20 @@ s = s.replace("    localparam logic [8:0] HARD_DDF_STOP  = 9\x27hD8;",
 '
 
 mutate "the hard stop cuts its group short" agnus8367/agnus_bpldma.sv '
-s = s.replace("""    wire hard_in = (hpos >= HARD_DDF_START)
-                 & (block_base <= HARD_DDF_STOP + fetch_unit - 9\x27d1);""",
-"""    wire hard_in = (hpos >= HARD_DDF_START) & (hpos < HARD_DDF_STOP);""")
+s = s.replace("    wire hard_stop_in  = (block_base <= HARD_DDF_STOP + fetch_unit - 9\x27d1);",
+              "    wire hard_stop_in  = (hpos < HARD_DDF_STOP);")
 '
 
 mutate "the hard start is exclusive, one clock too late" agnus8367/agnus_bpldma.sv '
-s = s.replace("""    wire hard_in = (hpos >= HARD_DDF_START)
-                 & (block_base <= HARD_DDF_STOP + fetch_unit - 9\x27d1);""",
-"""    wire hard_in = (hpos > HARD_DDF_START)
-                 & (block_base <= HARD_DDF_STOP + fetch_unit - 9\x27d1);""")
+s = s.replace("    wire hard_start_in = (hpos >= HARD_DDF_START);",
+              "    wire hard_start_in = (hpos > HARD_DDF_START);")
 '
 
 # THE THREE THINGS THE FETCH WINDOW'S END DOES, each of which costs a
 # word a line and a picture that slides sideways down the screen.
 mutate "the fetch window shuts on DDFSTOP" agnus8367/agnus_bpldma.sv '
-s = s.replace("    wire ddf_in = (hpos >= ddf_start) & (block_base <= ddf_lim);",
-              "    wire ddf_in = (hpos >= ddf_start) & (hpos <= ddf_stop);")
+s = s.replace("    wire ddf_in = (hpos >= ddf_open) & (block_base <= ddf_lim);",
+              "    wire ddf_in = (hpos >= ddf_open) & (hpos <= ddf_stop);")
 '
 
 mutate "a 16-bit fetch counts DDFSTOP in word periods, not blocks" agnus8367/agnus_bpldma.sv '
@@ -175,6 +172,18 @@ s = s.replace("    wire  mod_due   = ~paid & (mod_pend | (fetched & ((win_q & ~d
 
 mutate "the modulo is paid again for words arriving after it" agnus8367/agnus_bpldma.sv '
 s = s.replace("    wire  mod_due   = ~paid & (mod_pend", "    wire  mod_due   = (mod_pend")
+'
+
+# WHAT AGA CHANGED STAYS AGA'S: the SHRES opening of the hard stop and the
+# carried DDF flop were measured on Alice only (tb_agnus_bpldma_aga).
+mutate "SHRES opens the hard stop on a six-plane part too" agnus8367/agnus_bpldma.sv '
+s = s.replace("    wire hard_stop_open = hard_disable | ((PLANES >= 8) & shres);",
+              "    wire hard_stop_open = hard_disable | shres;")
+'
+
+mutate "the DDF flop carries on a six-plane part too" agnus8367/agnus_bpldma.sv '
+s = s.replace("    wire carry_in = (PLANES >= 8) & ddf_carry & (ddf_stop > ddf_start);",
+              "    wire carry_in = ddf_carry & (ddf_stop > ddf_start);")
 '
 
 mut_summary

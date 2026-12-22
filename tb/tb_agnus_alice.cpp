@@ -87,6 +87,9 @@ static std::set<int> rows_seen;
 static std::deque<int> row_queue;
 static std::vector<std::pair<int,int>> row_of_plane;
 static std::vector<int> line_of_fetch;
+// ...and the colour clock each was written on, for the fetch window's
+// extent (the hard limits).
+static std::vector<int> hpos_of_fetch;
 static int line_no;
 static int ras_falls, cas_falls;
 static int prev_cas = 1;
@@ -128,6 +131,7 @@ static void clk1(bool cck) {
             if (!row_queue.empty()) { row = row_queue.front(); row_queue.pop_front(); }
             row_of_plane.push_back({row, a - (0x110 >> 1)});
             line_of_fetch.push_back(line_no);
+            hpos_of_fetch.push_back(top->hpos);
             last_write_addr = a;
             writes++;
         }
@@ -176,7 +180,7 @@ static void reset_chip() {
     top->dsk_req = 0; top->aud_req = 0; top->aud_reload = 0;
     top->cpu_req = 0; top->mem_din = 0;
     planes_written.clear(); write_order.clear(); rows_seen.clear();
-    row_of_plane.clear(); line_of_fetch.clear(); row_queue.clear(); line_no = 0;
+    row_of_plane.clear(); line_of_fetch.clear(); hpos_of_fetch.clear(); row_queue.clear(); line_no = 0;
     last_write_addr = -1; writes = 0; overruns = 0; line_starts = 0;
     spr_data_writes = spr_datb_writes = 0;
     spr_pos_writes = spr_ctl_writes = 0;
@@ -740,6 +744,129 @@ int main(int argc, char **argv) {
                per[0], per[1]);
         ckx("$38 to $A8 is eight fetches, which is 32 words", per[0], 32);
         ckx("...for both planes", per[1], 32);
+    }
+
+    /*
+     * THE HARD STOP AT $D8, MEASURED ON A REAL A4000 (Alice $33, Lisa;
+     * acct readings/a4000-ntsc-lisa-tf4060-linux-ddfprobe-20261222.log),
+     * BEAMCON0 0, DDFSTRT $38, one plane, words a plane a line:
+     *
+     *   lores  $D8 21, $E0 21, $E8 25
+     *   hires  $D8 42, $E0 42, $E8 50
+     *   shres  $D8 84 in FMODE 0, 1 and 3; $DA..$E0 NOT the $D8 picture
+     *
+     * So in lores and hires the hard stop clamps a DDFSTOP past it, and in
+     * SUPER-HIRES it does not: the fetch runs on past $D8 (how far could
+     * not be counted on the machine; here it runs to the line's end).
+     *
+     * And a DDFSTOP the line never reaches ($E8; a line is $E3 colour
+     * clocks) leaves the DDF flip-flop SET across the line end, so the
+     * next line's fetch starts at the hard start $18 instead of at
+     * DDFSTRT -- and still ends at $D8: 25 lores words are the units
+     * $18..$D8, 50 hires words the same units at two words each. The
+     * first window line starts at $18 too (the probe's line 0 was four
+     * lores words early), because the flop runs whether or not the line
+     * is displayed.
+     */
+    printf("\nthe hard stop at $D8, as the real A4000 measured it\n");
+    CLKS_PER_CCK = 64;
+    auto ddf_run = [&](uint16_t bplcon0, uint16_t fmode, uint16_t ddfstop,
+                       int *first, int *last) {
+        reset_chip();
+        wr(A_FMODE, fmode);
+        wr(A_DIWSTRT, 0x2C81); wr(A_DIWSTOP, 0xF4C1);
+        wr(A_DDFSTRT, 0x0038); wr(A_DDFSTOP, ddfstop);
+        wr(A_BPLCON0, bplcon0);
+        wr(A_BPL1PTH, 0x0000); wr(A_BPL1PTH + 1, 0x1000);
+        wr(A_DMACON, SET | DMAEN | BPLEN);
+        for (int i = 0; i < 227 * 50; i++) colour();
+        int ln = line_of_fetch.empty() ? -1
+               : line_of_fetch[line_of_fetch.size() / 2];
+        int n = 0;
+        *first = 0x1FF; *last = -1;
+        for (size_t i = 0; i < write_order.size(); i++)
+            if (line_of_fetch[i] == ln && write_order[i] == 0) {
+                n++;
+                if (hpos_of_fetch[i] < *first) *first = hpos_of_fetch[i];
+                if (hpos_of_fetch[i] > *last)  *last  = hpos_of_fetch[i];
+            }
+        return n;
+    };
+    {
+        int f, l, n;
+        n = ddf_run(0x1200, 0, 0x00D8, &f, &l);
+        printf("       lores $D8: %d words, $%02x..$%02x\n", n, f, l);
+        ckx("lores $38..$D8 fetches 21 words", n, 21);
+        n = ddf_run(0x1200, 0, 0x00E0, &f, &l);
+        printf("       lores $E0: %d words, $%02x..$%02x\n", n, f, l);
+        ckx("lores $38..$E0 is clamped at $D8: 21 words", n, 21);
+        n = ddf_run(0x9200, 0, 0x00D8, &f, &l);
+        printf("       hires $D8: %d words, $%02x..$%02x\n", n, f, l);
+        ckx("hires $38..$D8 fetches 42 words", n, 42);
+        int hires_d8_last = l;
+        n = ddf_run(0x9200, 0, 0x00E0, &f, &l);
+        printf("       hires $E0: %d words, $%02x..$%02x\n", n, f, l);
+        ckx("hires $38..$E0 is clamped at $D8: 42 words", n, 42);
+        ckx("...ending where $D8 ends", l, hires_d8_last);
+
+        int shres_d8[3], shres_last[3];
+        const uint16_t fm[3] = { 0, 1, 3 };
+        for (int k = 0; k < 3; k++) {
+            n = ddf_run(0x1240, fm[k], 0x00D8, &f, &l);
+            printf("       shres FMODE %d $D8: %d words, $%02x..$%02x\n",
+                   fm[k], n, f, l);
+            shres_d8[k] = n; shres_last[k] = l;
+        }
+        ckx("shres $38..$D8 fetches 84 words in FMODE 0", shres_d8[0], 84);
+        ckx("...and in FMODE 1", shres_d8[1], 84);
+        ckx("...and in FMODE 3", shres_d8[2], 84);
+        /*
+         * Counted here in FMODE 0 only. In FMODE 1 and 3 the unit after
+         * $D8's starts at $E0 and its plane-1 slot falls after the end of
+         * a 227-clock line, so this model fetches nothing more there
+         * (tb_agnus_bpldma_aga checks that the WINDOW is open). On the
+         * machine the fetch seemed to run on into the next line -- the
+         * line after the first was shifted -- which is not modelled and
+         * not counted.
+         */
+        n = ddf_run(0x1240, 0, 0x00E0, &f, &l);
+        printf("       shres FMODE 0 $E0: %d words, $%02x..$%02x\n", n, f, l);
+        ck("shres $38..$E0 is NOT clamped: more words than $D8's",
+           n > shres_d8[0]);
+        ck("...fetched past the end of $D8's last unit",
+           l > shres_last[0] && l > 0xDF);
+        for (int k = 1; k < 3; k++) {
+            n = ddf_run(0x1240, fm[k], 0x00E0, &f, &l);
+            printf("       shres FMODE %d $E0: %d words, $%02x..$%02x"
+                   " (the next unit's slot is past the line)\n",
+                   fm[k], n, f, l);
+        }
+        n = ddf_run(0x1240, 0, 0x00DA, &f, &l);
+        printf("       shres $DA: %d words\n", n);
+        ck("shres $38..$DA is not the $D8 picture either", n != shres_d8[0]);
+
+        n = ddf_run(0x1200, 0, 0x00E8, &f, &l);
+        printf("       lores $E8: %d words, $%02x..$%02x\n", n, f, l);
+        ckx("lores $38..$E8, a DDFSTOP no line reaches: 25 words", n, 25);
+        ck("...starting at the hard start $18, not at DDFSTRT",
+           f >= 0x18 && f < 0x38);
+        n = ddf_run(0x9200, 0, 0x00E8, &f, &l);
+        printf("       hires $E8: %d words, $%02x..$%02x\n", n, f, l);
+        ckx("hires $38..$E8: 50 words", n, 50);
+        ck("...from $18", f >= 0x18 && f < 0x38);
+        ck("...and still no further than the hard stop's unit",
+           l == hires_d8_last);
+        // the first displayed line as well: the flop ran in the blank
+        int first_ln = line_of_fetch.empty() ? -1 : line_of_fetch[0];
+        int f0 = 0x1FF;
+        for (size_t i = 0; i < write_order.size(); i++)
+            if (line_of_fetch[i] == first_ln && hpos_of_fetch[i] < f0)
+                f0 = hpos_of_fetch[i];
+        printf("       first window line starts at $%02x\n", f0);
+        ck("the first window line starts at $18 too", f0 >= 0x18 && f0 < 0x38);
+        // ...and a DDFSTOP the line does reach clears it: back to $38
+        n = ddf_run(0x1200, 0, 0x00E0, &f, &l);
+        ck("a DDFSTOP the line reaches ($E0) starts at DDFSTRT", f >= 0x38);
     }
 
     printf("\nthe wide sprite fetch\n");

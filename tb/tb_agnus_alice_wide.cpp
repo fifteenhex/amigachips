@@ -224,11 +224,17 @@ int main(int argc, char **argv) {
     // and a line that ends at $E2 has no slot in that unit for planes 1
     // or 2 at all, so with two planes a twenty-second unit fetches
     // nothing and could not be seen.
+    // DDFSTOP $E0 and not further: a DDFSTOP no line reaches leaves the
+    // DDF flip-flop set across the line end, and a real A4000 then starts
+    // every line's fetch at the hard start $18 (acct
+    // readings/a4000-ntsc-lisa-tf4060-linux-ddfprobe-20261222.log: hires
+    // $38..$E8 is 50 words, $18..$D8). That is the last case: 25 units.
     struct { const char *name; uint16_t fmode, de; int bpu; size_t want; bool hires; int plane; } ends[] = {
         { "FMODE 3, $38..$C8 (Galaga AGA)", 0x0003, 0xC8, 6, 24, false, 0 },
         { "FMODE 1, $38..$C0",              0x0001, 0xC0, 4, 20, false, 0 },
         { "FMODE 3, $38..$B8 (on a unit)",  0x0003, 0xB8, 4, 20, false, 0 },
-        { "hires FMODE 1, $38..$F0 (the hard limit), plane 8", 0x0001, 0xF0, 8, 42, true, 7 },
+        { "hires FMODE 1, $38..$E0 (the hard limit), plane 8", 0x0001, 0xE0, 8, 42, true, 7 },
+        { "hires FMODE 1, $38..$F0 (never reached: from $18), plane 8", 0x0001, 0xF0, 8, 50, true, 7 },
     };
     for (auto &e : ends) {
         printf("a DDFSTOP inside a wide unit: %s\n", e.name);

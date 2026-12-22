@@ -362,6 +362,34 @@ int main(int argc, char **argv) {
     wr(A_DDFSTRT, 0x0038);
     wr(A_DDFSTOP, 0x00D0);
 
+    /*
+     * WHAT AGA CHANGED IS AGA'S ONLY. A real A4000 showed super-hires
+     * not clamped at $D8 and a DDFSTOP no line reaches carrying the fetch
+     * into the next line from $18 (tb_agnus_bpldma_aga). Neither was
+     * measured on OCS or ECS, and this build -- six planes -- keeps the
+     * limits as they were: SHRES does not open the stop, and a line
+     * after one that never reached DDFSTOP opens at DDFSTRT.
+     */
+    printf("\nwithout AGA: no SHRES opening, no carried DDF\n");
+    wr(A_DDFSTRT, 0x0038);
+    wr(A_DDFSTOP, 0x00E0);
+    top->shres = 1; top->eval();
+    at(0x80, 0xDF);
+    ck("shres: open to the end of the $D8 unit", top->display_window);
+    at(0x80, 0xE0);
+    ck("shres: shut after it, DDFSTOP $E0 or not", !top->display_window);
+    top->shres = 0; top->eval();
+    wr(A_DDFSTOP, 0x00E8);
+    for (int h = 0; h <= 0xE2; h++) { at(0x7F, h); clk1(); }
+    end_line();
+    at(0x80, 0x18);
+    ck("DDFSTOP $E8: the next line does not open at $18",
+       !top->display_window);
+    at(0x80, 0x38);
+    ck("...but at DDFSTRT", top->display_window);
+    wr(A_DDFSTRT, 0x0038);
+    wr(A_DDFSTOP, 0x00D0);
+
     // Outside the vertical window nothing is fetched at all.
     at(0x20, 0x100);
     ck("no fetch outside the vertical display window",
