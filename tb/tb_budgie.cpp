@@ -163,7 +163,7 @@ int main(int argc, char **argv) {
     // ---- port sizes -----------------------------------------------------------
     printf("\nthe port sizes\n");
     struct { uint32_t addr; int sz; const char *what; } sizes[] = {
-        { 0x00000000, SZ_16, "chip RAM is 16 bits, because Alice's bus is" },
+        { 0x00000000, SZ_32, "chip RAM is 32 bits to the CPU, as the buffer is" },
         { 0x00DF0000, SZ_16, "the custom chips are 16 bits" },
         { 0x00DA0000, SZ_16, "Gayle's IDE window is 16 bits, because ATA is" },
         { 0x00600000, SZ_16, "PCMCIA memory space is 16 bits" },
@@ -230,7 +230,7 @@ int main(int argc, char **argv) {
     top->dbr_n = 1; top->eval();
     ckx("when she lets go, the access happens", selects(), S_CHIP);
     ck("and is no longer waiting", top->waiting == 0);
-    ckx("and is acknowledged", top->dsack_n, SZ_16);
+    ckx("and is acknowledged, 32 bits", top->dsack_n, SZ_32);
     no_cycle();
 
     // ---- no cycle, no selects --------------------------------------------------

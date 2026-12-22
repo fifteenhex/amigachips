@@ -134,10 +134,19 @@ s = s.replace("    wire answers_8  = page_cia | page_clock | page_pcm_io | page_
 '
 
 mutate "Gayle\x27s IDE window is answered as 32 bits" budgie/budgie.sv '
-s = s.replace("""    wire answers_16 = (page_chip & ~overlay) | page_rga | page_gayle
+s = s.replace("""    wire answers_16 = page_rga | page_gayle
                     | page_pcm_m""",
-"""    wire answers_16 = (page_chip & ~overlay) | page_rga
+"""    wire answers_16 = page_rga
                     | page_pcm_m""")
+'
+
+mutate "chip RAM answered as 16 bits, as Alice\x27s bus is" budgie/budgie.sv '
+s = s.replace("""    wire answers_16 = page_rga | page_gayle""",
+"""    wire answers_16 = (page_chip & ~overlay) | page_rga | page_gayle""")
+s = s.replace("""    wire answers_32 = (page_chip & ~overlay)
+                    | ((ROM_32BIT != 0)""",
+"""    wire answers_32 = 1\x27b0
+                    | ((ROM_32BIT != 0)""")
 '
 
 mutate "the 8-bit and 16-bit encodings swap" budgie/budgie.sv '
@@ -148,8 +157,8 @@ s = s.replace("""    localparam logic [1:0] SZ_8    = 2\x27b10;   // {DSACK1, DS
 '
 
 mutate "Budgie answers for a trapdoor card" budgie/budgie.sv '
-s = s.replace("    wire answers_32 = (ROM_32BIT != 0)\n                    & (page_rom | page_extrom | overlay);",
-              "    wire answers_32 = ((ROM_32BIT != 0)\n                    & (page_rom | page_extrom | overlay)) | page_fast;")
+s = s.replace("                    | ((ROM_32BIT != 0) & (page_rom | page_extrom | overlay));",
+              "                    | ((ROM_32BIT != 0) & (page_rom | page_extrom | overlay)) | page_fast;")
 '
 
 mutate "the decode runs during DMA" budgie/budgie.sv '

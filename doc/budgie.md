@@ -1,6 +1,6 @@
 # Budgie 390537 — the A1200's bus controller
 
-Status: **core and pads** — 95 checks, 57 mutations, 219 cells / 0
+Status: **core and pads** — 95 checks, 58 mutations, 219 cells / 0
 flops.
 Verified in simulation only. `rtl/budgie/budgie.sv`.
 
@@ -91,15 +91,34 @@ A2000: an A1200 has no Zorro bus and no slow RAM, so `$200000` and
 
 ## Port sizes
 
-| Region | Width | Why |
-|---|---|---|
-| chip RAM, custom chips | 16 | Alice's bus is |
-| Gayle's IDE window | 16 | ATA is |
-| PCMCIA memory space | 16 | |
-| PCMCIA I/O space | 8 | it is there for 8-bit parts |
-| the CIAs, the clock port, Gayle's ID | 8 | |
-| ROM and the extended ROM window | **32** | which is why an A1200's ROM is faster than an A600's |
-| a trapdoor card | nothing | it answers for itself |
+| Region                               | Width   | Why                                                  |
+| ------------------------------------ | ------- | ---------------------------------------------------- |
+| chip RAM                             | **32**  | to the CPU: this chip's buffer is 32 bits (below)    |
+| custom chips                         | 16      | Alice's bus is                                       |
+| Gayle's IDE window                   | 16      | ATA is                                               |
+| PCMCIA memory space                  | 16      |                                                      |
+| PCMCIA I/O space                     | 8       | it is there for 8-bit parts                          |
+| the CIAs, the clock port, Gayle's ID | 8       |                                                      |
+| ROM and the extended ROM window      | **32**  | which is why an A1200's ROM is faster than an A600's |
+| a trapdoor card                      | nothing | it answers for itself                                |
+
+### The CPU's port into chip RAM
+
+**Chip RAM answered 16 bits until 22 Dec 2026**, on the reasoning that
+Alice's bus is sixteen bits. That is true of HER cycles and is what
+DRA(0) is for (below); it is not the width the CPU sees, and the chip's
+own data path says so: `cpu_dout = ram_din`, D(0:31) joined to
+DRD(0:31) straight through, while the memory holds the odd word of a
+long on DRD(15:0). A 68020 told "16 bits" takes every word, the odd one
+included, from D(31:16) -- so a CPU read of the odd word through this
+buffer would have returned the even one. Thirty-two is the only width
+consistent with the buffer. Found by arithmetic while smol68k's A1200
+board (`rtl/a1200/a12_mobo.sv`, branch `intern-a1200-20261222`) cut
+its CPU's accesses to Budgie's /DSACK; that board's chip RAM path does
+not go through this buffer, so the machine ran either way and could not
+have shown it. Mutation "chip RAM answered as 16 bits" in
+`mutants-budgie.sh`. **Unverified against hardware** like the rest of
+this file, but no longer inconsistent with itself.
 
 See [fatgary.md](fatgary.md) for the /DSACK encoding and for why getting
 a width wrong does not fail cleanly.
