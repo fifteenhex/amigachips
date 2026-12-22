@@ -55,6 +55,7 @@ struct Machine {
     int ack_us;                 /* microseconds left of the handshake */
     int got[8];                 /* bytes received */
     int ngot;
+    int deaf;                   /* receives, but never acknowledges */
 };
 
 static void pump(AmigaChipsKbd *k, struct Machine *m, unsigned us)
@@ -71,7 +72,9 @@ static void pump(AmigaChipsKbd *k, struct Machine *m, unsigned us)
                 }
                 m->bits = 0;
                 m->byte = 0;
-                m->ack_us = 85;             /* CIA-A turns SP to output */
+                if (!m->deaf) {
+                    m->ack_us = 85;         /* CIA-A turns SP to output */
+                }
             }
         }
         m->prev = clk_low;
@@ -93,7 +96,19 @@ static int run(const char *what, AmigaChipsKbd *k)
 
     printf("\n==== %s ====\n", what);
 
-    printf("\nit talks before it is spoken to: the power-up stream\n");
+    /*
+     * Out of reset the keyboard is out of sync and sends nothing but
+     * single 1 bits until a handshake answers one; Kickstart's answer is
+     * the pulse it gives when it sets the keyboard up. Turning CIA-A's
+     * serial port round clears its bit counter, so the receiver starts
+     * afresh too.
+     */
+    printf("\nit waits to be answered, then sends the power-up stream\n");
+    pump(k, &m, 100);
+    ckx("one resync bit, and no byte", (unsigned)(m.bits * 16 + m.ngot), 0x10);
+    m.bits = 0;
+    m.byte = 0;
+    m.ack_us = 85;                  /* the ROM sets the keyboard up */
     pump(k, &m, 2000);
     ck("two bytes arrived unasked", m.ngot == 2);
     /* $FD "here come the keys that were already down", then $FE, both
@@ -127,37 +142,28 @@ static int run(const char *what, AmigaChipsKbd *k)
     ckx("in order (2)", m.ngot > 1 ? m.got[1] : 0, 0xbb);
     ckx("in order (3)", m.ngot > 2 ? m.got[2] : 0, 0xb9);
 
-    printf("\nwithout an acknowledge it says so and sends it again\n");
+    /*
+     * The HRM's "Out-of-Sync Condition": a single 1 bit every 143 ms
+     * until a handshake answers, then $F9, then THE SAME CODE. A
+     * keyboard that sent $F9 and stopped there lost the key -- and a
+     * lost key RELEASE is a key AmigaOS repeats until another arrives.
+     */
+    printf("\nwithout an acknowledge it resyncs, says so and sends it again\n");
     m.ngot = 0;
+    m.deaf = 1;                     /* the machine has gone away */
     amigachips_kbd_key(k, 0x24, 0);
-    /* receive, but never acknowledge: the machine has gone away */
-    {
-        int bits = 0, byte = 0, prev = 0, got = -1;
-        unsigned us;
-
-        for (us = 0; us < 200000; us++) {
-            int clk_low = amigachips_kbd_kclk_pull(k);
-
-            if (clk_low && !prev) {
-                byte = (byte << 1)
-                     | (amigachips_kbd_kdat_pull(k) ? 0 : 1);
-                if (++bits == 8) {
-                    if (got < 0) {
-                        got = byte & 0xff;   /* the key itself */
-                    } else {
-                        break;               /* whatever came next */
-                    }
-                    bits = 0;
-                    byte = 0;
-                }
-            }
-            prev = clk_low;
-            amigachips_kbd_tick_us(k, 1);
-        }
-        ckx("the key went out once", (unsigned)got, 0xb7);
-        ckx("then $F9, the lost-code report", (unsigned)(byte & 0xff), 0x0c);
-        ck("and it says it lost one", amigachips_kbd_code_lost(k) == 1);
-    }
+    pump(k, &m, 300000);
+    ckx("the key went out once", m.ngot > 0 ? m.got[0] : 0, 0xb7);
+    ckx("then two single 1 bits, 143 ms apart", (unsigned)m.bits, 2);
+    ck("and it says it lost one", amigachips_kbd_code_lost(k) == 1);
+    m.deaf = 0;                     /* ...and is back */
+    pump(k, &m, 1300000);
+    ck("four bytes in all", m.ngot == 4);
+    ckx("the resync bits made a byte of ones",
+        m.ngot > 1 ? m.got[1] : 0xff, 0x00);
+    ckx("then $F9, the lost-code report", m.ngot > 2 ? m.got[2] : 0, 0x0c);
+    ckx("then the key AGAIN", m.ngot > 3 ? m.got[3] : 0, 0xb7);
+    ck("and the loss is over", amigachips_kbd_code_lost(k) == 0);
 
     printf("\nthe clock can stop when there is nothing to do\n");
     m.ngot = 0;

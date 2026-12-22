@@ -16,7 +16,21 @@
 //      switching its serial port to output mode for about 85 us, which
 //      works because the SP pad is open collector.
 //   3. If no handshake arrives within 143 ms the keyboard assumes the
-//      computer missed it, sets the "key code lost" flag and RESENDS.
+//      computer is out of step and RESYNCHRONISES: it clocks out a
+//      single 1 bit (KDAT low) and waits up to 143 ms for a handshake,
+//      and again, until one arrives. Then it sends $F9, "the last code
+//      was lost", and RETRANSMITS THE CODE (HRM, Keyboard Interface,
+//      "Out-of-Sync Condition"). The resync bits put a garbage byte into
+//      the computer, which is why the up/down flag goes last: a byte of
+//      ones decodes as a key RELEASE, the harmless direction.
+//   4. Power-up is the same resync without the $F9: the keyboard sends
+//      nothing until a handshake answers one of its 1 bits, and only
+//      then the power-up stream ("Power-Up Sequence"). On an Amiga the
+//      answer is the pulse Kickstart gives when it sets the keyboard up.
+//
+// THE RETRANSMISSION IS NOT A NICETY. Without it a missed handshake
+// costs the key outright -- and a lost key RELEASE is a key that AmigaOS
+// believes is still down, so it repeats until another key is pressed.
 //
 // THE DATA IS NOT THE KEYCODE. It is the keycode rotated left one bit
 // and then inverted:
@@ -99,6 +113,13 @@ module kbd6570 #(
     logic [7:0] shifter;      // the ENCODED byte, shifted out MSB first
     logic [3:0] bits_left;
 
+    // ---- resynchronisation -----------------------------------------------
+    logic       syncing;      // sending single 1 bits until a handshake
+    logic       f9_pending;   // ...after which "last code lost" goes out
+    logic       resend_pending; // ...and then the code that was lost
+    logic [7:0] xmit;         // the byte being sent, encoded
+    logic [7:0] resend_byte;  // the byte to retransmit, encoded
+
     function automatic logic [7:0] encode(logic [7:0] code);
         encode = ~{code[6:0], code[7]};
     endfunction
@@ -138,6 +159,13 @@ module kbd6570 #(
             code_lost  <= 1'b0;
             key_ack    <= 1'b0;
             powerup    <= PU_START;
+            // Power-up starts out of sync: nothing is sent until a
+            // handshake answers a 1 bit, and no $F9 follows that one.
+            syncing    <= 1'b1;
+            f9_pending <= 1'b0;
+            resend_pending <= 1'b0;
+            xmit       <= 8'h00;
+            resend_byte <= 8'h00;
         end else begin
             key_ack <= 1'b0;
 
@@ -154,10 +182,31 @@ module kbd6570 #(
                     // The reset warning takes priority over everything.
                     state  <= ST_RESET_WARN;
                     us_cnt <= '0;
+                end else if (syncing) begin
+                    // One 1 bit: KDAT low across one KCLK pulse.
+                    shifter   <= 8'h00;
+                    bits_left <= 4'd1;
+                    state     <= ST_CLK_HIGH;
+                    us_cnt    <= '0;
+                end else if (f9_pending) begin
+                    f9_pending <= 1'b0;
+                    shifter    <= encode(8'hF9);
+                    xmit       <= encode(8'hF9);
+                    bits_left  <= 4'd8;
+                    state      <= ST_CLK_HIGH;
+                    us_cnt     <= '0;
+                end else if (resend_pending) begin
+                    resend_pending <= 1'b0;
+                    shifter    <= resend_byte;
+                    xmit       <= resend_byte;
+                    bits_left  <= 4'd8;
+                    state      <= ST_CLK_HIGH;
+                    us_cnt     <= '0;
                 end else if (powerup == PU_START) begin
                     powerup <= PU_KEYS;
                     state   <= ST_CLK_HIGH;
                     shifter <= encode(8'hFD);
+                    xmit    <= encode(8'hFD);
                     bits_left <= 4'd8;
                     us_cnt  <= '0;
                 end else if (powerup == PU_KEYS && !key_valid) begin
@@ -167,11 +216,13 @@ module kbd6570 #(
                     powerup <= PU_DONE;
                     state   <= ST_CLK_HIGH;
                     shifter <= encode(8'hFE);
+                    xmit    <= encode(8'hFE);
                     bits_left <= 4'd8;
                     us_cnt  <= '0;
                 end else if (key_valid) begin
                     // An ordinary key. Bit 7 is the up/down flag.
                     shifter   <= encode({key_up, key_code});
+                    xmit      <= encode({key_up, key_code});
                     bits_left <= 4'd8;
                     key_ack   <= 1'b1;
                     state     <= ST_CLK_HIGH;
@@ -224,17 +275,29 @@ module kbd6570 #(
                 if (us_cnt >= us(CLK_HIGH_US / 2))
                     kdat_pull <= 1'b0;
                 if (!kdat_in && !kdat_pull) begin
-                    // Handshake seen. Wait for it to END before going
-                    // anywhere: see ST_ACK_END.
+                    // Handshake seen -- and if this was a resync bit, the
+                    // two ends are in step again. Wait for it to END
+                    // before going anywhere: see ST_ACK_END.
                     code_lost <= 1'b0;
+                    syncing   <= 1'b0;
                     state     <= ST_ACK_END;
                     us_cnt    <= '0;
                 end else if (us_cnt >= us(HANDSHAKE_US)) begin
-                    // Nobody answered. Say so, and send it again.
-                    code_lost <= 1'b1;
-                    shifter   <= encode(8'hF9);
-                    bits_left <= 4'd8;
-                    state     <= ST_CLK_HIGH;
+                    // Nobody answered. Resynchronise -- another 1 bit,
+                    // from ST_IDLE -- and once that is answered, say so
+                    // with $F9 and send the code again. A byte timed
+                    // out is the one to resend, unless it was the $F9
+                    // of an earlier loss, whose code is still waiting.
+                    if (!syncing) begin
+                        code_lost  <= 1'b1;
+                        f9_pending <= 1'b1;
+                        if (!resend_pending) begin
+                            resend_pending <= 1'b1;
+                            resend_byte    <= xmit;
+                        end
+                    end
+                    syncing   <= 1'b1;
+                    state     <= ST_IDLE;
                     us_cnt    <= '0;
                 end
             end

@@ -46,8 +46,8 @@ s = s.replace("                kdat_pull <= ~shifter[7];", "                kdat
 '
 
 mutate "seven bits sent, not eight" kbd6570/kbd6570.sv '
-s = s.replace("                    shifter   <= encode({key_up, key_code});\n                    bits_left <= 4\x27d8;",
-              "                    shifter   <= encode({key_up, key_code});\n                    bits_left <= 4\x27d7;")
+s = s.replace("                    xmit      <= encode({key_up, key_code});\n                    bits_left <= 4\x27d8;",
+              "                    xmit      <= encode({key_up, key_code});\n                    bits_left <= 4\x27d7;")
 '
 
 mutate "no handshake wait: the next key goes straight out" kbd6570/kbd6570.sv '
@@ -58,24 +58,83 @@ s = s.replace("""                        state     <= ST_WAIT_ACK;
 '
 
 mutate "a missed handshake does not resend" kbd6570/kbd6570.sv '
-s = s.replace("""                end else if (us_cnt >= us(HANDSHAKE_US)) begin
-                    // Nobody answered. Say so, and send it again.
-                    code_lost <= 1\x27b1;""",
-"""                end else if (us_cnt >= us(HANDSHAKE_US)) begin
-                    code_lost <= 1\x27b1;
-                    state     <= ST_IDLE;
-                end else if (1\x27b0) begin
-                    code_lost <= 1\x27b1;""")
+s = s.replace("""                    if (!syncing) begin
+                        code_lost  <= 1\x27b1;
+                        f9_pending <= 1\x27b1;""",
+"""                    if (!syncing) begin
+                        code_lost  <= 1\x27b1;
+                        f9_pending <= 1\x27b0;""")
+s = s.replace("""                            resend_pending <= 1\x27b1;
+                            resend_byte    <= xmit;""",
+"""                            resend_byte    <= xmit;""")
 '
 
 mutate "the code-lost flag is never set" kbd6570/kbd6570.sv '
 s = s.replace("                    code_lost <= 1\x27b1;", "                    code_lost <= 1\x27b0;")
+s = s.replace("                        code_lost  <= 1\x27b1;", "                        code_lost  <= 1\x27b0;")
 '
 
 mutate "the code-lost flag is never cleared" kbd6570/kbd6570.sv '
 s = s.replace("""                    code_lost <= 1\x27b0;
+                    syncing   <= 1\x27b0;
                     state     <= ST_ACK_END;""",
-"""                    state     <= ST_ACK_END;""")
+"""                    syncing   <= 1\x27b0;
+                    state     <= ST_ACK_END;""")
+'
+
+# ---- the HRM's out-of-sync recovery --------------------------------------
+#
+# A missed handshake is answered with single 1 bits until the computer
+# answers one, then $F9, then THE SAME CODE. The last step is the one
+# qemu-amiga needed: without it a lost key RELEASE is a key AmigaOS
+# believes is still down, and it repeats until another key is pressed.
+
+mutate "a missed handshake sends F9 at once, without resyncing" kbd6570/kbd6570.sv '
+s = s.replace("""                    syncing   <= 1\x27b1;
+                    state     <= ST_IDLE;""",
+"""                    syncing   <= 1\x27b0;
+                    state     <= ST_IDLE;""")
+'
+
+mutate "the lost code is not retransmitted" kbd6570/kbd6570.sv '
+s = s.replace("""                            resend_pending <= 1\x27b1;
+                            resend_byte    <= xmit;""",
+"""                            resend_byte    <= xmit;""")
+'
+
+mutate "the retransmission is the wrong byte" kbd6570/kbd6570.sv '
+s = s.replace("                    shifter    <= resend_byte;", "                    shifter    <= encode(8\x27hF9);")
+'
+
+mutate "an unanswered F9 replaces the code it announces" kbd6570/kbd6570.sv '
+s = s.replace("                        if (!resend_pending) begin", "                        if (1\x27b1) begin")
+'
+
+mutate "the resync bit is a 0, not a 1" kbd6570/kbd6570.sv '
+s = s.replace("""                    // One 1 bit: KDAT low across one KCLK pulse.
+                    shifter   <= 8\x27h00;""",
+"""                    shifter   <= 8\x27hFF;""")
+'
+
+mutate "a resync bit is a whole byte" kbd6570/kbd6570.sv '
+s = s.replace("""                    shifter   <= 8\x27h00;
+                    bits_left <= 4\x27d1;""",
+"""                    shifter   <= 8\x27h00;
+                    bits_left <= 4\x27d8;""")
+'
+
+mutate "a handshake does not end the resync" kbd6570/kbd6570.sv '
+s = s.replace("""                    code_lost <= 1\x27b0;
+                    syncing   <= 1\x27b0;""",
+"""                    code_lost <= 1\x27b0;""")
+'
+
+mutate "power-up sends at once, without waiting to be answered" kbd6570/kbd6570.sv '
+s = s.replace("            syncing    <= 1\x27b1;", "            syncing    <= 1\x27b0;")
+'
+
+mutate "a power-up resync cries wolf with F9" kbd6570/kbd6570.sv '
+s = s.replace("                    if (!syncing) begin", "                    if (1\x27b1) begin")
 '
 
 mutate "the handshake is read the wrong way round" kbd6570/kbd6570.sv '
@@ -120,9 +179,9 @@ s = s.replace("                    key_ack   <= 1\x27b1;", "                    
 # $F9, and a key that repeats until another is pressed.
 
 mutate "the next byte starts before the acknowledge ends" kbd6570/kbd6570.sv '
-s = s.replace("""                    code_lost <= 1\x27b0;
+s = s.replace("""                    syncing   <= 1\x27b0;
                     state     <= ST_ACK_END;""",
-"""                    code_lost <= 1\x27b0;
+"""                    syncing   <= 1\x27b0;
                     state     <= ST_IDLE;""")
 '
 

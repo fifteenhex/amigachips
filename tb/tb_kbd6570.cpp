@@ -11,9 +11,11 @@
 // wire-protocol one, and would be chased in entirely the wrong place.
 //
 // The other half is the handshake: the keyboard waits for the computer
-// to pull KDAT low, and RESENDS after 143 ms if nobody does. That is
-// what makes an Amiga keyboard recover from a missed interrupt instead
-// of silently dropping the key.
+// to pull KDAT low, and if nobody does within 143 ms it resynchronises
+// with single 1 bits, sends $F9 and RETRANSMITS THE CODE. That is what
+// makes an Amiga keyboard recover from a missed interrupt instead of
+// silently dropping the key -- and a dropped key RELEASE is a key that
+// repeats until another is pressed, which is how qemu-amiga showed it.
 //
 // This testbench decodes the wire the way CIA-A does -- sampling KDAT on
 // each KCLK falling edge, MSB first -- so what it checks is the byte a
@@ -23,6 +25,7 @@
 #include <cstdio>
 #include <cstdint>
 #include <vector>
+#include <algorithm>
 
 static Vkbd6570 *top;
 static int fails;
@@ -43,6 +46,14 @@ static int bits;
 static bool prev_kclk_low, prev_kdat_low, hold_broken;
 static int since_rise = -1;
 static bool handshake_enabled = true;
+// Bytes completed since reset, and how many of them have been
+// acknowledged: the computer answers each byte ONCE, as CIA-A's
+// interrupt and the ROM do, and can be told to ignore particular ones.
+static int nbytes, acked;
+static std::vector<int> refuse;     // byte numbers (1-based) never answered
+// Every KCLK pulse, and how many had KDAT low -- a 1 bit -- at the edge.
+// A resync bit is one pulse on its own.
+static int pulses, pulses_low;
 // The computer's acknowledge is a PULSE, not a level: it pulls KDAT
 // down for about 85us and lets go. Modelling it as "held low whenever
 // the keyboard is between bytes" would hide the thing the keyboard has
@@ -80,7 +91,11 @@ static void clk1() {
         // already there.
         if (kdat_low != prev_kdat_low) hold_broken = true;
         shifted = (uint8_t)((shifted << 1) | (kdat_low ? 0 : 1));
-        if (++bits == 8) { wire.push_back(shifted); bits = 0; shifted = 0; }
+        pulses++;
+        if (kdat_low) pulses_low++;
+        if (++bits == 8) {
+            wire.push_back(shifted); bits = 0; shifted = 0; nbytes++;
+        }
         since_rise = 0;
     } else if (since_rise >= 0 && since_rise < 4 * 5) {
         // 5 us after the edge (4 clocks a microsecond here)
@@ -96,9 +111,12 @@ static void clk1() {
     // KDAT itself, which is how the "waits for the line to come back"
     // check holds it down.
     if (handshake_enabled) {
-        if (ack_us_left == 0 && bits == 0 && !wire.empty()
-            && !top->kclk_pull && !top->kdat_pull && top->kdat_in)
-            ack_us_left = 85;
+        if (ack_us_left == 0 && bits == 0 && nbytes > acked
+            && !top->kclk_pull && !top->kdat_pull && top->kdat_in) {
+            acked = nbytes;
+            if (std::find(refuse.begin(), refuse.end(), nbytes) == refuse.end())
+                ack_us_left = 85;
+        }
         // the LINE: open collector, so low if either end pulls it --
         // the keyboard reads its own pull back, as a real one does
         top->kdat_in = (ack_us_left == 0) && !top->kdat_pull;
@@ -115,15 +133,27 @@ static void us(int n) {
     }
 }
 
-static void reset_chip() {
+// The computer's acknowledge, started now. CIA-A gives it by turning
+// its serial port round to output, and doing that clears its bit
+// counter (cia8520_sp.sv), so the receiver here starts a fresh byte too.
+static void ack_now() {
+    ack_us_left = 85; bits = 0; shifted = 0;
+}
+
+// Out of reset the keyboard is out of sync: it clocks single 1 bits until
+// a handshake answers one. On an Amiga the answer is the pulse Kickstart
+// gives when it sets the keyboard up, and `boot_pulse` is that.
+static void reset_chip(bool boot_pulse = true) {
     top->rst = 1; top->tick_us = 0;
     top->key_valid = 0; top->key_code = 0; top->key_up = 0;
     top->reset_combo = 0; top->kdat_in = 1; ack_us_left = 0;
     wire.clear(); shifted = 0; bits = 0; prev_kclk_low = false;
     prev_kdat_low = false; since_rise = -1;
+    nbytes = 0; acked = 0; refuse.clear(); pulses = 0; pulses_low = 0;
     handshake_enabled = true; kclk_broke = false; watch_kclk = false;
     clk1(); clk1();
     top->rst = 0; clk1();
+    if (boot_pulse) { us(100); ack_now(); }
 }
 
 // Turning the computer's handshake on or off RELEASES the line: an
@@ -133,6 +163,7 @@ static void reset_chip() {
 static void set_handshake(bool on) {
     handshake_enabled = on;
     ack_us_left = 0;
+    acked = nbytes;     // what went by unanswered stays unanswered
     top->kdat_in = 1;
     top->eval();
 }
@@ -252,13 +283,16 @@ int main(int argc, char **argv) {
     ck("and nothing more while it waits for the handshake",
        wire.size() == 1);
     ck("the code-lost flag is not set yet", !top->code_lost);
-    // After 143 ms it gives up, flags the loss and resends.
+    // After 143 ms it gives up and flags the loss -- and what it sends
+    // is NOT a byte: it is ONE 1 bit, the start of a resync.
+    int p0 = pulses, pl0 = pulses_low;
     us(150000);
     ck("after the timeout the code-lost flag is set", top->code_lost);
-    ck("and it sent more", wire.size() > 1);
-    if (wire.size() > 1)
-        ckx("the next byte is an encoded $F9, 'last code lost'",
-            wire[1], encode(0xF9));
+    ckx("and it sent one KCLK pulse, not a byte", pulses - p0, 1);
+    ckx("with KDAT low: a 1 bit", pulses_low - pl0, 1);
+    ckx("so no second byte yet", (int)wire.size(), 1);
+    us(143000);
+    ckx("another 143 ms unanswered, another single 1 bit", pulses - p0, 2);
 
     // With the handshake answered, no resend and no flag.
     reset_chip();
@@ -284,8 +318,74 @@ int main(int argc, char **argv) {
     us(150000);
     ck("a missed handshake set the flag", top->code_lost);
     set_handshake(true);
-    us(5000);
+    // The computer answers the next whole byte it sees, which is the
+    // resync bits making up eight.
+    us(8 * 143100 + 5000);
     ck("and a good handshake clears it again", !top->code_lost);
+
+    // ---- A LOST CODE IS SENT AGAIN ------------------------------------
+    //
+    // What the HRM's "Out-of-Sync Condition" says the keyboard does, in
+    // order: 1 bits until a handshake, then $F9, then THE SAME CODE. The
+    // code is a key RELEASE here on purpose -- a lost release is a key
+    // the machine thinks is still down, and AmigaOS repeats it until
+    // another key is pressed.
+    printf("\na missed handshake: resync, $F9, and the code again\n");
+    reset_chip();
+    us(2000);
+    wire.clear();
+    refuse.push_back(nbytes + 1);           // the computer misses the key
+    top->key_code = 0x20; top->key_up = 1; top->key_valid = 1;
+    us(500);
+    top->key_valid = 0;
+    us(8 * 143100 + 20000);
+    ckx("four bytes: the key, the resync garbage, $F9, the key",
+        (int)wire.size(), 4);
+    if (wire.size() >= 4) {
+        ckx("the key went out", wire[0], encode(0xA0));
+        ckx("the resync bits are all ones on the wire", wire[1], 0x00);
+        ckx("then $F9", wire[2], encode(0xF9));
+        ckx("then the SAME key release, again", wire[3], encode(0xA0));
+    } else fails += 4;
+    ck("and the code-lost flag is clear once it is through", !top->code_lost);
+    us(300000);
+    ckx("and nothing more after that", (int)wire.size(), 4);
+
+    // And when the $F9 itself goes unanswered, the code it announces
+    // must survive the second resync: it is the code that was lost, and
+    // $F9 is not.
+    printf("\nan unanswered $F9 does not replace the code it announces\n");
+    reset_chip();
+    us(2000);
+    wire.clear();
+    refuse.push_back(nbytes + 1);           // the key
+    refuse.push_back(nbytes + 3);           // the first $F9
+    top->key_code = 0x25; top->key_up = 0; top->key_valid = 1;
+    us(500);
+    top->key_valid = 0;
+    us(2 * 8 * 143100 + 40000);
+    ckx("six bytes: key, garbage, $F9, garbage, $F9, key",
+        (int)wire.size(), 6);
+    if (wire.size() >= 6) {
+        ckx("the second $F9", wire[4], encode(0xF9));
+        ckx("and the code that was lost, not $F9", wire[5], encode(0x25));
+    } else fails += 2;
+
+    // ---- POWER-UP: SYNC FIRST, AND NO $F9 ------------------------------
+    printf("\npower-up waits for the computer, and does not cry wolf\n");
+    reset_chip(false);
+    us(500000);
+    ckx("half a second unanswered: four single 1 bits", pulses, 4);
+    ckx("each with KDAT low", pulses_low, 4);
+    ckx("and no byte at all", (int)wire.size(), 0);
+    ck("a power-up resync is not a lost code", !top->code_lost);
+    ack_now();                              // Kickstart sets the keyboard up
+    us(3000);
+    ckx("then the power-up stream: two bytes", (int)wire.size(), 2);
+    if (wire.size() >= 2) {
+        ckx("$FD, not $F9", wire[0], encode(0xFD));
+        ckx("then $FE", wire[1], encode(0xFE));
+    } else fails += 2;
 
     // ---- the reset warning ----------------------------------------------------
     printf("\nthe reset warning\n");

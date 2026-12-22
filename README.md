@@ -258,8 +258,8 @@ says a chip is *right*. What it adds is a witness with no stake in the
 misunderstanding: Kickstart was written against the real parts, and it
 does not care what this repo believes.
 
-**And it has already found SEVENTEEN faults no testbench here could
-have.** Three of them are the kind a single chip can hide:
+**And it has already found EIGHTEEN faults no testbench here could
+have.** Four of them are the kind a single chip can hide:
 
 * Akiko's identification register was `$C0FFEE00`; CD32 Kickstart
   compares the second word with `$CAFE`, so it is `$C0CACAFE` — and
@@ -268,6 +268,13 @@ have.** Three of them are the kind a single chip can hide:
 * The keyboard MCU began its next byte while the machine still held
   KDAT low — a race no testbench here noticed, because every one of
   them released the line the moment it had taken the byte.
+* The keyboard MCU answered a missed handshake with `$F9` and stopped
+  there, where the HRM has it resync with single 1 bits, send `$F9`
+  and then **the same code again** -- and send nothing at power-up
+  until a 1 bit is answered. A lost code that is a key RELEASE is a
+  key AmigaOS repeats until another is pressed; the emulator's trace
+  showed the code going missing, and its boot showed `$F9 $FE` where
+  `$FD $FE` belongs once the host stopped acknowledging for it.
 
 Two are about chips that SHARE something, which a per-chip testbench
 cannot ask about at all:
@@ -438,11 +445,11 @@ $ make mutants
 mutants-cia8520:          all 16 mutations were caught
 mutants-gary5719:         all 22 mutations were caught
 mutants-paula_floppy:     all 24 mutations were caught
-...                               <- 56 suites, 1420 mutations
+...                               <- 56 suites, 1434 mutations
 mutants-denise_lisa:      all 55 mutations were caught
 ```
 
-**2587 checks across 56 testbenches, and all 1420 mutations caught.**
+**2606 checks across 56 testbenches, and all 1434 mutations caught.**
 
 Each chip's doc ends with its open questions — the things that need a
 board, a scope or a document rather than more thought.
