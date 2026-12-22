@@ -124,6 +124,35 @@ int main(void)
     amigachips_paulauart_run(u, 24 * (SERPER_9600 + 1));
     ck("nine bits crossed", sent_n == 1 && sent[0] == 0x1ff);
 
+    printf("\na polled writer: the next word goes in as soon as TBE says so\n");
+    /*
+     * Linux's early console and exec's RawPutChar write SERDAT, then spin
+     * on SERDATR's TBE. The second word lands while the first is still
+     * shifting out; when the first has gone (TSRE back to 1) the second
+     * is still in the buffer (TBE 0), and the port is NOT idle. A host
+     * that took "TSRE went 0" to mean "the word was taken" stopped
+     * clocking the chip there, and the second word sat for ever.
+     */
+    amigachips_paulauart_reset(u);
+    amigachips_paulauart_write(u, A_SERPER, SERPER_9600);
+    sent_n = 0;
+    {
+        const char *msg = "Linux";
+        unsigned i, spins = 0;
+        for (i = 0; msg[i]; i++) {
+            amigachips_paulauart_write(u, A_SERDAT, 0x100 | (uint8_t)msg[i]);
+            for (;;) {
+                amigachips_paulauart_run(u, 3);
+                if (amigachips_paulauart_read(u, A_SERDATR) & SERDATR_TBE) break;
+                if (++spins > 100000) break;
+            }
+        }
+        amigachips_paulauart_run(u, 20 * (SERPER_9600 + 1));
+        ck("five words written back to back all arrive", sent_n == 5);
+        ck("in order", sent_n == 5 && sent[0] == 'L' && sent[4] == 'x');
+        ck("and the port is idle afterwards", !amigachips_paulauart_busy(u));
+    }
+
     amigachips_paulauart_free(u);
     printf("\n%s: %d failure(s)\n", fails ? "FAILED" : "passed", fails);
     return fails ? 1 : 0;
