@@ -372,9 +372,16 @@ $(BUILD)/pinwrap/denise_lisa_pins_wrap.sv: \
 	@mkdir -p $(dir $@)
 	python3 mkpinwrap.py --tri1 $< denise_lisa_pins $@
 
+# HDELAY=1 IS THE CHIP'S, so it is the bridge's too: every Denise
+# instantiates its sprites with it (denise8362.sv -- a real A4000 shows
+# a sprite one lores pixel right of the window position with the same
+# number). The block's default is 0 so that its own testbench keeps
+# the positions it names, and building the block with the default here
+# kept that fix out of the emulator: the Workbench pointer sat a lores
+# pixel left of where Intuition put the mouse.
 TOP_desprites := denise_sprites
 SRC_desprites := $(RTL)/rtl/denise8362/denise_sprites.sv
-GEN_desprites := -GWIDTH=64
+GEN_desprites := -GWIDTH=64 -GHDELAY=1
 
 TOP_depri := denise_priority
 SRC_depri := $(RTL)/rtl/denise8362/denise_priority.sv
@@ -384,7 +391,7 @@ GEN_depri := -GPLANES=8
 # shifters, six planes, and no BPLAM or PF2OF to apply.
 TOP_despritesocs := denise_sprites
 SRC_despritesocs := $(RTL)/rtl/denise8362/denise_sprites.sv
-GEN_despritesocs := -GWIDTH=16
+GEN_despritesocs := -GWIDTH=16 -GHDELAY=1
 PFX_despritesocs := Vdenise_sprites_ocs
 
 TOP_depriocs := denise_priority

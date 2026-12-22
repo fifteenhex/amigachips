@@ -67,7 +67,7 @@ int main(void)
 
     memset(pf, 0, sizeof(pf));
 
-    printf("\na sprite is sixteen pixels where SPRxPOS says\n");
+    printf("\na sprite is sixteen pixels where SPRxPOS says, less one\n");
     ck("nothing is armed to begin with", !amigachips_desprites_any(d));
     put_sprite(d, 0, 0x40, 0xff00, 0x0ff0);
     ck("and a DATA write arms one", amigachips_desprites_any(d));
@@ -77,24 +77,33 @@ int main(void)
          * $FF00 in DATA and $0FF0 in DATB: the first four pixels have
          * bit 0 only (colour 17), the next four both (19), then four
          * with bit 1 only (18), then eight of nothing.
+         *
+         * AND THEY START ONE LORES PIXEL RIGHT OF HSTART, as every
+         * Denise shows them (denise8362.sv's HDELAY; a real A4000 put
+         * a sprite level with the window's first pixel at DIWSTRT's
+         * HSTART less one). The library is the emulator's sprite path,
+         * so it must be built as the chip is: this span starts AT
+         * HSTART ($80), and pixel 0 of it is the playfield's.
          */
-        int shape = 1;
+        int shape = out[0] == 0;
 
         printf("       the sixteen pixels:");
-        for (i = 0; i < 20; i++) {
+        for (i = 0; i < 21; i++) {
             printf(" %u", out[i]);
         }
         printf("\n");
-        for (i = 0; i < 4; i++) {
+        ck("nothing at HSTART itself: the first pixel is one to the right",
+           out[0] == 0 && out[1] == 17);
+        for (i = 1; i < 5; i++) {
             shape = shape && out[i] == 17;
         }
-        for (i = 4; i < 8; i++) {
+        for (i = 5; i < 9; i++) {
             shape = shape && out[i] == 19;
         }
-        for (i = 8; i < 12; i++) {
+        for (i = 9; i < 13; i++) {
             shape = shape && out[i] == 18;
         }
-        for (i = 12; i < 20; i++) {
+        for (i = 13; i < 21; i++) {
             shape = shape && out[i] == 0;
         }
         ck("colours 17, 19, 18 and then nothing, four pixels each",
@@ -119,11 +128,11 @@ int main(void)
      * sprite -- which is the reset state, and is why software that
      * wants a pointer over its screen writes BPLCON2 before drawing.
      */
-    ckx("with BPLCON2 clear the playfield is in front", out[0], 5);
+    ckx("with BPLCON2 clear the playfield is in front", out[1], 5);
     amigachips_desprites_write(d, R_BPLCON2, 0x0024);
     put_sprite(d, 0, 0x40, 0xffff, 0x0000);
     amigachips_desprites_span(d, 0x40, 16, 2, pf, out);
-    ckx("...and with it at 4 the sprite is", out[0], 17);
+    ckx("...and with it at 4 the sprite is", out[1], 17);
 
     printf("\nATTACH joins a pair into one sixteen-colour sprite\n");
     /* sprite 0 gives the low two bits, sprite 1 the high two */
@@ -131,7 +140,7 @@ int main(void)
     put_sprite(d, 1, 0x40, 0x0000, 0xffff);
     memset(pf, 0, sizeof(pf));
     amigachips_desprites_span(d, 0x40, 16, 2, pf, out);
-    ckx("unattached, the lower-numbered sprite is in front", out[0], 17);
+    ckx("unattached, the lower-numbered sprite is in front", out[1], 17);
     /* the ATT bit is on the ODD sprite of the pair, and a CTL write
      * disarms, so the data goes in afterwards -- and BOTH sprites are
      * loaded again, because the span above emptied them */
@@ -141,8 +150,8 @@ int main(void)
     amigachips_desprites_write(d, SPR(1, 3), 0xffff);
     amigachips_desprites_write(d, SPR(1, 2), 0x0000);
     amigachips_desprites_span(d, 0x40, 16, 2, pf, out);
-    printf("       attached, the first pixel is colour %u\n", out[0]);
-    ck("attached, the four bitplanes make one index", out[0] == 25);
+    printf("       attached, the first pixel is colour %u\n", out[1]);
+    ck("attached, the four bitplanes make one index", out[1] == 25);
 
     printf("\nwhat a line of sprites costs\n");
     for (n = 0; n < 8; n++) {
@@ -170,15 +179,17 @@ int main(void)
     put_sprite(o, 0, 0x40, 0xffff, 0x0000);
     amigachips_desprites_span(o, 0x40, 32, 2, pf, out);
     {
-        int ok = 1;
+        int ok = out[0] == 0;
 
-        for (i = 0; i < 16; i++) {
+        for (i = 1; i < 17; i++) {
             ok = ok && out[i] == 17;
         }
-        for (i = 16; i < 32; i++) {
+        for (i = 17; i < 32; i++) {
             ok = ok && out[i] == 0;
         }
         ck("sixteen pixels and no more, whatever FMODE says", ok);
+        ck("...and one lores pixel right of HSTART, as on every Denise",
+           out[0] == 0 && out[1] == 17);
     }
 
     amigachips_desprites_free(d);
