@@ -231,6 +231,23 @@ int main(void)
                    moves[i].hpos == whole[i].hpos;
         }
         ck("four MOVEs, each at the same beam position both ways", same);
+
+        /* ...and the same frame in pieces of lines */
+        nmoves = 0;
+        for (v = 0; v < LINES; v++) {
+            amigachips_copper_run_part(c, v, 0, 7, 0);
+            amigachips_copper_run_part(c, v, 7, 0x41, 0);
+            amigachips_copper_run_part(c, v, 0x41, 0x42, 0);
+            amigachips_copper_run_part(c, v, 0x42, CCKS, 0);
+        }
+        same = nmoves == nwhole && nwhole == 4;
+        for (i = 0; same && i < nwhole; i++) {
+            same = moves[i].reg == whole[i].reg &&
+                   moves[i].val == whole[i].val &&
+                   moves[i].vpos == whole[i].vpos &&
+                   moves[i].hpos == whole[i].hpos;
+        }
+        ck("and in pieces of lines, cut at odd colour clocks", same);
     }
 
     printf("\nthe copper stops when its DMA does\n");

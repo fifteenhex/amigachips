@@ -262,7 +262,46 @@ static unsigned run_lines(AmigaChipsCopper *c, M *t, unsigned first,
     return steps;
 }
 
+/* Part of one line: colour clocks h0 up to h1, at the walk's stride. */
+template <typename M>
+static unsigned run_part(AmigaChipsCopper *c, M *t, unsigned v, unsigned h0,
+                         unsigned h1, unsigned stride)
+{
+    unsigned steps = 0, h;
+
+    if (!stride) {
+        stride = 2;
+    }
+    if (v == 0 && h0 == 0) {
+        t->vpos = 0;
+        t->hpos = 0;
+        t->vblank_start = 1;
+        t->eval();
+        step(c, t);
+        steps++;
+        t->vblank_start = 0;
+        t->eval();
+    }
+    /* the same colour clocks the whole-line walk visits */
+    for (h = (h0 + stride - 1) / stride * stride; h < h1; h += stride) {
+        walk_step(c, t, v, h);
+        steps++;
+    }
+    t->eval();
+    return steps;
+}
+
 extern "C" {
+
+unsigned amigachips_copper_run_part(AmigaChipsCopper *c, unsigned vpos,
+                                    unsigned h0, unsigned h1,
+                                    unsigned stride)
+{
+    unsigned r;
+
+    WITH_T(c, { r = run_part(c, t, vpos, h0, h1, stride); });
+    return r;
+}
 
 unsigned amigachips_copper_run_lines(AmigaChipsCopper *c, unsigned first,
                                      unsigned n, unsigned ccks_per_line,

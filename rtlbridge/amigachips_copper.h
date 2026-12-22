@@ -92,6 +92,17 @@ unsigned amigachips_copper_run_lines(AmigaChipsCopper *c, unsigned first,
                                      unsigned n, unsigned ccks_per_line,
                                      unsigned stride);
 
+/*
+ * ...or colour clocks `h0` up to (not including) `h1` of line `vpos`:
+ * a host that lets the CPU see the copper's effects where the beam is
+ * runs it up to the beam's colour clock, not to the end of the line.
+ * Pieces of a line at the same stride take the steps the whole line
+ * does; (0, 0) starts with the vertical blank's restart.
+ */
+unsigned amigachips_copper_run_part(AmigaChipsCopper *c, unsigned vpos,
+                                    unsigned h0, unsigned h1,
+                                    unsigned stride);
+
 #ifdef __cplusplus
 }
 #endif
