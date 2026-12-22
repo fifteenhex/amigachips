@@ -124,6 +124,46 @@ int main(void)
     amigachips_paulauart_run(u, 24 * (SERPER_9600 + 1));
     ck("nine bits crossed", sent_n == 1 && sent[0] == 0x1ff);
 
+    /*
+     * SERPER WRITTEN WHILE A CHARACTER IS ON THE WIRE, which is what
+     * acct's UART test does: it sets SERPER 99 while the last character
+     * of the line before is still going out at 9600. The cable's
+     * receiver sampled on rx_phase EQUAL to the next bit's position,
+     * and a shorter period put that position behind it: it never
+     * sampled again, every later character was lost, and the bridge
+     * said "busy" for ever -- so the host ran it a frame at a time on
+     * every access and the whole machine crawled. The character in
+     * flight may arrive garbled, as on a real cable; the ones after it
+     * must arrive.
+     */
+    printf("\nSERPER changed in the middle of a character\n");
+    {
+        int all = 1;
+
+        for (unsigned mid = 100; mid < 3700; mid += 250) {
+            amigachips_paulauart_reset(u);
+            amigachips_paulauart_write(u, A_SERPER, SERPER_9600);
+            amigachips_paulauart_write(u, A_SERDAT, 0x100 | '\n');
+            amigachips_paulauart_run(u, mid);
+            amigachips_paulauart_write(u, A_SERPER, 99);
+            amigachips_paulauart_run(u, 20000);
+            sent_n = 0;
+            amigachips_paulauart_write(u, A_SERDAT, 0x155);
+            amigachips_paulauart_run(u, 20000);
+            amigachips_paulauart_write(u, A_SERPER, SERPER_9600);
+            amigachips_paulauart_write(u, A_SERDAT, 0x100 | 'A');
+            amigachips_paulauart_run(u, 200000);
+            if (sent_n != 2 || sent[0] != 0x55 || sent[1] != 'A' ||
+                amigachips_paulauart_busy(u)) {
+                printf("       SERPER 99 %u clocks in: %u sent, busy %d\n",
+                       mid, sent_n, amigachips_paulauart_busy(u));
+                all = 0;
+            }
+        }
+        ck("every character after the change arrives, and the cable goes idle",
+           all);
+    }
+
     amigachips_paulauart_free(u);
     printf("\n%s: %d failure(s)\n", fails ? "FAILED" : "passed", fails);
     return fails ? 1 : 0;

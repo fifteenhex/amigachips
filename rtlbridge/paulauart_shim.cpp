@@ -114,8 +114,17 @@ static void cable_rx(AmigaChipsPaulaUart *u)
     }
 
     u->rx_phase++;
-    /* sample in the middle of each data bit: 1.5 periods in, then one */
-    if (u->rx_phase == u->bitper + u->bitper / 2 +
+    /*
+     * Sample in the middle of each data bit: 1.5 periods in, then one.
+     * AT OR PAST, not equal: SERPER can be written while a character
+     * is on the wire, and a shorter period puts the next sample point
+     * behind rx_phase. With an equality the receiver never sampled
+     * again, every later character was lost and the cable said "busy"
+     * for ever -- which made the host run it a frame at a time on
+     * every access (acct's UART test, after cia.b.alarm). The
+     * character in flight arrives garbled, as on a real cable.
+     */
+    if (u->rx_phase >= u->bitper + u->bitper / 2 +
                        (unsigned)u->rx_bits * u->bitper) {
         if ((unsigned)u->rx_bits < want) {
             u->rx_word |= (t->txd ? 1 : 0) << u->rx_bits;
