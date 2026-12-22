@@ -37,6 +37,7 @@
 #define A_SERPER    0x032
 
 #define SERDATR_TSRE    (1 << 12)
+#define SERDATR_TBE     (1 << 13)
 
 struct AmigaChipsPaulaUart {
     Vpaula_uart *top;
@@ -281,12 +282,16 @@ int amigachips_paulauart_busy(const AmigaChipsPaulaUart *u)
         return 1;
     }
     /* The transmitter: TSRE clear means the shift register has
-     * something in it, and a write to SERDAT that has not been picked
-     * up yet shows as TXD low within a clock either way. */
+     * something in it, and TBE clear means a word is waiting in the
+     * buffer behind it. BOTH: a polled writer puts the next word in
+     * while the last is still shifting, so when the shifter empties
+     * (TSRE back to 1) the buffer is still full, and a host that looked
+     * only at TSRE stopped clocking the chip with a word in it (Linux's
+     * early console printed one character and spun on TBE for ever). */
     t->we = 0;
     t->addr = A_SERDATR >> 1;
     t->eval();
-    return (t->dout & SERDATR_TSRE) ? 0 : 1;
+    return ((t->dout & SERDATR_TSRE) && (t->dout & SERDATR_TBE)) ? 0 : 1;
 }
 
 unsigned amigachips_paulauart_run(AmigaChipsPaulaUart *u, unsigned cck)
