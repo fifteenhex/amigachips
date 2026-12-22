@@ -159,6 +159,18 @@ void amigachips_agnusdma_clock_every(AmigaChipsAgnusDma *a, int on);
  */
 void amigachips_agnusdma_set_harddis(AmigaChipsAgnusDma *a, int on);
 
+/*
+ * WHERE THE LINE'S FETCH BEGAN: the colour clock of the start of the
+ * fetch unit its first bitplane word belongs to, or -1 if the line
+ * fetched none. That is DDFSTRT on most lines -- but not where the
+ * fetch window opened somewhere else: at the hard start ($18) when
+ * agnus_bpldma.sv's DDF flip-flop carried over from the line before (a
+ * DDFSTOP the line never reaches, AGA), or wherever HARDDIS lets it.
+ * A host placing the fetched pixels on the screen wants this, not the
+ * register.
+ */
+int amigachips_agnusdma_fetch_start(const AmigaChipsAgnusDma *a);
+
 /* Is this line inside the display window? The chip's answer. */
 int amigachips_agnusdma_diw_line(const AmigaChipsAgnusDma *a);
 

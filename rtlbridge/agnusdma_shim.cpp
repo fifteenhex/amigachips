@@ -57,6 +57,10 @@ struct AmigaChipsAgnusDma {
     /* DDFSTRT and DDFSTOP as written, for the colour clocks on which
      * the fetch engine's DDF flip-flop can change (see run_line) */
     unsigned ddfstrt, ddfstop;
+    /* the mode, for the width of a fetch unit in colour clocks */
+    int hires, shres;
+    /* where this line's first bitplane fetch unit began, or -1 */
+    int first_unit;
 };
 
 /*
@@ -162,6 +166,9 @@ static unsigned run_line(AmigaChipsAgnusDma *a, BPL *t, unsigned vpos,
      */
     int sp_dirty = 1;
 
+    if (h0 == 0) {
+        a->first_unit = -1;
+    }
     t->vpos = vpos & 0x7ff;
     sp->vpos = vpos & 0x1ff;
     sp->vblank = vblank ? 1 : 0;
@@ -233,6 +240,20 @@ static unsigned run_line(AmigaChipsAgnusDma *a, BPL *t, unsigned vpos,
                 t->slot_plane = d->bpl_slot_plane;
                 t->dma_grant = 1;
                 t->eval();
+                if (a->first_unit < 0) {
+                    /*
+                     * The unit this first fetch belongs to: units are
+                     * fetch-width colour clocks long and aligned to the
+                     * engine's window start, of which `bpl_start` is
+                     * the low five bits -- enough, as no unit is longer
+                     * than 32.
+                     */
+                    unsigned unit = (unsigned)t->bpl_words <<
+                                    (a->shres ? 1 : a->hires ? 2 : 3);
+
+                    a->first_unit = (int)(h - ((h - t->bpl_start) &
+                                               (unit - 1)));
+                }
                 for (w = 0; w < 8; w++) {
                     a->ops.bpl_fetch(a->ops.opaque, t->fetch_plane,
                                      (uint32_t)t->dma_addr << 1);
@@ -502,6 +523,7 @@ void amigachips_agnusdma_set_mode(AmigaChipsAgnusDma *a, unsigned bpu,
 {
     T(a, bpu) = bpu & 0xf;
     T(a, hires) = hires ? 1 : 0;
+    a->hires = hires ? 1 : 0;
     a->slots->bpu = bpu & 0xf;
     a->slots->hires = hires ? 1 : 0;
     T(a, eval());
@@ -512,6 +534,7 @@ void amigachips_agnusdma_set_shres(AmigaChipsAgnusDma *a, int shres)
 {
     /* an OCS fetch engine has the input and the chip ties it low */
     T(a, shres) = (shres && !a->top6) ? 1 : 0;
+    a->shres = (shres && !a->top6) ? 1 : 0;
     a->slots->shres = (shres && !a->top6) ? 1 : 0;
     T(a, eval());
     a->slots->eval();
@@ -546,6 +569,11 @@ void amigachips_agnusdma_set_harddis(AmigaChipsAgnusDma *a, int on)
 void amigachips_agnusdma_clock_every(AmigaChipsAgnusDma *a, int on)
 {
     a->clock_every = on ? 1 : 0;
+}
+
+int amigachips_agnusdma_fetch_start(const AmigaChipsAgnusDma *a)
+{
+    return a->first_unit;
 }
 
 int amigachips_agnusdma_diw_line(const AmigaChipsAgnusDma *a)

@@ -298,10 +298,26 @@ int main(void)
             }
         }
         amigachips_agnusdma_clock_every(a, 0);
-        printf("       every colour clock %u words, skipping %u\n",
-               got_slow, got_fast);
+        printf("       every colour clock %u words, skipping %u; the fetch "
+               "began at $%02x\n", got_slow, got_fast,
+               (unsigned)amigachips_agnusdma_fetch_start(a));
         ck("25 words a line, and the same either way",
            got_slow == 25 && got_fast == 25);
+        ck("and the line's fetch began at the hard start, $18",
+           amigachips_agnusdma_fetch_start(a) == 0x18);
+        amigachips_agnusdma_write(a, R_DDFSTOP, 0x00d0);
+        for (y = 0x30; y < 0x33; y++) {
+            n = line(a, y);
+        }
+        ck("$38..$D0: 20 words, from DDFSTRT",
+           n == 20 && amigachips_agnusdma_fetch_start(a) == 0x38);
+        amigachips_agnusdma_write(a, R_DDFSTRT, 0x003c);
+        amigachips_agnusdma_write(a, R_DDFSTOP, 0x00d4);
+        amigachips_agnusdma_set_mode(a, 1, 1);
+        n = line(a, 0x33);
+        n = line(a, 0x34);
+        ck("hires $3C..$D4: 40 words, from $3C",
+           n == 40 && amigachips_agnusdma_fetch_start(a) == 0x3c);
         amigachips_agnusdma_reset(a);
     }
 
