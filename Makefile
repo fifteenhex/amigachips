@@ -23,7 +23,8 @@ YOSYS     ?= yosys
 VFLAGS := --cc --exe --build -j 0 -O2 --x-assign fast --x-initial fast
 VINC   := -Irtl/common -Irtl/cia8520 -Irtl/gary5719 -Irtl/paula8364 \
           -Irtl/denise8362 -Irtl/agnus8367 -Irtl/kbd6570 -Irtl/gayle -Irtl/akiko -Irtl/ramsey \
-           -Irtl/dmac -Irtl/fatgary -Irtl/amber -Irtl/buster -Irtl/superbuster -Irtl/bridgette -Irtl/budgie
+           -Irtl/dmac -Irtl/fatgary -Irtl/amber -Irtl/buster -Irtl/superbuster -Irtl/bridgette -Irtl/budgie \
+           -Irtl/picasso4 -Iretrochips/rtl/gd5446
 VLT    := rtl/amigachips.vlt
 
 COMMON := rtl/common/ac_edge.sv
@@ -44,7 +45,18 @@ BLOCKS := cia8520 cia8520_bus gary5719 \
           agnus_beam agnus_copper agnus_copper_ecs agnus_blitter agnus_dma \
           agnus_bpldma agnus_ptrdma agnus_ptrdma_fast agnus_sprdma \
           agnus8367 agnus_fat agnus_ecs agnus_alice agnus_alice_wide \
-          kbd6570 gayle gayle_a600 gayle_pcmcia akiko akiko_mem akiko_io akiko_decode akiko_cd akiko_i2s ramsey dmac dmac_a3000 fatgary amber buster superbuster bridgette bridgette_8242 budgie budgie_clocks budgie_xbus
+          kbd6570 gayle gayle_a600 gayle_pcmcia akiko akiko_mem akiko_io akiko_decode akiko_cd akiko_i2s ramsey dmac dmac_a3000 fatgary amber buster superbuster bridgette bridgette_8242 budgie budgie_clocks budgie_xbus \
+          picasso4
+
+# THE PICASSO IV is a Zorro III card around a catalogue chip, the Cirrus
+# Logic CL-GD5446, which lives in retrochips (the submodule at
+# retrochips/, GPL-2.0-or-later; see retrochips/doc/consumers.md). The
+# chip's files are compiled from there in place; nothing is copied.
+GD5446_RTL := retrochips/rtl/gd5446/gd5446_blt.sv \
+              retrochips/rtl/gd5446/gd5446_scan.sv \
+              retrochips/rtl/gd5446/gd5446.sv
+SRC_picasso4    := $(GD5446_RTL) rtl/picasso4/picasso4.sv
+GFLAGS_picasso4 := -GHAS_FLASH=1
 
 CIA_CORE := rtl/cia8520/cia8520.sv \
             rtl/cia8520/cia8520_timer.sv \

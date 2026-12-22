@@ -1,0 +1,4 @@
+[submodule "retrochips"]
+	path = retrochips
+	url = /workspace/git/retrochips.git
+	branch = intern-gd5446-20261222

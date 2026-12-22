@@ -224,6 +224,15 @@ calls it from its devices — so in those emulated Amigas:
   `rtl/budgie/budgie.sv` the same question, because that is its job
   there.
 
+* **The Picasso IV** (`rtl/picasso4/`, [doc/picasso4.md](doc/picasso4.md))
+  is the second Zorro card here, and the first built around a catalogue
+  chip from retrochips: Village Tronic's Zorro III RTG board around the
+  Cirrus Logic CL-GD5446 (`retrochips/rtl/gd5446`, a submodule). The
+  board's own logic -- AutoConfig, the windows at +600000h (I/O) and
+  +1000000h (frame buffer), the byte-lane rules, the bank byte, the
+  flash, the flicker-fixer bytes -- is this repository's; the chip is
+  not. qemu-amiga's `-device picasso4` drives it.
+
 Kickstart 3.1 boots on an A500, A500+, A600, A1200, A2000, A3000 and
 A4000, and the CD32 reaches its animation — which is a copper-driven
 display with a chime under it, so that screen alone is three of these

@@ -67,7 +67,8 @@ MODELS_L := cia ciapins kbd kbdpins akiko akikoio akikocd akikodec akikopins \
             buster superbuster busterpins sbusterpins \
             bridgette bridgefn bridgettepins bridgefnpins \
             dmac2091 dmacpins gayle600 \
-            dmac paulaaudio
+            dmac paulaaudio \
+            picasso4 picasso4flash
 
 # ...and the SHIMS, which are usually one per model and are not always:
 # Fat Gary and Ramsey share the $00DE0000 register page and a host
@@ -85,7 +86,9 @@ SHIMS_L := cia kbd akiko paulaint paulapots paulafloppy paulauart \
            mobo \
            buster bridgette \
            dmac dmac2091 \
-           paulaaudio
+           paulaaudio \
+           picasso4
+MOD_picasso4 := picasso4 picasso4flash
 MOD_mobo := fatgary ramsey fatgarypins ramseypins
 MOD_agnusdma := bpldma bpldmaocs dmaslots sprdma ptrdma
 MOD_beam := beam beamecs
@@ -707,8 +710,30 @@ TOP_dmac := dmac_a3000
 SRC_dmac := $(RTL)/rtl/dmac/dmac.sv \
             $(RTL)/rtl/dmac/dmac_a3000.sv
 
+# THE PICASSO IV: a Zorro III card around retrochips' CL-GD5446, whose
+# RTL is compiled from the submodule in place. Built twice: without a
+# flash ROM (the autoconfig ROM bit clear) and with one. The C render of
+# the chip's picture is retrochips' own, compiled from its shim with
+# RETROCHIPS_GD5446_RENDER_ONLY (no verilated model in it).
+RCRTL := $(RTL)/retrochips/rtl
+GD5446_RTL := $(RCRTL)/gd5446/gd5446_blt.sv \
+              $(RCRTL)/gd5446/gd5446_scan.sv \
+              $(RCRTL)/gd5446/gd5446.sv
+TOP_picasso4 := picasso4
+SRC_picasso4 := $(GD5446_RTL) $(RTL)/rtl/picasso4/picasso4.sv
+GEN_picasso4 := -GHAS_FLASH=0
+TOP_picasso4flash := picasso4
+PFX_picasso4flash := Vpicasso4flash
+SRC_picasso4flash := $(SRC_picasso4)
+GEN_picasso4flash := -GHAS_FLASH=1
+
+$(BUILD)/gd5446_render.o: $(RTL)/retrochips/rtlbridge/gd5446_shim.cpp \
+		$(RTL)/retrochips/rtlbridge/retrochips_gd5446.h
+	@mkdir -p $(BUILD)
+	$(CXX) $(CXXFLAGS) -DRETROCHIPS_GD5446_RENDER_ONLY -I$(RTL)/retrochips/rtlbridge -c $< -o $@
+
 LIB     := $(BUILD)/libamigachips.a
-SHIMS   := $(foreach c,$(SHIMS_L),$(BUILD)/$(c)_shim.o) $(BUILD)/models.o
+SHIMS   := $(foreach c,$(SHIMS_L),$(BUILD)/$(c)_shim.o) $(BUILD)/models.o $(BUILD)/gd5446_render.o
 
 # THE CLASS NAME, which is not always V<top module>: the same module
 # built with different parameters is a different model and goes in its
@@ -752,7 +777,7 @@ $(BUILD)/models.o: models.cpp amigachips_models.h
 define SHIM_rule
 $(BUILD)/$(1)_shim.o: $(1)_shim.cpp amigachips_$(1).h amigachips_models.h \
 		$(call modhdrs,$(1))
-	$(CXX) $(CXXFLAGS) -I. $(call modincs,$(1)) -I$(VINC) -I$(VINC)/vltstd \
+	$(CXX) $(CXXFLAGS) -I. -I$(RTL)/retrochips/rtlbridge $(call modincs,$(1)) -I$(VINC) -I$(VINC)/vltstd \
 		-c $$< -o $$@
 endef
 $(foreach c,$(SHIMS_L),$(eval $(call SHIM_rule,$(c))))
