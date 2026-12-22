@@ -47,26 +47,27 @@ static int run(const char *what, AmigaChipsAmber *a)
     amigachips_amber_line(a, in, 320, out, 4096);
     got = amigachips_amber_line(a, in, 320, out, 4096);
     printf("       %u pixels out of 320 in\n", got);
-    ck("two lines' worth", got >= 640 && got <= 650);
+    ck("two lines' worth, exactly", got == 640);
     /*
-     * THE TWO COPIES ARE EXACTLY A LINE APART, which is the check
-     * worth making: where the stream begins is the chip's counters'
-     * business -- the read address resets on a strobe and the first
-     * sample lands a clock later, so the stream starts a pixel into
-     * the line -- but a scan doubler that showed two DIFFERENT lines
-     * would fail this, and one that showed the same line twice
-     * cannot.
+     * BOTH COPIES ARE THE LINE, PIXEL 0 FIRST. This used to check only
+     * that the copies were a line apart, and excused the stream for
+     * "starting a pixel into the line" as the counters' business. It
+     * was the library's: it sampled each output pixel AFTER the clock
+     * edge that ended it, when the read address had already moved on,
+     * so pixel 0 of every copy was lost and the A3000 in qemu-amiga
+     * showed its whole picture a pixel left. Two copies a line apart
+     * that both start at pixel 1 pass the old check and fail this.
      */
     ok = 1;
-    for (i = 0; i + 320 < got; i++) {
-        if (out[i] != out[i + 320]) {
-            printf("       pixel %u: %03x, and %03x a line later\n", i,
-                   out[i], out[i + 320]);
+    for (i = 0; i < 640 && i < got; i++) {
+        if (out[i] != in[i % 320]) {
+            printf("       output %u: %03x where the line has %03x\n", i,
+                   out[i], in[i % 320]);
             ok = 0;
             break;
         }
     }
-    ck("and the second copy is the same line as the first", ok);
+    ck("both copies are the line, pixel 0 first", ok);
 
     printf("\nbypass puts the video straight through\n");
     amigachips_amber_set_bypass(a, 1);

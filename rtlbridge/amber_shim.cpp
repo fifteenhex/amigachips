@@ -92,11 +92,21 @@ static unsigned amber_line1(T *t, const uint16_t *in, unsigned n,
          * twice.
          */
         for (half = 0; half < 2; half++) {
-            step1(t);
-            t->in_pix_en = 0;
+            /*
+             * THE PIXEL OF A CLOCK IS WHAT IS ON THE PINS DURING IT,
+             * so it is taken BEFORE the edge that ends the clock. The
+             * read address is a register and out_rgb a function of it:
+             * sampled after the edge it has already moved on, and the
+             * first pixel of every copy was lost -- the A3000's whole
+             * picture sat one pixel left, with the last pixel of each
+             * copy shown black.
+             */
+            t->eval();
             if (t->out_pix_en && got < max_out) {
                 out[got++] = t->out_rgb;
             }
+            step1(t);
+            t->in_pix_en = 0;
         }
     }
 
