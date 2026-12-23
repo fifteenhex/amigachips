@@ -307,6 +307,18 @@ int main(int argc, char **argv) {
     ckx("then the next word's high half", dev_read_byte(), 0xBA);
     ckx("and its low half", dev_read_byte(), 0xBE);
     ck("the DMAC read memory to get them", mem_reads >= 2);
+    // The SCSI chip asks for the next byte while the DMAC is still
+    // fetching the word: that is waiting, not an under-run, and it must
+    // not raise the board's interrupt (Kickstart's server does not claim
+    // an interrupt without INTS, so the CPU would never leave level 2).
+    mem_stall = true;
+    top->drq = 1; top->eval();
+    idle(20);
+    ck16("a device waiting on a slow fetch is not an under-run",
+         rd(R_ISTR) & (ISTR_UE_INT | ISTR_INT_P), 0);
+    ck("and the board's interrupt stays released", top->int_n == 1);
+    top->drq = 0; top->eval();
+    mem_stall = false;
     dma_stop(false);
 
     // ---- terminal count --------------------------------------------------------

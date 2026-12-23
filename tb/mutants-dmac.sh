@@ -217,4 +217,9 @@ s = s.replace("    wire fifo_push = dack_now & ~ddir & byte_phase & ~fifo_full;"
               "    wire fifo_push = dack & ~ddir & byte_phase & ~fifo_full;")
 '
 
+mutate "a device waiting on a fetch is an under-run (the A3000 write hang)" dmac/dmac.sv '
+s = s.replace("            if (dack_now & ddir & ~out_valid)",
+              "            if (drq & dma_active & pdmd & ddir & ~out_valid)")
+'
+
 mut_summary

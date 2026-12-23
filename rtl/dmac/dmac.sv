@@ -432,10 +432,18 @@ module dmac #(
                 end
             end
 
-            // An under-run is the device asking for a byte that is not
-            // there yet. Flagged, not fixed: the transfer is already
-            // wrong by then.
-            if (drq & dma_active & pdmd & ddir & ~out_valid)
+            // An under-run is a byte GIVEN that was not there, the mirror
+            // of the over-run above -- and like it, DACK is withheld
+            // until there is a word (can_give), so it cannot happen here.
+            // It used to be "DRQ up while the next word is still being
+            // fetched", which is every memory-to-device transfer: the
+            // SCSI chip raises DRQ the moment it wants a byte, and the
+            // fetch takes a memory cycle. That made UE_INT, and so INT_P
+            // and the board's /INT2, rise on every write; Kickstart's
+            // interrupt server finds no INTS, does not claim it, and the
+            // CPU never leaves level 2 -- every scsi.device WRITE hung
+            // (found on the A3000 on a card, smol68k).
+            if (dack_now & ddir & ~out_valid)
                 ue_int <= 1'b1;
 
             // ---- the FIFO count, decided once ------------------------------
