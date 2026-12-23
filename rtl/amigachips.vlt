@@ -301,3 +301,9 @@ lint_off -rule UNUSEDSIGNAL -file "*/denise_sprites.sv" -match "*'fmode_s'[15:4,
 // denise_mouse: JOYTEST loads bits 7..2 and 15..10 only; the low two bits of
 // each byte are the quadrature lines themselves and cannot be written.
 lint_off -rule UNUSEDSIGNAL -file "*/denise_mouse.sv" -match "*din*"
+
+// The Zorro cards AutoConfig block: the configuration space is the
+// longword address bits 8 to 2 and the space itself bits 31 to 16, so
+// bits 15 to 9 (beyond the registers) and the byte offset in the
+// longword (the lanes say which bytes) take no part.
+lint_off -rule UNUSEDSIGNAL -file "*/zorro_autoconfig.sv" -match "*'z_addr'[15:9,1:0]*"

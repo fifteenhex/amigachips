@@ -397,6 +397,17 @@ discrete logic. Both are counted under this one entry, and
 Paula is unchanged from OCS through AGA, so the 8364 entry covers every
 machine.
 
+## Zorro cards
+
+Boards, not chips: each is a core on the slot port (`z_req`/`z_ack`, as
+the Picasso IV's), with the AutoConfig block they share in
+`rtl/zorro/zorro_autoconfig.sv` (Zorro II and III, from the Zorro III
+Bus Specification chapter 8).
+
+| Card        | Bus            | Function                                                                           | core | gaps                                                                              |
+| ----------- | -------------- | ---------------------------------------------------------------------------------- | ---- | --------------------------------------------------------------------------------- |
+| **zvirtio** | Zorro III, 64K | virtio-mmio transports behind AutoConfig, /INT2; an invented board (IDs $07DB/$56) | ✓    | no bus master: the device side must reach Amiga memory itself ([why](zvirtio.md)) |
+
 ## Notes on difficulty
 
 Roughly in order of how hard each is to get *right*, which is not the
