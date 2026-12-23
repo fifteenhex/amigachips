@@ -133,8 +133,11 @@ static void tick() {
     if (f_cmd) host.acked = true;
     if (f_rsp) host.acked = false;
     if (f_di) host.dpos++;
-    // the ROM: the byte at rom_addr, the clock after
-    m->rom_rdata = rom[m->rom_addr];
+    // the ROM: a block RAM behind the board's registered address, so the
+    // byte at rom_addr two clocks after (ROM_LAT 2): one clock of delay here
+    static uint16_t rom_a1;
+    m->rom_rdata = rom[rom_a1];
+    rom_a1 = m->rom_addr;
     if (m->int2_pull) int2_seen = true;
     ncyc++;
 }

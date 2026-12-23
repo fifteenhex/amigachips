@@ -40,7 +40,7 @@
 // Super Buster's protocol and the machine's business, not the board's.
 //
 // THE SLOT is the same synchronous port as the other cards'. The ROM is a
-// port too (rom_*: an address, the byte the clock after), so the board
+// port too (rom_*: an address, the byte ROM_LAT clocks after), so the board
 // does not carry any particular firmware: what is in it is the machine's
 // choice, and the ReA4091 firmware is BSD-licensed and not this repo's.
 //
@@ -52,7 +52,10 @@ module a4091 #(
     parameter int unsigned CLK_HZ    = 83_333_333,
     parameter int unsigned SCLK_HZ   = 50_000_000,
     parameter int unsigned BCLK_HZ   = 25_000_000,
-    parameter int unsigned STO_TICKS = 6_250_000
+    parameter int unsigned STO_TICKS = 6_250_000,
+    // clocks from rom_addr to its byte: 1 for a ROM that answers the clock
+    // after, 2 for a block RAM behind a registered address
+    parameter int unsigned ROM_LAT   = 2
 ) (
     input  var logic        clk,
     input  var logic        rst,
@@ -82,7 +85,7 @@ module a4091 #(
     input  var logic        m_err,
     input  var logic [31:0] m_rdata,
 
-    // the boot ROM: rom_rdata is the byte at rom_addr, the clock after
+    // the boot ROM: rom_rdata is the byte at rom_addr, ROM_LAT clocks after
     output var logic [15:0] rom_addr,
     input  var logic [7:0]  rom_rdata,
 
@@ -160,6 +163,7 @@ module a4091 #(
     typedef enum logic [1:0] { S_IDLE, S_ROM, S_ACK } state_t;
     state_t      st;
     logic [31:0] rd;
+    logic [1:0]  rom_wait;
     logic [7:0]  qint;
     assign take = (st == S_IDLE) && z_req && !z_ack;
     assign r_cs = take && !cfg_hit && hit_body && w_ncr;
@@ -168,7 +172,7 @@ module a4091 #(
         if (rst) begin
             st <= S_IDLE;
             z_ack <= 1'b0; z_slave <= 1'b0; z_rdata <= 32'h0; rd <= 32'h0;
-            qint <= 8'h00; rom_addr <= 16'h0;
+            qint <= 8'h00; rom_addr <= 16'h0; rom_wait <= 2'd0;
         end else begin
             z_ack <= 1'b0;
             case (st)
@@ -180,11 +184,13 @@ module a4091 #(
                     // the configuration space is the ROM's first 128 bytes
                     z_slave  <= 1'b1;
                     rom_addr <= {9'd0, z_addr[8:2]};
+                    rom_wait <= 2'(ROM_LAT - 1);
                     st       <= z_we ? S_ACK : S_ROM;
                 end else if (hit_body) begin
                     z_slave <= w_rom || w_ncr || w_qint || w_sw;
                     if (w_rom) begin
                         rom_addr <= off[17:2];
+                        rom_wait <= 2'(ROM_LAT - 1);
                         st       <= z_we ? S_ACK : S_ROM;
                     end else if (w_ncr) begin
                         rd <= r_dout;
@@ -197,9 +203,12 @@ module a4091 #(
                 end
             end
             S_ROM: begin
-                // the clock after the address: the byte, on D31-D24
-                rd <= {rom_rdata, 24'hFF_FFFF};
-                st <= S_ACK;
+                // ROM_LAT clocks after the address: the byte, on D31-D24
+                if (rom_wait != 2'd0) rom_wait <= rom_wait - 2'd1;
+                else begin
+                    rd <= {rom_rdata, 24'hFF_FFFF};
+                    st <= S_ACK;
+                end
             end
             S_ACK: begin
                 z_ack   <= 1'b1;

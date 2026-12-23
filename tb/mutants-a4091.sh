@@ -34,8 +34,8 @@ s = s.replace("rom_addr <= off[17:2];", "rom_addr <= {off[16:2], 1\x27b0};")
 mutate "the ROM on D7-D0" $C '
 s = s.replace("rd <= {rom_rdata, 24\x27hFF_FFFF};", "rd <= {24\x27hFF_FFFF, rom_rdata};")
 '
-mutate "the ROM byte a clock early" $C '
-s = s.replace("st       <= z_we ? S_ACK : S_ROM;\n                end else if (hit_body) begin", "st       <= S_ACK;\n                    rd       <= {rom_rdata, 24\x27hFF_FFFF};\n                end else if (hit_body) begin")
+mutate "the ROM byte a clock early (no wait)" $C '
+s = s.replace("if (rom_wait != 2\x27d0) rom_wait <= rom_wait - 2\x27d1;\n                else begin", "begin")
 '
 mutate "the board decoded on A31-A25 only" $C '
 s = s.replace("wire        hit_body = z_req && configured && !shutup && z_addr[31:24] == base;", "wire        hit_body = z_req && configured && !shutup && z_addr[31:25] == base[7:1];")
