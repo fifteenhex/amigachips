@@ -226,17 +226,26 @@ module budgie #(
     // there for peripherals that were 8-bit parts.
     wire answers_8  = page_cia | page_clock | page_pcm_io | page_gid;
 
-    // Chip RAM and the custom chips are 16 bits because Alice's bus is;
-    // Gayle's IDE window is 16 bits because ATA is; PCMCIA memory space
-    // is 16 bits.
-    wire answers_16 = (page_chip & ~overlay) | page_rga | page_gayle
+    // The custom chips are 16 bits because Alice's bus is; Gayle's IDE
+    // window is 16 bits because ATA is; PCMCIA memory space is 16 bits.
+    wire answers_16 = page_rga | page_gayle
                     | page_pcm_m
                     | ((ROM_32BIT == 0) & (page_rom | page_extrom | overlay));
 
+    // CHIP RAM IS A 32-BIT PORT TO THE CPU, and this chip's own data path
+    // is what says so: D(0:31) and DRD(0:31) are joined straight through
+    // (cpu_dout = ram_din below, no swap), and the memory holds the odd
+    // word of a long on DRD(15:0). A 68020 told "16 bits" takes every
+    // word from D(31:16), so a CPU read of the odd word would get the
+    // even one. Alice's bus being sixteen bits is about HER cycles, which
+    // DRA(0) steers into a half (below); the CPU's cycle is the whole
+    // long. (This answered 16 until the A1200 board in smol68k ran
+    // Kickstart through it: doc/budgie.md, "The CPU's port into chip RAM".)
+    //
     // The ROM is 32 bits wide on an A1200, which is why it is faster
     // than an A600's. A trapdoor card's RAM answers for itself.
-    wire answers_32 = (ROM_32BIT != 0)
-                    & (page_rom | page_extrom | overlay);
+    wire answers_32 = (page_chip & ~overlay)
+                    | ((ROM_32BIT != 0) & (page_rom | page_extrom | overlay));
 
     always_comb begin
         if (!cycle || held)      dsack_n = SZ_NONE;
