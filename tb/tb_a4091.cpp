@@ -221,8 +221,8 @@ int main(int argc, char **argv) {
     ck("er_SerialNumber 002A0027h",
        ((uint32_t)er(0x18) << 24) | (er(0x1C) << 16) | (er(0x20) << 8) | er(0x24), 0x002A0027);
     ck("er_InitDiagVec 0200h", (er(0x28) << 8) | er(0x2C), 0x0200);
-    ck("ROM byte 1 at FF000004h on D31-D24", acc(0xFF000004u, 4, false, 0) >> 24, rom[1]);
-    ck("ROM byte 41h at FF000104h", acc(0xFF000104u, 1, false, 0), rom[0x41]);
+    ck("ROM byte 1's high nybble on D31-D28 at FF000004h", acc(0xFF000004u, 4, false, 0) >> 28, rom[1] >> 4);
+    ck("ROM byte 41h's high nybble at FF000104h", acc(0xFF000104u, 1, false, 0) >> 4, rom[0x41] >> 4);
     m->cfgin = 0;
     { bool sl; acc(0xFF000000u, 1, false, 0, &sl); ck("not its turn: no answer", sl, 0); }
     m->cfgin = 1;
@@ -233,10 +233,12 @@ int main(int argc, char **argv) {
     { bool sl; acc(0xFF000000u, 1, false, 0, &sl); ck("the configuration space gone", sl, 0); }
 
     printf("a4091: the board\n");
-    ck("ROM byte 80h at +200h", acc(B + 0x200, 4, false, 0) >> 24, rom[0x80]);
-    ck("only D31-D24 is the ROM's", acc(B + 0x200, 4, false, 0) & 0xFFFFFF, 0xFFFFFF);
-    ck("ROM byte FFFFh at +3FFFCh", acc(B + 0x3FFFC, 1, false, 0), rom[0xFFFF]);
-    ck("+40000h is the ROM again", acc(B + 0x40004, 1, false, 0), rom[1]);
+    ck("ROM byte 80h's nybbles on D31-D28 and D15-D12 at +200h", acc(B + 0x200, 4, false, 0),
+       0x0FFF0FFFu | ((uint32_t)(rom[0x80] >> 4) << 28) | ((uint32_t)(rom[0x80] & 15) << 12));
+    ck("RomFetch: the byte at +200h, high nybble", acc(B + 0x200, 1, false, 0) >> 4, rom[0x80] >> 4);
+    ck("RomFetch: the byte at +202h, low nybble", acc(B + 0x202, 1, false, 0) >> 4, rom[0x80] & 15);
+    ck("ROM byte FFFFh at +3FFFCh", acc(B + 0x3FFFC, 2, false, 0), 0x0FFFu | ((rom[0xFFFF] >> 4) << 12));
+    ck("+40000h is the ROM again", acc(B + 0x40004, 1, false, 0) >> 4, rom[1] >> 4);
     ck("switches at +8C0003h", acc(B + 0x8C0003, 1, false, 0), 0xF7);
     acc(B + 0x880003, 1, true, 0x5D);
     ck("the quick interrupt byte at +880003h", acc(B + 0x880003, 1, false, 0), 0x5D);
@@ -353,6 +355,16 @@ int main(int argc, char **argv) {
         ck("er_Manufacturer 0202h", (er(0x10) << 8) | er(0x14), 0x0202);
         ck("er_Product 54h", er(0x04), 0x54);
         ck("er_InitDiagVec 0200h", (er(0x28) << 8) | er(0x2C), 0x0200);
+        // the DiagArea as rom.S's RomFetch reads it: nybbles at +4n, +4n+2
+        acc(0xFF000044u, 2, true, 0x4000);
+        auto fetch = [](uint32_t a) {
+            return (uint8_t)((acc(a, 1, false, 0) & 0xF0) | (acc(a + 2, 1, false, 0) >> 4));
+        };
+        uint8_t da[8];
+        for (int k = 0; k < 8; k++) da[k] = fetch(B + 0x200 + 4 * k);
+        ck("its DiagArea's da_Config: DAC_CONFIGTIME", da[0], 0x10);
+        ck("da_Size as the release has it, 053Ah", (da[2] << 8) | da[3], 0x053A);
+        ck("da_DiagPoint 000Eh", (da[4] << 8) | da[5], 0x000E);
     } else printf("a4091: (no %s: the release ROM's test skipped)\n", rp);
 
     printf("a4091: %d checks, %d failed\n", checks, fails);

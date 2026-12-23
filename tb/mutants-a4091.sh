@@ -31,8 +31,11 @@ s = s.replace("rom_addr <= {9\x27d0, z_addr[8:2]};", "rom_addr <= {9\x27d0, z_ad
 mutate "the ROM window at the stride of two" $C '
 s = s.replace("rom_addr <= off[17:2];", "rom_addr <= {off[16:2], 1\x27b0};")
 '
-mutate "the ROM on D7-D0" $C '
-s = s.replace("rd <= {rom_rdata, 24\x27hFF_FFFF};", "rd <= {24\x27hFF_FFFF, rom_rdata};")
+mutate "the ROM a byte on D31-D24, not nybbles" $C '
+s = s.replace("rd <= {rom_rdata[7:4], 12\x27hFFF, rom_rdata[3:0], 12\x27hFFF};", "rd <= {rom_rdata, 24\x27hFF_FFFF};")
+'
+mutate "the low nybble on D11-D8" $C '
+s = s.replace("rd <= {rom_rdata[7:4], 12\x27hFFF, rom_rdata[3:0], 12\x27hFFF};", "rd <= {rom_rdata[7:4], 16\x27hFFFF, rom_rdata[3:0], 8\x27hFF};")
 '
 mutate "the ROM byte a clock early (no wait)" $C '
 s = s.replace("if (rom_wait != 2\x27d0) rom_wait <= rom_wait - 2\x27d1;\n                else begin", "begin")

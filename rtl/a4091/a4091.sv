@@ -15,9 +15,13 @@
 //     two 128 byte arrays"). So er_Type, the IDs, the serial number and
 //     the diagnostic vector are whatever ROM is fitted; this module only
 //     takes the base address and the shut-up.
-//   * +000000h the ROM: byte n at +4n on D31-D24 (rom.S: "$80 in the ROM
-//     maps to $200 in the system"). A 64-Kbyte EPROM fills 256 Kbytes;
-//     it repeats up to +7FFFFFh (UNVERIFIED).
+//   * +000000h the ROM, an 8-bit EPROM read as NYBBLES: byte n is at +4n,
+//     its high nybble on D31-D28 and its low nybble on D15-D12 (rom.S:
+//     "$80 in the ROM maps to $200 in the system"; reloc.S's RomFetch
+//     reads the byte at +4n for the high nybble and the one at +4n+2 for
+//     the low; the A4092's flash tool packs a byte the same way). The
+//     other bits read 1, an undriven bus (UNVERIFIED). A 64-Kbyte EPROM
+//     fills 256 Kbytes and repeats up to +7FFFFFh (UNVERIFIED).
 //   * +800000h the 53C710's registers (zorro7xx.c's offset; a4091.h's
 //     A4091_OFFSET_REGISTERS), big-endian (BIG_LIT/ high, as the A4000T's),
 //     64 bytes repeated to +83FFFFh (UNVERIFIED).
@@ -203,10 +207,11 @@ module a4091 #(
                 end
             end
             S_ROM: begin
-                // ROM_LAT clocks after the address: the byte, on D31-D24
+                // ROM_LAT clocks after the address: the byte's nybbles on
+                // D31-D28 and D15-D12
                 if (rom_wait != 2'd0) rom_wait <= rom_wait - 2'd1;
                 else begin
-                    rd <= {rom_rdata, 24'hFF_FFFF};
+                    rd <= {rom_rdata[7:4], 12'hFFF, rom_rdata[3:0], 12'hFFF};
                     st <= S_ACK;
                 end
             end
