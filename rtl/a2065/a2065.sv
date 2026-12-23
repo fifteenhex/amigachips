@@ -128,27 +128,41 @@ module a2065 #(
     assign int2_pull = intr_pull;
 
     // ---- the RAM: 16K words, a port for the CPU and one for the LANCE ------
-    // D15-D8 is the byte at the even address, as the 68k has it.
-    logic [7:0] ram_hi [0:16383];
-    logic [7:0] ram_lo [0:16383];
+    // D15-D8 is the byte at the even address, as the 68k has it. Two byte
+    // RAMs, each with a port per side written in its own process with a
+    // registered read: the shape an FPGA's dual-port block RAM is inferred
+    // from (32K of anything else is a disaster).
+    logic [7:0]  ram_hi [0:16383];
+    logic [7:0]  ram_lo [0:16383];
+    logic [13:0] a_addr, b_addr;
+    logic [1:0]  a_we, b_we;
+    logic [15:0] a_wd, a_q, b_q;
 
-    // the LANCE's side: a request answered the clock after it is seen
-    logic        l_pend;
     always_ff @(posedge clk) begin
-        mem_done <= 1'b0;
-        if (rst) l_pend <= 1'b0;
-        else if (mem_req && !l_pend && !mem_done) begin
-            if (mem_wr) begin
-                if (mem_be[1]) ram_hi[mem_addr[14:1]] <= mem_wdata[15:8];
-                if (mem_be[0]) ram_lo[mem_addr[14:1]] <= mem_wdata[7:0];
-            end
-            mem_rdata <= {ram_hi[mem_addr[14:1]], ram_lo[mem_addr[14:1]]};
-            l_pend    <= 1'b1;
-        end else if (l_pend) begin
-            mem_done <= 1'b1;
-            l_pend   <= 1'b0;
-        end
+        if (a_we[1]) ram_hi[a_addr] <= a_wd[15:8];
+        a_q[15:8] <= ram_hi[a_addr];
     end
+    always_ff @(posedge clk) begin
+        if (a_we[0]) ram_lo[a_addr] <= a_wd[7:0];
+        a_q[7:0] <= ram_lo[a_addr];
+    end
+    always_ff @(posedge clk) begin
+        if (b_we[1]) ram_hi[b_addr] <= mem_wdata[15:8];
+        b_q[15:8] <= ram_hi[b_addr];
+    end
+    always_ff @(posedge clk) begin
+        if (b_we[0]) ram_lo[b_addr] <= mem_wdata[7:0];
+        b_q[7:0] <= ram_lo[b_addr];
+    end
+
+    // the LANCE's side: a request read (or written) on the clock it is
+    // seen and answered the clock after, when the registered read holds it
+    assign b_addr    = mem_addr[14:1];
+    assign b_we      = (mem_req && mem_wr && !mem_done) ? mem_be : 2'b00;
+    assign mem_rdata = b_q;
+    always_ff @(posedge clk)
+        if (rst) mem_done <= 1'b0;
+        else     mem_done <= mem_req && !mem_done;
 
     // ---- the CPU's cycles ----------------------------------------------------------
     // A Zorro II piece is a word or a byte of one longword: the even word
@@ -160,11 +174,14 @@ module a2065 #(
     wire [1:0]  wbe      = odd ? z_be[1:0] : z_be[3:2]; // [1] the even byte
     wire [15:0] wd       = odd ? z_wdata[15:0] : z_wdata[31:16];
     wire [13:0] widx     = {off[14:2], odd};
+    assign a_addr = widx;
+    assign a_wd   = wd;
 
     typedef enum logic [1:0] { S_IDLE, S_RAM, S_ACK } state_t;
     state_t      st;
     logic [31:0] rd;
     assign take = (st == S_IDLE) && z_req && !z_ack;
+    assign a_we = (take && !cfg_hit && hit_body && off[15] && z_we) ? wbe : 2'b00;
 
     always_comb begin
         reg_cs   = 1'b0;
@@ -194,11 +211,7 @@ module a2065 #(
                     rd      <= cfg_rd;
                 end else if (hit_body) begin
                     if (off[15]) begin
-                        z_slave <= 1'b1;
-                        if (z_we) begin
-                            if (wbe[1]) ram_hi[widx] <= wd[15:8];
-                            if (wbe[0]) ram_lo[widx] <= wd[7:0];
-                        end
+                        z_slave <= 1'b1;            // written by a_we below
                         st <= S_RAM;
                     end else if (off[14]) begin
                         z_slave <= 1'b1;
@@ -207,7 +220,7 @@ module a2065 #(
                 end
             end
             S_RAM: begin
-                rd <= {ram_hi[widx], ram_lo[widx], ram_hi[widx], ram_lo[widx]};
+                rd <= {a_q, a_q};                   // read the clock it was taken
                 st <= S_ACK;
             end
             S_ACK: begin

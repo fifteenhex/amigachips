@@ -61,27 +61,26 @@ mutate "RDP and RAP swapped" $C '
 s = s.replace("reg_adr  = odd;", "reg_adr  = !odd;")
 '
 mutate "the CPU sees the RAM byte-swapped" $C '
-s = s.replace("rd <= {ram_hi[widx], ram_lo[widx], ram_hi[widx], ram_lo[widx]};", "rd <= {ram_lo[widx], ram_hi[widx], ram_lo[widx], ram_hi[widx]};")
-s = s.replace("if (wbe[1]) ram_hi[widx] <= wd[15:8];\n                            if (wbe[0]) ram_lo[widx] <= wd[7:0];", "if (wbe[1]) ram_lo[widx] <= wd[15:8];\n                            if (wbe[0]) ram_hi[widx] <= wd[7:0];")
+s = s.replace("rd <= {a_q, a_q};", "rd <= {a_q[7:0], a_q[15:8], a_q[7:0], a_q[15:8]};")
 '
 mutate "a CPU byte write writes the word" $C '
-s = s.replace("if (wbe[1]) ram_hi[widx] <= wd[15:8];\n                            if (wbe[0]) ram_lo[widx] <= wd[7:0];", "ram_hi[widx] <= wd[15:8];\n                            ram_lo[widx] <= wd[7:0];")
+s = s.replace("assign a_we = (take && !cfg_hit && hit_body && off[15] && z_we) ? wbe : 2\x27b00;", "assign a_we = (take && !cfg_hit && hit_body && off[15] && z_we) ? 2\x27b11 : 2\x27b00;")
 '
 mutate "the RAM only 16K (A14 not decoded)" $C '
 s = s.replace("wire [13:0] widx     = {off[14:2], odd};", "wire [13:0] widx     = {1\x27b0, off[13:2], odd};")
 '
 mutate "the LANCE sees the RAM byte-swapped" $C '
-s = s.replace("mem_rdata <= {ram_hi[mem_addr[14:1]], ram_lo[mem_addr[14:1]]};", "mem_rdata <= {ram_lo[mem_addr[14:1]], ram_hi[mem_addr[14:1]]};")
+s = s.replace("assign mem_rdata = b_q;", "assign mem_rdata = {b_q[7:0], b_q[15:8]};")
 '
 mutate "the LANCE writes its lanes swapped" $C '
-s = s.replace("if (mem_be[1]) ram_hi[mem_addr[14:1]] <= mem_wdata[15:8];", "if (mem_be[1]) ram_hi[mem_addr[14:1]] <= mem_wdata[7:0];")
-s = s.replace("if (mem_be[0]) ram_lo[mem_addr[14:1]] <= mem_wdata[7:0];", "if (mem_be[0]) ram_lo[mem_addr[14:1]] <= mem_wdata[15:8];")
+s = s.replace("if (b_we[1]) ram_hi[b_addr] <= mem_wdata[15:8];", "if (b_we[1]) ram_hi[b_addr] <= mem_wdata[7:0];")
+s = s.replace("if (b_we[0]) ram_lo[b_addr] <= mem_wdata[7:0];", "if (b_we[0]) ram_lo[b_addr] <= mem_wdata[15:8];")
 '
 mutate "the LANCE word address off by one bit" $C '
-s = s.replace("mem_rdata <= {ram_hi[mem_addr[14:1]], ram_lo[mem_addr[14:1]]};", "mem_rdata <= {ram_hi[mem_addr[15:2]], ram_lo[mem_addr[15:2]]};")
+s = s.replace("assign b_addr    = mem_addr[14:1];", "assign b_addr    = mem_addr[15:2];")
 '
-mutate "the LANCE answered before its data" $C '
-s = s.replace("        end else if (l_pend) begin\n            mem_done <= 1\x27b1;", "        end else if (l_pend) begin\n            mem_done <= 1\x27b0;\n            mem_rdata <= 16\x27h0;")
+mutate "the LANCE answered before its read (no registered read)" $C '
+s = s.replace("assign mem_rdata = b_q;", "assign mem_rdata = {ram_hi[b_addr ^ 14\x27d1], ram_lo[b_addr ^ 14\x27d1]};")
 '
 mutate "/INT2 not wired" $C '
 s = s.replace("assign int2_pull = intr_pull;", "assign int2_pull = 1\x27b0;")
