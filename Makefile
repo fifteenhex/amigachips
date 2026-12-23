@@ -24,7 +24,8 @@ VFLAGS := --cc --exe --build -j 0 -O2 --x-assign fast --x-initial fast
 VINC   := -Irtl/common -Irtl/cia8520 -Irtl/gary5719 -Irtl/paula8364 \
           -Irtl/denise8362 -Irtl/agnus8367 -Irtl/kbd6570 -Irtl/gayle -Irtl/akiko -Irtl/ramsey \
            -Irtl/dmac -Irtl/fatgary -Irtl/amber -Irtl/buster -Irtl/superbuster -Irtl/bridgette -Irtl/budgie \
-           -Irtl/zorro -Irtl/zvirtio -Irtl/a2065 -Iretrochips/rtl/am7990
+           -Irtl/zorro -Irtl/zvirtio -Irtl/a2065 -Iretrochips/rtl/am7990 \
+           -Irtl/a4091 -Iretrochips/rtl/ncr53c710 -Iretrochips/rtl/common -Iretrochips/rtl/scsi
 VLT    := rtl/amigachips.vlt
 
 COMMON := rtl/common/ac_edge.sv
@@ -46,7 +47,7 @@ BLOCKS := cia8520 cia8520_bus gary5719 \
           agnus_bpldma agnus_ptrdma agnus_ptrdma_fast agnus_sprdma \
           agnus8367 agnus_fat agnus_ecs agnus_alice agnus_alice_wide \
           kbd6570 gayle gayle_a600 gayle_pcmcia akiko akiko_mem akiko_io akiko_decode akiko_cd akiko_i2s ramsey dmac dmac_a3000 fatgary amber buster superbuster bridgette bridgette_8242 budgie budgie_clocks budgie_xbus \
-          zvirtio a2065
+          zvirtio a2065 a4091
 
 CIA_CORE := rtl/cia8520/cia8520.sv \
             rtl/cia8520/cia8520_timer.sv \
@@ -100,6 +101,14 @@ AM7990_RTL        := retrochips/rtl/am7990/am7990_tx.sv retrochips/rtl/am7990/am
                      retrochips/rtl/am7990/am7990.sv
 SRC_a2065         := $(ZORRO_AC) $(AM7990_RTL) rtl/a2065/a2065_sia.sv rtl/a2065/a2065.sv
 GFLAGS_a2065      := -GSERIAL=1193046
+# the A4091 around retrochips' 53C710, with a cable and retrochips' SCSI
+# target on it (a4091_cable is the testbench's top); the 250 ms selection
+# timer shortened as retrochips' own testbench shortens it
+NCR710_RTL        := retrochips/rtl/common/rc_sync.sv retrochips/rtl/ncr53c710/ncr53c710.sv
+SRC_a4091         := $(ZORRO_AC) $(NCR710_RTL) retrochips/rtl/scsi/scsi_target.sv \
+                     rtl/a4091/a4091.sv rtl/a4091/a4091_cable.sv
+TOP_a4091         := a4091_cable
+GFLAGS_a4091      := -GSTO_TICKS=4000
 
 SRC_agnus_beam    := rtl/agnus8367/agnus_beam.sv
 SRC_agnus_copper  := rtl/agnus8367/agnus_copper.sv
