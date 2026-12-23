@@ -230,6 +230,14 @@ module a4091 #(
     // MSELF; everything else is a cycle on the bus. The core holds mreq
     // until mack; a transfer is IDLE -> BUS (m_req until m_ack or m_err)
     // -> DONE (mack or merr) -> GAP -> IDLE.
+    //
+    // A LONGWORD AT AN ADDRESS THAT IS NOT A LONGWORD'S is two bus cycles,
+    // the bytes up to the boundary and then the rest, put together into
+    // the longword at the address (the byte there in 31-24, as an aligned
+    // one): what the 68030-style bus the chip is built for does with a
+    // misaligned operand. retrochips' core asks for one transfer, and the
+    // ReA4091 driver's SCRIPTS are only word aligned (its `scripts` array
+    // landed at ...06h in smol68k's simulator), so every fetch is one.
     function automatic logic [2:0] nbytes(input logic [1:0] s);
         return (s == 2'b01) ? 3'd1 : (s == 2'b10) ? 3'd2 : 3'd4;
     endfunction
@@ -242,10 +250,12 @@ module a4091 #(
     endfunction
     wire self_hit = configured && maddr[31:24] == base && maddr[23:18] == 6'b100000;
 
-    typedef enum logic [1:0] { M_IDLE, M_BUS, M_DONE, M_GAP } mst_e;
+    typedef enum logic [2:0] { M_IDLE, M_BUS, M_BUS2, M_DONE, M_GAP } mst_e;
     mst_e        ms;
     logic        q_self, q_err;
-    logic [31:0] q_rd;
+    logic [31:0] q_rd, q_wv;
+    logic [1:0]  q_ad;
+    wire         split = nbytes(msiz) == 3'd4 && maddr[1:0] != 2'd0;
     assign mack   = (ms == M_DONE) && !q_err;
     assign merr   = (ms == M_DONE) && q_err;
     assign mself  = (ms == M_DONE) && q_self;
@@ -268,14 +278,36 @@ module a4091 #(
                     m_req   <= 1'b1;
                     m_we    <= mwr;
                     m_addr  <= {maddr[31:2], 2'b00};
-                    m_be    <= lanes(maddr[1:0], nbytes(msiz));
-                    m_wdata <= mwdata;
+                    q_ad    <= maddr[1:0];
+                    q_wv    <= mwdata;
+                    if (split) begin
+                        // the bytes up to the boundary first
+                        m_be    <= lanes(maddr[1:0], 3'(4 - 32'(maddr[1:0])));
+                        m_wdata <= mwdata >> (8 * 32'(maddr[1:0]));
+                    end else begin
+                        m_be    <= lanes(maddr[1:0], nbytes(msiz));
+                        m_wdata <= mwdata;
+                    end
                     ms      <= M_BUS;
                 end
             end
             M_BUS: if (m_ack || m_err) begin
                 m_req <= 1'b0;
                 q_rd  <= m_rdata;
+                q_err <= m_err;
+                ms    <= (m_err || q_ad == 2'd0 || nbytes(msiz) != 3'd4) ? M_DONE : M_BUS2;
+                if (!m_err && q_ad != 2'd0 && nbytes(msiz) == 3'd4) begin
+                    // then the rest, from the next longword
+                    m_req   <= 1'b1;
+                    m_addr  <= m_addr + 32'd4;
+                    m_be    <= lanes(2'd0, 3'(q_ad));
+                    m_wdata <= q_wv << (8 * (4 - 32'(q_ad)));
+                    q_rd    <= m_rdata << (8 * 32'(q_ad));
+                end
+            end
+            M_BUS2: if (m_ack || m_err) begin
+                m_req <= 1'b0;
+                q_rd  <= q_rd | (m_rdata >> (8 * (4 - 32'(q_ad))));
                 q_err <= m_err;
                 ms    <= M_DONE;
             end

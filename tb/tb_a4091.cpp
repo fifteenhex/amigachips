@@ -282,6 +282,16 @@ int main(int argc, char **argv) {
     ck("instructions and data went over the bus", n_mreq - n0 >= 10, 1);
     ck("/INT2 released after DSTAT is read", (run(10), m->int2_pull), 0);
 
+    printf("a4091: SCRIPTS at an address that is only word aligned\n");
+    // the ReA4091 driver's scripts are where its C compiler put them: on
+    // a word boundary. Every fetch is then a longword across a boundary.
+    asm_at = MEMB + 0x1402;
+    emit2(INT(), 0x5678);
+    wr32(DSP, MEMB + 0x1402);
+    ck("the SCRIPTS stopped", wait_stop(2000), 1);
+    ck("DSTAT: SIR, not IID", rd8(DSTAT) & 0x7F, 0x04);
+    ck("DSPS 5678h: both longwords put together", rd32(DSPS), 0x5678);
+
     printf("a4091: a bus error on a master cycle\n");
     asm_at = MEMB + 0x1200;
     emit(MMOVE(4)); emit(0x00F00000u); emit(MEMB + 0x3100);    // nobody at F00000h

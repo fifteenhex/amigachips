@@ -86,6 +86,14 @@ s = s.replace("wire self_hit = configured && maddr[31:24] == base && maddr[23:18
 mutate "MSELF for the whole board" $C '
 s = s.replace("wire self_hit = configured && maddr[31:24] == base && maddr[23:18] == 6\x27b100000;", "wire self_hit = configured && maddr[31:24] == base;")
 '
+mutate "a misaligned longword in one bus cycle" $C '
+s = s.replace("wire         split = nbytes(msiz) == 3\x27d4 && maddr[1:0] != 2\x27d0;", "wire         split = 1\x27b0;")
+s = s.replace("ms    <= (m_err || q_ad == 2\x27d0 || nbytes(msiz) != 3\x27d4) ? M_DONE : M_BUS2;", "ms    <= M_DONE;")
+s = s.replace("if (!m_err && q_ad != 2\x27d0 && nbytes(msiz) == 3\x27d4) begin", "if (1\x27b0) begin")
+'
+mutate "the second half of a misaligned longword from the same longword" $C '
+s = s.replace("m_addr  <= m_addr + 32\x27d4;", "m_addr  <= m_addr;")
+'
 mutate "a master read data not passed back" $C '
 s = s.replace("q_rd  <= m_rdata;", "q_rd  <= 32\x27h0;")
 '
