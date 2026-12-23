@@ -307,3 +307,8 @@ lint_off -rule UNUSEDSIGNAL -file "*/denise_mouse.sv" -match "*din*"
 // bits 15 to 9 (beyond the registers) and the byte offset in the
 // longword (the lanes say which bytes) take no part.
 lint_off -rule UNUSEDSIGNAL -file "*/zorro_autoconfig.sv" -match "*'z_addr'[15:9,1:0]*"
+
+// A function argument in a retrochips chip (am7990) that shares its name
+// with a port of the board around it: retrochips lints the chip alone,
+// and the shadowing is harmless.
+lint_off -rule VARHIDDEN -file "*retrochips/rtl/*"

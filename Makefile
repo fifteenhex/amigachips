@@ -24,7 +24,7 @@ VFLAGS := --cc --exe --build -j 0 -O2 --x-assign fast --x-initial fast
 VINC   := -Irtl/common -Irtl/cia8520 -Irtl/gary5719 -Irtl/paula8364 \
           -Irtl/denise8362 -Irtl/agnus8367 -Irtl/kbd6570 -Irtl/gayle -Irtl/akiko -Irtl/ramsey \
            -Irtl/dmac -Irtl/fatgary -Irtl/amber -Irtl/buster -Irtl/superbuster -Irtl/bridgette -Irtl/budgie \
-           -Irtl/zorro -Irtl/zvirtio
+           -Irtl/zorro -Irtl/zvirtio -Irtl/a2065 -Iretrochips/rtl/am7990
 VLT    := rtl/amigachips.vlt
 
 COMMON := rtl/common/ac_edge.sv
@@ -46,7 +46,7 @@ BLOCKS := cia8520 cia8520_bus gary5719 \
           agnus_bpldma agnus_ptrdma agnus_ptrdma_fast agnus_sprdma \
           agnus8367 agnus_fat agnus_ecs agnus_alice agnus_alice_wide \
           kbd6570 gayle gayle_a600 gayle_pcmcia akiko akiko_mem akiko_io akiko_decode akiko_cd akiko_i2s ramsey dmac dmac_a3000 fatgary amber buster superbuster bridgette bridgette_8242 budgie budgie_clocks budgie_xbus \
-          zvirtio
+          zvirtio a2065
 
 CIA_CORE := rtl/cia8520/cia8520.sv \
             rtl/cia8520/cia8520_timer.sv \
@@ -94,6 +94,12 @@ SRC_dmac_a3000    := rtl/dmac/dmac_a3000.sv $(SRC_dmac)
 # THE ZORRO CARDS (rtl/zorro: the AutoConfig block they share).
 ZORRO_AC          := rtl/zorro/zorro_autoconfig.sv
 SRC_zvirtio       := $(ZORRO_AC) rtl/zvirtio/zvirtio.sv
+# the A2065 around retrochips' Am7990 core (the submodule at retrochips/,
+# compiled in place, nothing copied: see retrochips/doc/consumers.md)
+AM7990_RTL        := retrochips/rtl/am7990/am7990_tx.sv retrochips/rtl/am7990/am7990_rx.sv \
+                     retrochips/rtl/am7990/am7990.sv
+SRC_a2065         := $(ZORRO_AC) $(AM7990_RTL) rtl/a2065/a2065_sia.sv rtl/a2065/a2065.sv
+GFLAGS_a2065      := -GSERIAL=1193046
 
 SRC_agnus_beam    := rtl/agnus8367/agnus_beam.sv
 SRC_agnus_copper  := rtl/agnus8367/agnus_copper.sv

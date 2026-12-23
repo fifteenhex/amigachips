@@ -404,9 +404,10 @@ the Picasso IV's), with the AutoConfig block they share in
 `rtl/zorro/zorro_autoconfig.sv` (Zorro II and III, from the Zorro III
 Bus Specification chapter 8).
 
-| Card        | Bus            | Function                                                                           | core | gaps                                                                              |
-| ----------- | -------------- | ---------------------------------------------------------------------------------- | ---- | --------------------------------------------------------------------------------- |
-| **zvirtio** | Zorro III, 64K | virtio-mmio transports behind AutoConfig, /INT2; an invented board (IDs $07DB/$56) | ✓    | no bus master: the device side must reach Amiga memory itself ([why](zvirtio.md)) |
+| Card        | Bus            | Function                                                                                                               | core | gaps                                                                                      |
+| ----------- | -------------- | ---------------------------------------------------------------------------------------------------------------------- | ---- | ----------------------------------------------------------------------------------------- |
+| **zvirtio** | Zorro III, 64K | virtio-mmio transports behind AutoConfig, /INT2; an invented board (IDs $07DB/$56)                                     | ✓    | no bus master: the device side must reach Amiga memory itself ([why](zvirtio.md))         |
+| **A2065**   | Zorro II, 64K  | Commodore's Ethernet card: retrochips' Am7990 LANCE, 32K of buffer RAM, the SIA's part of the wire as two byte streams | ✓    | the ROM's contents and the LANCE address decode are not documented ([a2065.md](a2065.md)) |
 
 ## Notes on difficulty
 
