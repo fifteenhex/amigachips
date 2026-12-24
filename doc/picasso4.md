@@ -224,14 +224,14 @@ retrochips 75f2dc8) for the xcku3p, 13 ns clock, synth only, no
 placement. The frame buffer and flash are outside (the ports), so the
 block RAM count is the board alone:
 
-| Resource   | Used  | KU3P total | Share  |
-| ---------- | ----- | ---------- | ------ |
-| CLB LUTs   | 8,196 | 162,720    | 5.04 % |
-| (of which LUT as memory) | 40 | 99,840 | 0.04 % |
-| CLB FFs    | 8,706 | 325,440    | 2.68 % |
-| Block RAM  | 0     | 360        | 0 %    |
-| URAM       | 0     | 48         | 0 %    |
-| DSP        | 0     | 1,368      | 0 %    |
+| Resource                     | Used  | KU3P total | Share  |
+| ---------------------------- | ----- | ---------- | ------ |
+| CLB LUTs                     | 8,196 | 162,720    | 5.04 % |
+| LUT as memory (in the above) | 40    | 99,840     | 0.04 % |
+| CLB FFs                      | 8,706 | 325,440    | 2.68 % |
+| Block RAM                    | 0     | 360        | 0 %    |
+| URAM                         | 0     | 48         | 0 %    |
+| DSP                          | 0     | 1,368      | 0 %    |
 
 Next to the A4000T + Zorro build (124.4k of 162.7k LUTs, 310.5 of 360
 BRAM, no URAM free) it adds 8.2k LUTs and 8.7k FFs: 132.6k LUTs, 81.5 %,
