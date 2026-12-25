@@ -1,4 +1,4 @@
 [submodule "retrochips"]
 	path = retrochips
-	url = /workspace/git/retrochips.git
+	url = ../retrochips.git
 	branch = master
