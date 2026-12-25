@@ -365,6 +365,7 @@ Docs: [cia8520](cia8520.md), [gary5719](gary5719.md),
 | **Super Buster** | 390539 | Zorro III: the multiplexed cycle, multiple transfers, the bus collision, Zorro II timing, registration, quick interrupts, /WAIT, /LOCK, /CINH and the buffer control set | ✓ | ✓ | ✓ | — |
 | **Amber** | 390538 | the A3000's line doubler, driving the board's two line stores as the FIFOs they are | ✓ | ✓ | ✓ | FIELD0-2 — **blocked**: three field signals, and no source for what two of them carry |
 | **DMAC** | 390563 / 8727 (?) | SCSI DMA for the A590, A2091 and A3000, DAWR's pulse width, and the A3000 part's 32-bit 68030 slave bus | ✓ | ✓ | ✓* | IO_DX — **blocked**: what CNTR bit 0 does is in no document found |
+| **Picasso IV** | Village Tronic, 1996 (board logic; the CL-GD5446 is retrochips') | the Zorro III RTG card: AutoConfig, the register and frame-buffer windows, the byte lanes, the bank byte, the flash, the flicker-fixer bytes | ✓ | — | — | the flicker fixer and the Zorro II mode; every window but cirrusfb's two is from WinUAE and unverified |
 
 Docs: [agnus_ecs](agnus_ecs.md), [denise_super](denise_super.md),
 [budgie](budgie.md), [fatgary](fatgary.md),
