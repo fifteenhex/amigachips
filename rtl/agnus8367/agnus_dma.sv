@@ -32,10 +32,30 @@
 // directly; what it sees is the copper's beam comparison, which is
 // handled in agnus_beam and agnus_copper.
 //
-// The layout used puts every dedicated slot on an EVEN colour clock,
-// which leaves the odd ones for the 68000 -- the behaviour that makes a
-// 4-bitplane lores display run the CPU at full speed and a 6-bitplane
-// one halve it.
+// THE PARITY IS DOCUMENTED, even though the absolute positions are not.
+// The HRM (2, "The Copper is a two-cycle processor"): "the Copper ...
+// requests the bus only during odd-numbered memory cycles. This prevents
+// collision with audio, disk, refresh, sprites, and most low resolution
+// display DMA access, all of which use only the even-numbered memory
+// cycles." Its Figure 6-11 puts lores planes 4, 2, 3, 1 on offsets 1, 3,
+// 5, 7 of the eight-clock unit and 6, 5 on 2, 6. minimig (agnus.v: fixed
+// DMA in slot 3, the copper in slot 1; agnus_bitplanedma.v: the unit
+// starts on the copper's parity, planes 4, 2, 3, 1 on its odd steps)
+// agrees, and so does WinUAE's cycle_sequences. So: the fixed slots and
+// lores planes 1-4 share ONE parity; the copper, and planes 5-8, the
+// other. The HRM's own absolute labels contradict each other (chapter 6
+// gives the 68000 the even cycles), so only the relation is taken.
+//
+// In THIS core's numbering DDFSTRT is even, so a unit starts on an even
+// colour clock and lores planes 1-4 are on ODD ones. The fixed slots are
+// therefore on ODD colour clocks and the copper gets the EVEN ones. Until
+// 25 Dec 2026 both were the other way round -- fixed even, copper odd --
+// which put the copper on planes 1-4's parity: with four or more lores
+// planes the copper got no slot at all in the fetch window, and a
+// 6-plane screen's mid-line BPLxMOD write landed a line late.
+//
+// A 4-bitplane lores display still leaves the copper and the CPU every
+// other clock; a 6-bitplane one takes half of those.
 //
 // BLITHOG, DMACON bit 10, is the "blitter nasty" bit:
 //
@@ -50,10 +70,10 @@
 
 module agnus_dma #(
     // The first colour clock of each group. See the UNVERIFIED note.
-    parameter int SLOT_REFRESH = 0,    // 4 slots: 0, 2, 4, 6
-    parameter int SLOT_DISK    = 8,    // 3 slots: 8, 10, 12
-    parameter int SLOT_AUDIO   = 14,   // 4 slots: 14, 16, 18, 20
-    parameter int SLOT_SPRITE  = 22    // 16 slots: 22..52 even
+    parameter int SLOT_REFRESH = 1,    // 4 slots: 1, 3, 5, 7
+    parameter int SLOT_DISK    = 9,    // 3 slots: 9, 11, 13
+    parameter int SLOT_AUDIO   = 15,   // 4 slots: 15, 17, 19, 21
+    parameter int SLOT_SPRITE  = 23    // 16 slots: 23..53 odd
 ) (
     input  var logic         clk,
     input  var logic         rst,
@@ -165,9 +185,10 @@ module agnus_dma #(
 
     // ---- which slot is this? ------------------------------------------------
     //
-    // Every dedicated slot is on an even colour clock, so the odd ones
-    // are always available to the 68000.
-    wire even_slot = ~hpos[0];
+    // Every dedicated slot is on an ODD colour clock, the parity of lores
+    // planes 1-4 (see the note at the top), so the even ones are the
+    // copper's.
+    wire fixed_par = hpos[0];
 
     // Range tested as an OFFSET from each group's base, not as a pair
     // of comparisons against hpos. An offset wraps when hpos is below
@@ -184,8 +205,11 @@ module agnus_dma #(
     // With ERSY set and no HSY* arriving, the horizontal counter rolls
     // over and is held at count 00 (agnus_beam.sv, from §15.1). Every
     // fixed slot is decoded from hpos, so a held counter would decode the
-    // SAME slot on every colour clock -- and count 00 is a refresh slot
-    // in this layout, so the CPU would never be granted a cycle again.
+    // SAME slot on every colour clock -- and count 00 was a refresh slot
+    // in this layout until the fixed slots moved to the odd clocks, so
+    // the CPU would never be granted a cycle again. Count 00 has no slot
+    // now; the gate stays, because a held count is not a slot whatever
+    // count it is held at.
     //
     // A real machine does not do that, and Kickstart is the evidence:
     // Kickstart 3.1's graphics.library probes for a genlock by writing
@@ -207,10 +231,10 @@ module agnus_dma #(
     // a logic analyser.
     wire fixed = ~beam_held;
 
-    wire is_refresh = fixed & even_slot & (ref_off < 9'd8);
-    wire is_disk    = fixed & even_slot & (dsk_off < 9'd6);
-    wire is_audio   = fixed & even_slot & (aud_off < 9'd8);
-    wire is_sprite  = fixed & even_slot & (spr_off < 9'd32);
+    wire is_refresh = fixed & fixed_par & (ref_off < 9'd8);
+    wire is_disk    = fixed & fixed_par & (dsk_off < 9'd6);
+    wire is_audio   = fixed & fixed_par & (aud_off < 9'd8);
+    wire is_sprite  = fixed & fixed_par & (spr_off < 9'd32);
     // The bitplane slots are wherever the DATA FETCH WINDOW says, with
     // no base of their own. That is not a simplification -- it is why
     // the manual says display DMA outranks sprite DMA "in certain
@@ -340,11 +364,13 @@ module agnus_dma #(
     // because DRAM cannot wait, then the fixed-slot devices, then the
     // copper, then the blitter, then the CPU with whatever is left.
     // THE COPPER ONLY GETS THE OTHER PARITY: the HRM's slot chart gives
-    // refresh, disk, audio and sprites one parity and the copper only the
-    // other, so a copper fetch takes at least two colour clocks a word.
-    // Granting it every free clock ran copper lists twice as fast as the
-    // chip, and -- with WAIT's wake-up cycle -- compared the second half
-    // of the PAL idiom WAIT $FFDF / WAIT $2C01 on line 255.
+    // refresh, disk, audio, sprites AND lores planes 1-4 one parity and
+    // the copper only the other, so a copper fetch takes at least two
+    // colour clocks a word. Granting it every free clock ran copper lists
+    // twice as fast as the chip, and -- with WAIT's wake-up cycle --
+    // compared the second half of the PAL idiom WAIT $FFDF / WAIT $2C01 on
+    // line 255. Granting it planes 1-4's parity starved it for the whole
+    // fetch window of any display of four or more lores planes.
     always_comb begin
         dsk_ack = 1'b0;
         aud_ack = 4'b0000;
@@ -375,7 +401,7 @@ module agnus_dma #(
             bpl_ack = 1'b1;
         end else if (is_sprite && spren && spr_req[spr_n]) begin
             spr_ack[spr_n] = 1'b1;
-        end else if (copen && cop_req && !even_slot) begin
+        end else if (copen && cop_req && !fixed_par) begin
             cop_ack = 1'b1;
         end else if (blten && blt_req && !blitter_yields) begin
             blt_ack = 1'b1;

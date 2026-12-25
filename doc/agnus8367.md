@@ -22,7 +22,7 @@ slows down when the display gets wide.
 | Block             | What it is                                                                                  | Status                                                                                           |
 | ----------------- | ------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
 | **Beam counters** | the two counters, sync and composite sync, VPOSR/VHPOSR, interlace, ERSY, the light pen     | **done** — 75 checks, 38 mutations, 314 cells / 42 flops                                         |
-| **DMA allocator** | DMACON and the time-slot arbitration                                                        | **done** — the manual's counts and priority order; 58 checks, 23 mutations, 249 cells / 13 flops |
+| **DMA allocator** | DMACON and the time-slot arbitration                                                        | **done** — the manual's counts and priority order; 84 checks, 32 mutations, 249 cells / 13 flops |
 | **Bitplane DMA**  | pointers, modulos, the display and fetch windows and their hardware limits                  | **done** — 69 checks, 29 mutations, 2150 cells / 208 flops; AGA build 25 checks, 13 mutations    |
 | **Pointer DMA**   | sprite, audio and disk pointers                                                             | **done** — 27 checks, 10 mutations, 1189 cells / 340 flops                                       |
 | **Sprite DMA**    | the sprite lists: the vertical comparison, the fetch width and the writes to Denise         | **done** — 49 checks, 29 mutations, 1403 cells / 223 flops                                       |
@@ -103,20 +103,55 @@ and CLXDAT (a sprite at HSTART $81 + 100 now collides with playfield
 column 100 at DDFSTRT $38). The positions of the unit itself against
 the line, and of the fixed slots, remain as above.
 
-Every dedicated slot is on an **even** colour clock, which leaves the
-odd ones for the 68000. That is the behaviour that makes a 4-bitplane
-lores display cost the CPU nothing and a 6-bitplane one halve it.
+**Settled: the PARITY of each client, relative to the others.** Three
+sources agree, and none of them depends on where the counter starts:
 
-**But the bitplanes are not simply "every even clock".** A word period
-is eight colour clocks in lores and four in hires, and within that
-period each plane has ONE slot at a fixed rank: the even clocks are
-taken first, in order, and the odd ones only once more than half the
-planes are on. So one to four lores planes cost the CPU nothing
-(ranks 0 to 3, all even) and five or six take the odd clocks the CPU
-was using, which is where the published "six planes halve the 68000"
-comes from. `agnus_dma.sv` ranks the clock inside its group and grants
-the slot when the rank is below BPU; before that it granted EVERY even
-clock to the bitplanes, which fetched four times the words a
+* The HRM, chapter 2 ("The Copper is a two-cycle processor"): the copper
+  "requests the bus only during odd-numbered memory cycles. This
+  prevents collision with audio, disk, refresh, sprites, and most low
+  resolution display DMA access, all of which use only the
+  even-numbered memory cycles." Figure 6-11 (six lores planes) puts
+  planes 4, 2, 3, 1 on offsets 1, 3, 5, 7 of the unit and 6, 5 on 2, 6.
+* minimig (`agnus.v`): the fixed DMA in one slot of its four, the copper
+  in the other parity's; `agnus_bitplanedma.v` starts the unit on the
+  copper's parity, so planes 4, 2, 3, 1 land on the fixed DMA's.
+* WinUAE: `cycle_sequences` (8, 4, 6, 2, 7, 3, 5, 1), and the copper
+  only on one cycle polarity (`COPPER_CYCLE_POLARITY`).
+
+So refresh, disk, audio, sprites and lores planes 1-4 share ONE parity;
+the copper and planes 5-8 have the other. (The HRM's absolute labels
+contradict each other -- chapter 6 gives the 68000 the even cycles --
+so only the relation is taken.) In this core DDFSTRT is even, so lores
+planes 1-4 are on **odd** colour clocks; the fixed slots are therefore
+on odd clocks too (refresh 1, 3, 5, 7; disk 9, 11, 13; audio 15-21;
+sprites 23-53) and the copper is granted only **even** ones. Paula's
+DMAL (`paula_dmal.sv`) uses the same positions. Hires follows: planes 2
+and 1 are on the fixed parity, 4 and 3 on the copper's, so two hires
+planes cost the copper nothing and four take every slot.
+
+Until 25 Dec 2026 the fixed slots were on even clocks and the copper on
+odd ones -- planes 1-4's parity -- so with four or more lores planes the
+copper got NO slot in the fetch window. The Settlers on the smol68k
+A3000 (six lores planes, DDFSTRT `$30`) writes BPL1MOD/BPL2MOD at the
+start of line 40; the copper made no progress from h `$30` to `$D4`, the
+modulo landed after Agnus had applied the old one, and every later line
+was fetched 120 bytes off. `tb_agnus8367.cpp` runs that list's shape and
+counts MOVEs in the window: 34 with no display, 34 with four planes, 17
+with six (one per eight colour clocks); `tb_agnus_dma.cpp` counts the
+copper's slots per plane count, lores and hires.
+
+**UNVERIFIED against hardware: the positions within a parity.** Which
+odd clock refresh starts on, and so where the whole fixed group sits
+against DDFSTRT, is still the absolute numbering above; only the parity
+relation is pinned by documents. No board has been measured.
+
+**The bitplanes are not "every clock of their parity".** A word period
+is eight colour clocks in lores and four in hires, and within it each
+plane has ONE slot (the order above). So one to four lores planes cost
+the copper and the CPU nothing and five or six take the even clocks
+they were using, which is where the published "six planes halve the
+68000" comes from. Before the order was modelled this granted EVERY
+spare clock to the bitplanes, which fetched four times the words a
 one-plane screen needs and tore Workbench into diagonal stripes.
 
 **"Display DMA outranks sprite DMA in certain conditions"** is not
@@ -636,9 +671,12 @@ source.
 ### A held counter decodes no fixed slot
 
 Every fixed DMA slot is decoded from the horizontal count, and a held
-counter is stuck on count 00 -- which is a refresh slot in this core's
-layout. Decoding slots from it refreshed on every colour clock and never
-granted the CPU another cycle.
+counter is stuck on count 00 -- which was a refresh slot in this core's
+layout until the fixed slots moved to the odd clocks (25 Dec 2026).
+Decoding slots from it refreshed on every colour clock and never
+granted the CPU another cycle. The gate stays (a held count is not a
+slot, whichever count it is), and the testbench holds the count at 01,
+a refresh slot now, as well as at 00.
 
 **Kickstart says that cannot be what a real Agnus does.** Kickstart 3.1's
 graphics.library looks for a genlock by writing BPLCON0 = `$0102` (ERSY)

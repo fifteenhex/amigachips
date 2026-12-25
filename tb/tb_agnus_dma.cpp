@@ -73,8 +73,9 @@ static void reset_chip() {
     top->bpl_req = 0; top->cop_req = 0; top->blt_req = 0; top->cpu_req = 0;
     // HOW MANY PLANES THE DISPLAY HAS, which is what decides how many
     // slots of each group the bitplanes take: four in lores fit in the
-    // four even slots of each eight and cost the CPU nothing, six
-    // spill onto two odd ones and halve it.
+    // four odd slots of each eight (the fixed slots' parity) and cost
+    // the copper and the CPU nothing, six spill onto two even ones and
+    // halve it.
     top->bpu = 4; top->hires = 0; top->shres = 0;
     // ...AND HOW WIDE EACH FETCH IS, which stretches the group by the
     // same factor: a 64-bit fetch covers four word periods of screen
@@ -157,13 +158,13 @@ int main(int argc, char **argv) {
     printf("       bitplane %d, copper %d, blitter %d, CPU %d\n",
            n_bpl, n_cop, n_blt, n_cpu);
     // The manual's 80 bitplane cycles are for a normal display; here
-    // display_window is held open across the whole line, so the
-    // bitplanes get every even slot left after the fixed groups. What
+    // display_window is held open from colour clock 54, so the
+    // bitplanes get their slots of every unit from there on. What
     // bounds it to 80 in a real machine is DDFSTRT/DDFSTOP.
     /*
-     * FOUR PLANES IN LORES TAKE THE FOUR EVEN SLOTS of each group of
+     * FOUR PLANES IN LORES TAKE THE FOUR ODD SLOTS of each group of
      * eight, and that is the whole of their appetite: one word per
-     * plane per word period. A display that took every even slot in
+     * plane per word period. A display that took every slot in
      * the fetch window would fetch four times the data it needs,
      * which is invisible until something counts the words.
      */
@@ -177,7 +178,7 @@ int main(int argc, char **argv) {
     /*
      * ONE PLANE TAKES ONE SLOT IN EIGHT, which is the count that
      * makes a line twenty words wide rather than seventy-six, and SIX
-     * take six -- two of them odd, which is what halves the CPU's
+     * take six -- two of them even, which is what halves the CPU's
      * share. Both counts are the manual's, in text; where in the
      * group they sit is Figure 6-9's and is an open question.
      */
@@ -356,24 +357,75 @@ int main(int argc, char **argv) {
     }
     top->bpu = 4;
 
-    // With the copper asking as well, it takes the odd slots instead --
-    // it outranks the 68000 -- but ONLY the odd ones: the HRM's slot
+    // With the copper asking as well, it takes the even slots instead --
+    // it outranks the 68000 -- but ONLY the even ones: the HRM's slot
     // chart gives the copper one parity, the one the fixed-slot devices
-    // do not use, so the CPU keeps every free even clock.
+    // and lores planes 1-4 do not use, so the CPU keeps every free odd
+    // clock.
     reset_chip();
     wr(A_DMACON, SET | DMAEN | COPEN);
     top->cop_req = 1; top->cpu_req = 1;
-    int cop2 = 0, cpu2 = 0, cop_even = 0, cpu_odd = 0;
+    int cop2 = 0, cpu2 = 0, cop_odd = 0, cpu_even = 0;
     for (int h = 0; h < 227; h++) {
         at(h);
-        if (top->cop_ack) { cop2++; if (!(h & 1)) cop_even++; }
-        if (top->cpu_ack) { cpu2++; if (h & 1) cpu_odd++; }
+        if (top->cop_ack) { cop2++; if (h & 1) cop_odd++; }
+        if (top->cpu_ack) { cpu2++; if (!(h & 1)) cpu_even++; }
         clk1(true);
     }
-    ck("a busy copper takes the odd slots from the CPU",
-       cop2 > 100 && cpu_odd == 0);
-    ckint("and never an even one", cop_even, 0);
-    ck("so the CPU keeps the free even clocks", cpu2 > 80);
+    ck("a busy copper takes the even slots from the CPU",
+       cop2 > 100 && cpu_even == 0);
+    ckint("and never an odd one", cop_odd, 0);
+    ck("so the CPU keeps the free odd clocks", cpu2 > 80);
+
+    // AND THE COPPER IS NOT ON LORES PLANES 1-4's PARITY. With a deep
+    // lores display fetching, four planes must leave the copper every
+    // slot it has without one, and six take half: a MOVE (two fetches)
+    // every eight colour clocks. On planes 1-4's parity the copper got
+    // nothing in a fetch window of four planes or more.
+    for (int planes = 0; planes <= 6; planes++) {
+        char what[96];
+        int cop = 0;
+        reset_chip();
+        wr(A_DMACON, SET | DMAEN | BPLEN | COPEN);
+        top->bpu = planes; top->display_window = 1;
+        top->bpl_req = 1; top->cop_req = 1;
+        for (int h = 64; h < 96; h++) {
+            at(h);
+            if (top->cop_ack) cop++;
+            clk1(true);
+        }
+        int want = planes <= 4 ? 16 : planes == 5 ? 12 : 8;
+        snprintf(what, sizeof(what),
+                 "%d lores plane%s: the copper has %d slots in thirty-two",
+                 planes, planes == 1 ? "" : "s", want);
+        ckint(what, cop, want);
+        top->bpl_req = 0; top->cop_req = 0; top->display_window = 0;
+    }
+    top->bpu = 4;
+    // Hires the same way: planes 2 and 1 are on the fixed parity (offsets
+    // 1 and 3 of a four-clock unit), 4 and 3 on the copper's, so two
+    // hires planes cost the copper nothing, three take half and four
+    // take everything (the HRM: four hires planes lock out "the 68000
+    // (as well as the blitter or Copper)").
+    for (int planes = 2; planes <= 4; planes++) {
+        char what[96];
+        int cop = 0;
+        reset_chip();
+        wr(A_DMACON, SET | DMAEN | BPLEN | COPEN);
+        top->bpu = planes; top->hires = 1; top->display_window = 1;
+        top->bpl_req = 1; top->cop_req = 1;
+        for (int h = 64; h < 96; h++) {
+            at(h);
+            if (top->cop_ack) cop++;
+            clk1(true);
+        }
+        int want = planes == 2 ? 16 : planes == 3 ? 8 : 0;
+        snprintf(what, sizeof(what),
+                 "%d hires planes: the copper has %d slots in thirty-two", planes, want);
+        ckint(what, cop, want);
+        top->bpl_req = 0; top->cop_req = 0; top->display_window = 0; top->hires = 0;
+    }
+    top->bpu = 4;
 
     // Exactly one client is granted per colour clock.
     reset_chip();
@@ -403,20 +455,20 @@ int main(int argc, char **argv) {
     reset_chip();
     wr(A_DMACON, SET | DMAEN | BPLEN | SPREN);
     top->display_window = 1;
-    top->bpu = 6;                        // colour clocks 22 and 54 are plane 5's slots
+    top->bpu = 6;                        // 23 is plane 1's slot, 54 plane 5's
     top->bpl_req = 1; top->spr_req = 0xFF;
     // With the fetch window open across the sprite slots -- a wide
     // display -- the bitplanes take them and the sprites lose out. That
     // is the manual's "display DMA outranks sprite DMA in certain
     // conditions", and it is why a wide display costs you sprites.
-    at(22);
+    at(23);
     ck("with the fetch window open, the bitplane takes a sprite slot",
        top->bpl_ack && top->spr_ack == 0);
     at(54);
     ck("and the slots past the sprites too", top->bpl_ack);
     // Close the fetch window and the sprite gets its slot back.
     top->display_window = 0;
-    at(22);
+    at(23);
     ck("with the window shut the sprite has its slot",
        top->spr_ack != 0 && !top->bpl_ack);
 
@@ -424,7 +476,7 @@ int main(int argc, char **argv) {
     reset_chip();
     wr(A_DMACON, SET | DMAEN | COPEN | BLTEN);
     top->cop_req = 1; top->blt_req = 1; top->cpu_req = 1;
-    at(1);                               // an odd slot: no fixed owner
+    at(2);                               // an even slot: no fixed owner
     ck("the copper beats the blitter", top->cop_ack && !top->blt_ack);
     top->cop_req = 0; top->eval();
     ck("and the blitter beats the CPU", top->blt_ack && !top->cpu_ack);
@@ -435,8 +487,8 @@ int main(int argc, char **argv) {
     reset_chip();
     wr(A_DMACON, SET | DMAEN | COPEN | DSKEN | AUDEN);
     top->dsk_req = 1; top->aud_req = 0xF; top->cop_req = 1;
-    at(8);  ck("disk DMA beats the copper", top->dsk_ack && !top->cop_ack);
-    at(14); ck("audio DMA beats the copper", top->aud_ack && !top->cop_ack);
+    at(9);  ck("disk DMA beats the copper", top->dsk_ack && !top->cop_ack);
+    at(15); ck("audio DMA beats the copper", top->aud_ack && !top->cop_ack);
 
     // ---- the enables -------------------------------------------------------
     printf("\nDMACON's per-channel enables\n");
@@ -445,11 +497,11 @@ int main(int argc, char **argv) {
     top->dsk_req = 1; top->aud_req = 0xF; top->spr_req = 0xFF;
     top->bpl_req = 1; top->cop_req = 1; top->blt_req = 1; top->cpu_req = 1;
     top->display_window = 1;
-    at(8);  ck("disk DMA is refused without DSKEN", !top->dsk_ack);
-    at(14); ck("audio without AUDxEN", top->aud_ack == 0);
-    at(22); ck("sprites without SPREN", top->spr_ack == 0);
+    at(9);  ck("disk DMA is refused without DSKEN", !top->dsk_ack);
+    at(15); ck("audio without AUDxEN", top->aud_ack == 0);
+    at(23); ck("sprites without SPREN", top->spr_ack == 0);
     at(54); ck("bitplanes without BPLEN", !top->bpl_ack);
-    at(1);  ck("the copper without COPEN", !top->cop_ack);
+    at(2);  ck("the copper without COPEN", !top->cop_ack);
     ck("and the blitter without BLTEN", !top->blt_ack);
     ck("so the CPU gets the slot", top->cpu_ack);
 
@@ -458,7 +510,7 @@ int main(int argc, char **argv) {
     wr(A_DMACON, SET | DMAEN | 0x0004);  // AUD2EN only
     top->aud_req = 0xF;
     int aud_granted = 0;
-    for (int h = 14; h < 22; h += 2) { at(h); aud_granted |= top->aud_ack; clk1(true); }
+    for (int h = 15; h < 23; h += 2) { at(h); aud_granted |= top->aud_ack; clk1(true); }
     ckint("only the enabled audio channel is granted", aud_granted, 0x4);
 
     // ---- the master enable ---------------------------------------------------
@@ -468,20 +520,21 @@ int main(int argc, char **argv) {
     top->display_window = 1;
     top->dsk_req = 1; top->aud_req = 0xF; top->spr_req = 0xFF;
     top->bpl_req = 1; top->cop_req = 1; top->cpu_req = 1;
-    at(8);  ck("with DMAEN clear the disk gets nothing", !top->dsk_ack);
+    at(9);  ck("with DMAEN clear the disk gets nothing", !top->dsk_ack);
     at(54); ck("nor the bitplanes", !top->bpl_ack);
     ck("and the CPU gets the slot instead", top->cpu_ack);
     // But refresh still happens: the DRAM needs it regardless.
-    at(0);
+    at(1);
     ck("memory refresh happens even with DMA disabled", top->refresh);
     ck("and the CPU does not get a refresh slot", !top->cpu_ack);
 
     // ---- a held beam ----------------------------------------------------------
     //
     // ERSY with no HSY* holds the horizontal counter at 00 (agnus_beam.sv).
-    // Count 00 is a refresh slot here, so decoding slots from the stuck
-    // count would refresh on every colour clock and never grant the CPU
-    // again -- and Kickstart 3.1's genlock probe (BPLCON0 = $0102, then
+    // Count 00 was a refresh slot here before the fixed slots moved to the
+    // odd clocks, and decoding slots from a stuck count that IS one would
+    // refresh on every colour clock and never grant the CPU again. So the
+    // check holds the count at 01, a refresh slot now, as well as at 00 -- and Kickstart 3.1's genlock probe (BPLCON0 = $0102, then
     // 373 VHPOSR reads) comes back on every Amiga without a genlock.
     printf("\na held beam\n");
     reset_chip();
@@ -491,17 +544,17 @@ int main(int argc, char **argv) {
     top->beam_held = 1;
     int held_cpu = 0, held_fixed = 0;
     for (int i = 0; i < 16; i++) {
-        at(0);
+        at(i & 1);
         if (top->cpu_ack) held_cpu++;
         if (top->refresh || top->dsk_ack || top->aud_ack || top->spr_ack) held_fixed++;
         clk1(true);
     }
-    ckint("held at 00, the CPU gets every colour clock", held_cpu, 16);
+    ckint("held at 00 or 01, the CPU gets every colour clock", held_cpu, 16);
     ckint("and no fixed slot is decoded from the stuck count", held_fixed, 0);
     // The same counts with the counter moving are fixed slots again.
     top->beam_held = 0;
-    at(0);  ck("released, count 00 is refresh again", top->refresh);
-    at(8);  ck("and count 08 is the disk's", top->dsk_ack);
+    at(1);  ck("released, count 01 is refresh again", top->refresh);
+    at(9);  ck("and count 09 is the disk's", top->dsk_ack);
     top->dsk_req = 0; top->aud_req = 0; top->spr_req = 0; top->cpu_req = 0;
 
     // ---- BLITHOG ------------------------------------------------------------
@@ -513,14 +566,14 @@ int main(int argc, char **argv) {
     wr(A_DMACON, SET | DMAEN | BLTEN | BLTPRI);
     top->blt_req = 1; top->cpu_req = 1;
     int cpu_got = 0;
-    for (int h = 1; h < 60; h += 2) { at(h); if (top->cpu_ack) cpu_got++; clk1(true); }
+    for (int h = 0; h < 60; h += 2) { at(h); if (top->cpu_ack) cpu_got++; clk1(true); }
     ckint("with BLTPRI set the blitter never yields", cpu_got, 0);
 
     reset_chip();
     wr(A_DMACON, SET | DMAEN | BLTEN);   // BLTPRI clear
     top->blt_req = 1; top->cpu_req = 1;
     cpu_got = 0;
-    for (int h = 1; h < 60; h += 2) { at(h); if (top->cpu_ack) cpu_got++; clk1(true); }
+    for (int h = 0; h < 60; h += 2) { at(h); if (top->cpu_ack) cpu_got++; clk1(true); }
     ck("with BLTPRI clear the CPU gets some cycles", cpu_got > 0);
     ck("but the blitter still gets most of them", cpu_got < 30 / 2);
 
@@ -528,7 +581,7 @@ int main(int argc, char **argv) {
     reset_chip();
     ckint("DMACON is clear", rd(A_DMACONR) & 0x07FF, 0);
     top->cpu_req = 1;
-    at(1);
+    at(2);
     ck("and the CPU gets a free slot", top->cpu_ack);
 
     printf("\n%s: %d failure(s)\n", fails ? "FAILED" : "passed", fails);

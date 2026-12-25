@@ -562,13 +562,84 @@ int main(int argc, char **argv) {
     ck("the fetch happened", standard > 100);
     ck("asking for the whole line fetches more than the standard window",
        ocs_plain > standard);
-    // 192 clocks against 152 is a quarter more; the unclamped line
-    // would be half again. The bound is what makes this a measurement
-    // of the LIMITS and not just of the registers.
+    // 192 clocks against 152 is a quarter more (900 words against 720,
+    // measured); the unclamped line is a little under half again, since
+    // refresh has one of BPL1's slots at the start of it. The bound is
+    // what makes this a measurement of the LIMITS and not just of the
+    // registers: 7/5, which it was, stopped telling the two apart once
+    // refresh moved onto BPL1's parity, and 13/10 does.
     ck("...but only as much as the hard limits allow",
-       ocs_plain < standard * 7 / 5);
+       ocs_plain < standard * 13 / 10);
     ckx("and HARDDIS does nothing on a chip without BEAMCON0",
         ocs_harddis, ocs_plain);
+
+    // ---- THE COPPER RUNS DURING A DEEP LORES FETCH -----------------------
+    //
+    // The HRM (chapter 2): the copper "requests the bus only during
+    // odd-numbered memory cycles. This prevents collision with audio,
+    // disk, refresh, sprites, and most low resolution display DMA", and
+    // Figure 6-11 puts lores planes 4, 2, 3, 1 on one parity of the unit
+    // and 6, 5 on the other. So four lores planes leave the copper every
+    // slot it has without a display, and six take half of them: a MOVE
+    // (two fetches) every eight colour clocks.
+    //
+    // The copper used to have planes 1-4's parity, and made NO progress
+    // across a 6-plane fetch window: The Settlers' mid-line BPL1MOD and
+    // BPL2MOD write landed after the modulo had been applied, and every
+    // later line was fetched 120 bytes off. The list here is that shape:
+    // DDFSTRT $30, DDFSTOP $C8, a WAIT at the start of the window and a
+    // run of MOVEs into it.
+    printf("\nthe copper's rate inside a lores fetch window\n");
+    {
+        auto moves_in_window = [](int planes) {
+            reset_chip();
+            wr(A_DMACON, SET | DMAEN | BPLEN | COPEN);
+            wr(A_BPLCON0, (uint16_t)(planes << 12));
+            wr(A_DIWSTRT, 0x2C81);
+            wr(A_DIWSTOP, 0xF4C1);
+            wr(A_DDFSTRT, 0x0030);
+            wr(A_DDFSTOP, 0x00C8);
+            for (int p = 0; p < 6; p++) {
+                wr(A_BPL1PTH + 2 * p,     0x0000);
+                wr(A_BPL1PTH + 2 * p + 1, (uint16_t)((0x1000 + 0x100 * p) << 1));
+            }
+            ram[0] = 0x4031; ram[1] = 0xFFFE;             // WAIT $40,$30
+            for (int i = 0; i < 64; i++) {
+                ram[2 + 2 * i] = 0x0180;                  // MOVE COLOR00
+                ram[3 + 2 * i] = (uint16_t)i;
+            }
+            ram[130] = 0xFFFF; ram[131] = 0xFFFE;
+            wr(A_COP1LCH, 0x0000);
+            wr(A_COP1LCL, 0x0000);
+            wr(A_COPJMP1, 0x0000);
+            // VHPOSR reads through the register mux, which a DMA write
+            // owns in its own clock, so the position is carried on by one
+            // across a clock that wrote.
+            int n = 0, bpl6 = 0;
+            uint16_t vh = 0;
+            for (int i = 0; i < 227 * 0x42; i++) {
+                size_t before = rga.size();
+                colour();
+                if (rga.size() == before) vh = rd(A_VHPOSR);
+                else vh++;
+                bool in = (vh >> 8) == 0x40 && (vh & 0xFF) >= 0x38 && (vh & 0xFF) < 0xC0;
+                for (size_t k = before; k < rga.size(); k++) {
+                    if (in && rga[k].first == (0x180 >> 1)) n++;
+                    if (rga[k].first == (0x11A >> 1)) bpl6++;
+                }
+            }
+            if (planes == 6 && bpl6 == 0) n = -1;          // no display: no test
+            rga.clear();
+            return n;
+        };
+        int none = moves_in_window(0), four = moves_in_window(4),
+            six = moves_in_window(6);
+        printf("       MOVEs in $38..$BF of line $40: 0 planes %d, 4 planes %d, 6 planes %d\n",
+               none, four, six);
+        ckx("with no display, a MOVE every four colour clocks", none, 34);
+        ckx("four lores planes do not slow the copper", four, none);
+        ckx("six take half: a MOVE every eight colour clocks", six, 17);
+    }
 
     printf("\n%s: %d failure(s)\n", fails ? "FAILED" : "passed", fails);
     delete top;

@@ -19,13 +19,13 @@ s = s.replace("""        end else if (is_bpl && bplen && bpl_req) begin""",
 '
 
 mutate "the blitter outranks the copper" agnus8367/agnus_dma.sv '
-s = s.replace("""        end else if (copen && cop_req && !even_slot) begin
+s = s.replace("""        end else if (copen && cop_req && !fixed_par) begin
             cop_ack = 1\x27b1;
         end else if (blten && blt_req && !blitter_yields) begin
             blt_ack = 1\x27b1;""",
 """        end else if (blten && blt_req && !blitter_yields) begin
             blt_ack = 1\x27b1;
-        end else if (copen && cop_req && !even_slot) begin
+        end else if (copen && cop_req && !fixed_par) begin
             cop_ack = 1\x27b1;""")
 '
 
@@ -50,27 +50,27 @@ s = s.replace("""        end else if (is_disk && dsken && dsk_req) begin""",
 '
 
 mutate "refresh gets three slots, not four" agnus8367/agnus_dma.sv '
-s = s.replace("    wire is_refresh = fixed & even_slot & (ref_off < 9\x27d8);",
-              "    wire is_refresh = fixed & even_slot & (ref_off < 9\x27d6);")
+s = s.replace("    wire is_refresh = fixed & fixed_par & (ref_off < 9\x27d8);",
+              "    wire is_refresh = fixed & fixed_par & (ref_off < 9\x27d6);")
 '
 
 mutate "disk gets four slots, not three" agnus8367/agnus_dma.sv '
-s = s.replace("    wire is_disk    = fixed & even_slot & (dsk_off < 9\x27d6);",
-              "    wire is_disk    = fixed & even_slot & (dsk_off < 9\x27d8);")
+s = s.replace("    wire is_disk    = fixed & fixed_par & (dsk_off < 9\x27d6);",
+              "    wire is_disk    = fixed & fixed_par & (dsk_off < 9\x27d8);")
 '
 
 mutate "audio gets eight slots, not four" agnus8367/agnus_dma.sv '
-s = s.replace("    wire is_audio   = fixed & even_slot & (aud_off < 9\x27d8);",
-              "    wire is_audio   = fixed & even_slot & (aud_off < 9\x27d16);")
+s = s.replace("    wire is_audio   = fixed & fixed_par & (aud_off < 9\x27d8);",
+              "    wire is_audio   = fixed & fixed_par & (aud_off < 9\x27d16);")
 '
 
 mutate "sprites get eight slots, not sixteen" agnus8367/agnus_dma.sv '
-s = s.replace("    wire is_sprite  = fixed & even_slot & (spr_off < 9\x27d32);",
-              "    wire is_sprite  = fixed & even_slot & (spr_off < 9\x27d16);")
+s = s.replace("    wire is_sprite  = fixed & fixed_par & (spr_off < 9\x27d32);",
+              "    wire is_sprite  = fixed & fixed_par & (spr_off < 9\x27d16);")
 '
 
-mutate "dedicated slots on odd colour clocks" agnus8367/agnus_dma.sv '
-s = s.replace("    wire even_slot = ~hpos[0];", "    wire even_slot = 1\x27b1;")
+mutate "every colour clock is a dedicated slot" agnus8367/agnus_dma.sv '
+s = s.replace("    wire fixed_par = hpos[0];", "    wire fixed_par = 1\x27b1;")
 '
 
 mutate "refresh stops when DMA is disabled" agnus8367/agnus_dma.sv '
@@ -183,13 +183,22 @@ s = s.replace("    wire fixed = ~beam_held;",
 '
 
 mutate "a held beam still decodes refresh" agnus8367/agnus_dma.sv '
-s = s.replace("    wire is_refresh = fixed & even_slot & (ref_off < 9\x27d8);",
-              "    wire is_refresh = even_slot & (ref_off < 9\x27d8);")
+s = s.replace("    wire is_refresh = fixed & fixed_par & (ref_off < 9\x27d8);",
+              "    wire is_refresh = fixed_par & (ref_off < 9\x27d8);")
 '
 
 mutate "the copper takes either parity" agnus8367/agnus_dma.sv '
-s = s.replace("        end else if (copen && cop_req && !even_slot) begin",
+s = s.replace("        end else if (copen && cop_req && !fixed_par) begin",
               "        end else if (copen && cop_req) begin")
+'
+
+mutate "the copper takes the parity of lores planes 1-4" agnus8367/agnus_dma.sv '
+s = s.replace("        end else if (copen && cop_req && !fixed_par) begin",
+              "        end else if (copen && cop_req && fixed_par) begin")
+'
+
+mutate "the dedicated slots are on the even colour clocks" agnus8367/agnus_dma.sv '
+s = s.replace("    wire fixed_par = hpos[0];", "    wire fixed_par = ~hpos[0];")
 '
 
 mut_summary

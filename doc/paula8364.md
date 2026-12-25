@@ -43,18 +43,21 @@ needs a horizontal strobe beyond the pot counters — and it is why STRHOR
 also *clears* each audio channel's request. One request per channel per
 line, one slot per channel per line.
 
-| | Slots |
-|---|---|
-| the disk | 8, 10, 12 |
-| audio channels 0..3 | 14, 16, 18, 20 |
+|                     | Slots          |
+| ------------------- | -------------- |
+| the disk            | 9, 11, 13      |
+| audio channels 0..3 | 15, 17, 19, 21 |
 
 **The positions are parameters and must match Agnus's.** They are the
 chipset's numbers rather than either chip's, and
 [agnus8367.md](agnus8367.md#dma-time-slots) explains why they cannot be
 pinned down from the manual: the positions are given only in Figure 6-9,
 which is an image, and published numbers disagree about where the
-horizontal counter starts. Every dedicated slot is on an **even** colour
-clock, which is what leaves the odd ones for the 68000.
+horizontal counter starts. Every dedicated slot is on an **odd** colour
+clock: the parity of lores bitplanes 1-4, which leaves the even ones for
+the copper (the sources are in agnus8367.md; until 25 Dec 2026 they were
+on even clocks, 8-12 and 14-20, which put the copper on planes 1-4's
+parity).
 
 It is a block of its own because the slot alignment can be driven
 exhaustively there — all five requests at once, which is the case an OR

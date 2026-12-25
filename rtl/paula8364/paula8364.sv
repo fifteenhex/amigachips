@@ -46,8 +46,8 @@ module paula8364 #(
     // are parameters at all (the manual gives the positions only in a
     // figure, and published numbers disagree about where the counter
     // starts).
-    parameter int SLOT_DISK  = 8,    // 3 slots: 8, 10, 12
-    parameter int SLOT_AUDIO = 14,   // 4 slots: 14, 16, 18, 20
+    parameter int SLOT_DISK  = 9,    // 3 slots: 9, 11, 13
+    parameter int SLOT_AUDIO = 15,   // 4 slots: 15, 17, 19, 21
     // A fast CPU's DMA wait for the audio channels: off is the chip.
     // See paula_audio_channel.sv.
     parameter bit DMAOFF_RESTART = 1'b0

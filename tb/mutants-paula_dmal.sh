@@ -38,27 +38,27 @@ mutate "the channels are in the opposite order" paula8364/paula_dmal.sv '
 s = s.replace("    wire [1:0] aud_ch = aud_off[2:1];", "    wire [1:0] aud_ch = ~aud_off[2:1];")
 '
 
-mutate "the slots are on odd colour clocks" paula8364/paula_dmal.sv '
-s = s.replace("    wire even_slot = ~hcount[0];", "    wire even_slot = hcount[0];")
+mutate "the slots are on even colour clocks" paula8364/paula_dmal.sv '
+s = s.replace("    wire fixed_par = hcount[0];", "    wire fixed_par = ~hcount[0];")
 '
 
 mutate "every colour clock is a slot" paula8364/paula_dmal.sv '
-s = s.replace("    wire even_slot = ~hcount[0];", "    wire even_slot = 1\x27b1;")
+s = s.replace("    wire fixed_par = hcount[0];", "    wire fixed_par = 1\x27b1;")
 '
 
 mutate "the audio window is too wide" paula8364/paula_dmal.sv '
-s = s.replace("    wire in_audio = even_slot & (aud_off < 9\x27d8);    // four slots",
-              "    wire in_audio = even_slot & (aud_off < 9\x27d10);")
+s = s.replace("    wire in_audio = fixed_par & (aud_off < 9\x27d8);    // four slots",
+              "    wire in_audio = fixed_par & (aud_off < 9\x27d10);")
 '
 
 mutate "the disk gets four slots" paula8364/paula_dmal.sv '
-s = s.replace("    wire in_disk  = even_slot & (dsk_off < 9\x27d6);    // three slots",
-              "    wire in_disk  = even_slot & (dsk_off < 9\x27d8);")
+s = s.replace("    wire in_disk  = fixed_par & (dsk_off < 9\x27d6);    // three slots",
+              "    wire in_disk  = fixed_par & (dsk_off < 9\x27d8);")
 '
 
 mutate "the audio slots are where the disk's are" paula8364/paula_dmal.sv '
-s = s.replace("    parameter int SLOT_AUDIO = 14    // 4 slots: 14, 16, 18, 20",
-              "    parameter int SLOT_AUDIO = 8")
+s = s.replace("    parameter int SLOT_AUDIO = 15    // 4 slots: 15, 17, 19, 21",
+              "    parameter int SLOT_AUDIO = 9")
 '
 
 mutate "the line counter is not reset by STRHOR" paula8364/paula_dmal.sv '

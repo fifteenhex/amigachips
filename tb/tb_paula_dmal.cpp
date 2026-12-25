@@ -111,8 +111,8 @@ int main(int argc, char **argv) {
         show(buf, s);
         snprintf(buf, sizeof buf, "channel %d asks exactly once in a line", ch);
         ckint(buf, (int)s.size(), 1);
-        snprintf(buf, sizeof buf, "...in slot %d", 14 + 2 * ch);
-        ckint(buf, s.empty() ? -1 : s[0], 14 + 2 * ch);
+        snprintf(buf, sizeof buf, "...in slot %d", 15 + 2 * ch);
+        ckint(buf, s.empty() ? -1 : s[0], 15 + 2 * ch);
     }
 
     // ALL FOUR AT ONCE is the case an OR would pass and this must not:
@@ -125,8 +125,8 @@ int main(int argc, char **argv) {
     ckint("four channels ask four times", (int)all4.size(), 4);
     bool right = all4.size() == 4;
     for (size_t i = 0; i < all4.size() && right; i++)
-        if (all4[i] != 14 + 2 * (int)i) right = false;
-    ck("in slots 14, 16, 18 and 20", right);
+        if (all4[i] != 15 + 2 * (int)i) right = false;
+    ck("in slots 15, 17, 19 and 21", right);
 
     printf("\nthe disk has three slots and asks in all of them\n");
     reset_chip();
@@ -136,8 +136,8 @@ int main(int argc, char **argv) {
     ckint("three slots", (int)dsk.size(), 3);
     bool dsk_right = dsk.size() == 3;
     for (size_t i = 0; i < dsk.size() && dsk_right; i++)
-        if (dsk[i] != 8 + 2 * (int)i) dsk_right = false;
-    ck("8, 10 and 12", dsk_right);
+        if (dsk[i] != 9 + 2 * (int)i) dsk_right = false;
+    ck("9, 11 and 13", dsk_right);
 
     // The disk's request in an audio slot, and an audio request in a
     // disk slot, must do nothing: that is what "by slot" means.
@@ -146,34 +146,34 @@ int main(int argc, char **argv) {
     top->dsk_req = 1; top->aud_req = 0; top->eval();
     auto d_only = line();
     bool no_audio_slots = true;
-    for (int c : d_only) if (c >= 14) no_audio_slots = false;
+    for (int c : d_only) if (c >= 15) no_audio_slots = false;
     ck("a disk request never lands in an audio slot", no_audio_slots);
     reset_chip();
     top->dsk_req = 0; top->aud_req = 0xF; top->eval();
     auto a_only = line();
     bool no_disk_slots = true;
-    for (int c : a_only) if (c < 14) no_disk_slots = false;
+    for (int c : a_only) if (c < 15) no_disk_slots = false;
     ck("an audio request never lands in a disk slot", no_disk_slots);
 
-    // THE ODD CLOCKS ARE THE CPU'S. Every dedicated slot is on an even
-    // colour clock, which is what makes a lores display run the 68000
-    // at full speed -- so DMAL on an odd clock would be Paula asking
-    // for a cycle that is not hers.
-    printf("\nevery slot is on an even colour clock\n");
+    // THE EVEN CLOCKS ARE THE COPPER'S. Every dedicated slot is on an
+    // odd colour clock, the parity of lores planes 1-4 (agnus_dma.sv) --
+    // so DMAL on an even clock would be Paula asking for a cycle that
+    // is not hers.
+    printf("\nevery slot is on an odd colour clock\n");
     reset_chip();
     top->aud_req = 0xF; top->dsk_req = 1; top->eval();
     auto both = line();
     show("all five", both);
-    bool all_even = true;
-    for (int c : both) if (c & 1) all_even = false;
-    ck("no request lands on an odd clock", all_even);
+    bool all_odd = true;
+    for (int c : both) if (!(c & 1)) all_odd = false;
+    ck("no request lands on an even clock", all_odd);
     ckint("and there are seven slots in all", (int)both.size(), 7);
 
     // A request that goes away mid-line is not remembered: DMAL is a
     // level, and the slot either finds it asserted or it does not.
     printf("\nDMAL is a level, not a latch\n");
     reset_chip();
-    top->aud_req = 0x1; top->eval();          // channel 0, slot 14
+    top->aud_req = 0x1; top->eval();          // channel 0, slot 15
     top->strhor = 1; colour(); top->strhor = 0;
     bool seen = false;
     for (int i = 0; i < 64; i++) {

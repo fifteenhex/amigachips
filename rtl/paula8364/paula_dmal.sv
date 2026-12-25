@@ -36,8 +36,8 @@
 `default_nettype none
 
 module paula_dmal #(
-    parameter int SLOT_DISK  = 8,    // 3 slots: 8, 10, 12
-    parameter int SLOT_AUDIO = 14    // 4 slots: 14, 16, 18, 20
+    parameter int SLOT_DISK  = 9,    // 3 slots: 9, 11, 13
+    parameter int SLOT_AUDIO = 15    // 4 slots: 15, 17, 19, 21
 ) (
     input  var logic       clk,
     input  var logic       rst,
@@ -64,15 +64,16 @@ module paula_dmal #(
             hcount <= hcount + 9'd1;
     end
 
-    // Every dedicated slot is on an EVEN colour clock, as in Agnus --
-    // which is what leaves the odd ones for the 68000.
-    wire even_slot = ~hcount[0];
+    // Every dedicated slot is on an ODD colour clock, as in Agnus -- the
+    // parity of lores planes 1-4, which leaves the even ones for the
+    // copper (agnus_dma.sv has the sources).
+    wire fixed_par = hcount[0];
 
     wire [8:0] dsk_off = hcount - 9'(SLOT_DISK);
     wire [8:0] aud_off = hcount - 9'(SLOT_AUDIO);
 
-    wire in_disk  = even_slot & (dsk_off < 9'd6);    // three slots
-    wire in_audio = even_slot & (aud_off < 9'd8);    // four slots
+    wire in_disk  = fixed_par & (dsk_off < 9'd6);    // three slots
+    wire in_audio = fixed_par & (aud_off < 9'd8);    // four slots
 
     // Which audio channel owns this slot: the slots are in channel
     // order, two colour clocks apart.
