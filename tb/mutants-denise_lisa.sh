@@ -341,6 +341,19 @@ s = s.replace("                wcount[p] <= (wcount[p] == words - step) ? 3\x27d
 # here, where AGA is 1. It lives in mutants-denise8362.sh, against an
 # OCS part that must ignore the pin.)
 
+# A stray plane-1 write slips the count; the line and FMODE frame it.
+mutate "the word count is not framed by the line" denise8362/denise_bitplanes.sv '
+s = s.replace("            end else if (line_start || wr_fmode) begin", "            end else if (wr_fmode) begin")
+'
+
+mutate "the word count survives an FMODE write" denise8362/denise_bitplanes.sv '
+s = s.replace("            end else if (line_start || wr_fmode) begin", "            end else if (line_start) begin")
+'
+
+mutate "the shifters never see the line start" denise8362/denise8362.sv '
+s = s.replace(".hpos(hpos), .line_start(line_start),\n        .planes(planes),", ".hpos(hpos), .line_start(1\x27b0),\n        .planes(planes),")
+'
+
 mutate "the load still waits for four narrow words" denise8362/denise_bitplanes.sv '
 s = s.replace("              & (wcount[0] == words - step);",
               "              & (wcount[0] == words - 3\x27d1);")

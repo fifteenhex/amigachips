@@ -1038,6 +1038,62 @@ int main(int argc, char **argv) {
          pixel12(), 0x0101);
     ck16("and nothing at the second", pixel12(), 0x0100);
 
+    // ---- a slipped word count is framed again by the line ---------------------
+    //
+    // Nothing in a BPLxDAT write says which word of a unit it is, so one
+    // stray plane-1 write used to put every later load on the wrong word
+    // for good: Worms Director's Cut's AGA title (hires, eight planes,
+    // FMODE 3, four 16-bit writes a unit) showed plane 1 two words late on
+    // every row. The count restarts with the line and with a write to
+    // FMODE. Each plane gets its own non-flat pattern, so a plane shown a
+    // word out of place cannot agree by accident.
+    printf("\nA stray plane-1 write: the next line is whole again\n");
+    {
+        auto pat = [](int pl, int w) {
+            return (uint16_t)((0x9E37u * (unsigned)(pl * 4 + w + 1))
+                              ^ (0x1111u * (unsigned)pl) ^ 0x5A00u);
+        };
+        auto slip_then_unit = [&](bool by_line) {
+            reset_chip();
+            // Index i in bank i>>5: red is its high nibble, green its low.
+            for (int i = 0; i < 256; i++) {
+                set_bank(i >> 5);
+                wr_color(i, (uint16_t)(((i >> 4) << 8) | ((i & 15) << 4)));
+            }
+            set_bank(0);
+            wr(A_BPLCON2, 0x0024);
+            wr(A_BPLCON0, 0x8010);       // hires, eight planes
+            wrb(0x1FC, 0x0003);          // FMODE 3: four words a unit
+            wr_plane(0, 0x1234);         // the stray word
+            if (by_line) line_start();
+            else wrb(0x1FC, 0x0003);     // FMODE written again
+            for (int pl = 7; pl >= 0; pl--)
+                for (int w = 0; w < 4; w++)
+                    wr_plane(pl, pat(pl, w));
+            int bad[8] = {0};
+            for (int x = 0; x < 64; x++) {
+                uint32_t c = pixel24();
+                int got = (int)(((c >> 20) & 15) << 4 | ((c >> 12) & 15));
+                int want = 0;
+                for (int pl = 0; pl < 8; pl++)
+                    if (pat(pl, x >> 4) & (0x8000 >> (x & 15))) want |= 1 << pl;
+                for (int pl = 0; pl < 8; pl++)
+                    if ((got ^ want) & (1 << pl)) bad[pl]++;
+            }
+            int total = 0;
+            for (int pl = 0; pl < 8; pl++) {
+                if (bad[pl]) printf("       plane %d: %d of 64 pixels wrong\n",
+                                    pl + 1, bad[pl]);
+                total += bad[pl];
+            }
+            return total;
+        };
+        ckx("after a stray word, line_start: all 64 pixels of 8 planes right",
+            slip_then_unit(true), 0);
+        ckx("after a stray word, an FMODE write: all 64 pixels right",
+            slip_then_unit(false), 0);
+    }
+
     // ---- CLXCON2: collisions over eight planes --------------------------------
     //
     // CLXCON has six enable bits and six match bits and no room for

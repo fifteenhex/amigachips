@@ -66,6 +66,9 @@ module denise_bitplanes #(
     // denise_sprites.sv): where a wide fetch's load happened, for the
     // alignment below (AGA only; an OCS/ECS part ignores it).
     input  var logic [8:0]  hpos,
+    // The start of a scanline: puts every plane's word count back to the
+    // first word of a unit (see THE COUNT IS FRAMED BY THE LINE).
+    input  var logic        line_start,
 
     output var logic [PLANES-1:0] planes, // one bit per plane, this pixel
     output var logic [3:0]  pf1,         // playfield 1 index (odd planes)
@@ -195,6 +198,17 @@ module denise_bitplanes #(
     // A WIDE WRITE DELIVERS TWO OF THEM, which is the whole of what the
     // 32-bit bus changes here: the count is in 16-bit words either way,
     // so FMODE's arithmetic is untouched and only the step differs.
+    //
+    // THE COUNT IS FRAMED BY THE LINE. Nothing in a BPLxDAT write says
+    // which word of a unit it is, so a count that only wrapped kept any
+    // slip for good: one stray or short plane-1 fetch and every later
+    // load fell on the wrong word. Worms Director's Cut's AGA title
+    // (hires, eight planes, FMODE 3, four 16-bit writes a unit on the
+    // smol68k A4000T) showed plane 1 two words late on every row and
+    // the other seven planes right. A line's fetch starts with the first
+    // word of a unit, so every plane's count restarts with the line --
+    // a slip then costs at most the rest of that line -- and at a write
+    // to FMODE, which changes how long a unit is.
     logic [2:0] wcount [PLANES];
 
     wire [2:0] step = wide ? 3'd2 : 3'd1;
@@ -266,6 +280,8 @@ module denise_bitplanes #(
         always_ff @(posedge clk) begin
             if (rst) begin
                 latch[p]  <= '0;
+                wcount[p] <= 3'd0;
+            end else if (line_start || wr_fmode) begin
                 wcount[p] <= 3'd0;
             end else if (wr_this) begin
                 // The newest word goes in at the bottom and the earlier
