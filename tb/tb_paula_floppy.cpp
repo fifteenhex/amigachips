@@ -593,6 +593,38 @@ int main(int argc, char **argv) {
     ck("the slow rate assembles fewer words in the same time",
        fast_words > slow_words);
 
+    // ABORT MID-BLOCK AND RESTART AT ONCE. A track loader that finds a
+    // header it does not want writes DSKLEN off and starts the next read
+    // straight away. Whatever the old read had queued -- and its request,
+    // which Agnus has not answered yet -- must go with it: otherwise the
+    // next disk slot writes an OLD word at the NEW DSKPT and counts it
+    // against the new length. A 7 MHz 68000 restarts too late to see it;
+    // a fast CPU restarts inside the same bit cell. A pattern, not a
+    // flat value, so a stale word cannot pass for a fresh one.
+    printf("\nan abort and immediate restart drops the queued word\n");
+    reset_chip();
+    dma_delay = CCK_PER_BIT * 16 * 3;   // Agnus slow: words queue up
+    wr(A_DSKLEN, 0x8000 | 64);
+    wr(A_DSKLEN, 0x8000 | 64);
+    send_word(0x1357);
+    send_word(0x2468);
+    send_word(0x369c);
+    ck("the old read has a request outstanding", top->dma_req);
+    wr(A_DSKLEN, 0x0000);               // abort...
+    wr(A_DSKLEN, 0x8000 | 4);           // ...and restart, no gap
+    wr(A_DSKLEN, 0x8000 | 4);
+    dma_delay = 0;
+    clear_seen();
+    send_word(0xa5c3);
+    send_word(0x5a3c);
+    colour(4);
+    ck("the restarted read requests nothing it has not read",
+       words_to_memory.size() == 2);
+    ck16("the first word written is the new block's first",
+         words_to_memory.empty() ? 0 : words_to_memory[0], 0xa5c3);
+    ck16("and the second its second",
+         words_to_memory.size() < 2 ? 0 : words_to_memory[1], 0x5a3c);
+
     printf("\nreset\n");
     reset_chip();
     wr(A_DSKLEN, 0x8000 | 0x4000 | 8);

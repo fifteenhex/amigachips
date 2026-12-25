@@ -244,4 +244,10 @@ mutate "WORDSYNC re-aligns only on the first sync of a block" paula8364/paula_fl
 s = s.replace("                        if (wordsync) bit_cnt <= 5\x27d0;", "                        if (wordsync && !synced) bit_cnt <= 5\x27d0;")
 '
 
+# ---- an abort drops what the old block left queued --------------------
+
+mutate "a DSKLEN abort keeps the stale DMA request" paula8364/paula_floppy.sv '
+s = s.replace("            if (wr_dsklen && (!din[15] || !dsklen_en)) dma_req <= 1\x27b0;", "")
+'
+
 mut_summary

@@ -407,8 +407,19 @@ module paula_floppy #(
                     dma_req <= 1'b1;
             end
 
+            // A DSKLEN write that stops a transfer or starts a new one
+            // drops the request the old one left for Agnus. Otherwise
+            // she grants it at the next disk slot, the old word lands at
+            // the NEW DSKPT and is counted against the new length: a
+            // loader that aborts on a bad header and restarts at once
+            // reads [stale][sync]...
+            // The second write of a WRITE block has DSKLEN enabled
+            // already, so its own priming request is untouched.
+            if (wr_dsklen && (!din[15] || !dsklen_en)) dma_req <= 1'b0;
+
             // The queue's count, after this clock's push and pop. A new
-            // block starts it empty.
+            // block starts it empty (so the queue needs no flush on an
+            // abort: no restart reaches the transfer without one).
             if (wr_dsklen && din[15] && !dsklen_en) begin
                 rdq_n <= 3'd0;
                 rdq_w <= rdq_r;
