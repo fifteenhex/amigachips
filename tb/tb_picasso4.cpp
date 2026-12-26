@@ -20,6 +20,7 @@
 #include "verilated.h"
 
 #include <cstdint>
+#include <cstdlib>
 #include <cstdio>
 #include <cstring>
 #include <vector>
@@ -57,15 +58,17 @@ static void tick() {
             m->m_rdata = q;
         }
     }
-    // the flash answers the clock after the request
-    static bool fl_pending; static uint32_t fl_a; static bool fl_w; static uint8_t fl_d;
+    // the flash answers FL_LAT clocks after the request (the board top's flash is
+    // host DRAM: many clocks; one clock hid a re-pulsing request)
+    static const int FL_LAT = getenv("FL_LAT") ? atoi(getenv("FL_LAT")) : 6;
+    static int fl_cnt; static bool fl_pending; static uint32_t fl_a; static bool fl_w; static uint8_t fl_d;
     m->fl_ack = 0;
-    if (fl_pending) {
+    if (fl_pending && --fl_cnt <= 0) {
         if (fl_w) flash[fl_a] = fl_d; else m->fl_rdata = flash[fl_a];
         m->fl_ack = 1;
         fl_pending = false;
     }
-    if (m->fl_req) { fl_pending = true; fl_a = m->fl_addr; fl_w = m->fl_we; fl_d = m->fl_wdata; }
+    if (m->fl_req) { fl_pending = true; fl_cnt = FL_LAT; fl_a = m->fl_addr; fl_w = m->fl_we; fl_d = m->fl_wdata; }
     m->eval();
     m->clk = 1; m->eval();
     cycles++;
