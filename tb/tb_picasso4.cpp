@@ -290,6 +290,25 @@ static void test_chip_through_the_board() {
     ck("cleared through CR11[4]", m->int2_pull | (rb(BASE + 0x408) >> 7), 0);
 }
 
+// the ports a host that draws the picture itself uses (smol68k's Picasso IV)
+static void test_host_ports() {
+    printf("-- the host's ports: scan_hold, pclk_stall, the register mirror\n");
+    wcr(0x0c, 0x5a);
+    ck("mirror: CR0C written through the I/O window", (m->mir_cr[0x0c / 4] >> ((0x0c % 4) * 8)) & 0xff, 0x5a);
+    m->scan_hold = 1;
+    uint64_t reqs = 0;
+    for (int i = 0; i < 200000; i++) { tick(); if (m->m_req) reqs++; }
+    ck("scan_hold: the display makes no memory requests", reqs, 0);
+    m->scan_hold = 0;
+    m->pclk_stall = 1;
+    int f0 = frames_seen;
+    for (int i = 0; i < 200000; i++) tick();
+    ck("pclk_stall: the frame count stands still", frames_seen, f0);
+    m->pclk_stall = 0;
+    for (int i = 0; i < 200000; i++) tick();
+    ck("...and runs again without it", frames_seen > f0, 1);
+}
+
 int main(int argc, char **argv) {
     Verilated::commandArgs(argc, argv);
     setvbuf(stdout, NULL, _IOLBF, 0);
@@ -297,6 +316,7 @@ int main(int argc, char **argv) {
     test_autoconfig();
     test_windows();
     test_chip_through_the_board();
+    test_host_ports();
     printf("tb_picasso4: %d checks, %d failed\n", checks, fails);
     delete m;
     return fails ? 1 : 0;

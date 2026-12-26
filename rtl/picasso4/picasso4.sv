@@ -89,7 +89,24 @@ module picasso4 #(
     output var logic [6:0]  vclk_den,
     output var logic        vclk_ps,
     output var logic        vclk_mclk,
-    output var logic [5:0]  mclk_div
+    output var logic [5:0]  mclk_div,
+
+    // a host that draws the picture itself (smol68k): hold the display
+    // fetch, slow the pixel clock to the programmed rate, and look at the
+    // registers (retrochips doc/gd5446.md, "The memory port"). All idle
+    // at 0: the board as it was, scanning at one pixel a clock.
+    input  var logic         pclk_stall,    // 1: no pixel clock this clock
+    input  var logic         scan_hold,
+    output var logic [511:0] mir_cr,
+    output var logic [255:0] mir_sr,
+    output var logic [255:0] mir_ar,
+    output var logic [7:0]   mir_misc,
+    output var logic [7:0]   mir_hdr,
+    output var logic [7:0]   mir_pixmask,
+    output var logic [10:0]  mir_cur_x,
+    output var logic [10:0]  mir_cur_y,
+    input  var logic [8:0]   mir_pal_a,
+    output var logic [17:0]  mir_pal_d
 );
 
     // ---- AutoConfig (Zorro III Bus Specification; amigachips doc/zorro.md) --
@@ -147,7 +164,7 @@ module picasso4 #(
     logic        pci_mem_en, pci_io_en;
 
     gd5446 #(.VRAM_MB(4), .INTR_PIN(1'b1)) u_gd (
-        .clk(clk), .rst(rst), .pclk_en(1'b1),
+        .clk(clk), .rst(rst), .pclk_en(!pclk_stall),
         .h_req(h_req), .h_space(h_space), .h_addr(h_addr), .h_we(h_we), .h_be(h_be),
         .h_wdata(h_wdata), .h_ack(h_ack), .h_rdata(h_rdata),
         .m_req(m_req), .m_we(m_we), .m_addr(m_addr), .m_be(m_be), .m_wdata(m_wdata),
@@ -159,7 +176,10 @@ module picasso4 #(
         .intr_pull(intr_pull),
         .ddc_scl_in(1'b1), .ddc_sda_in(1'b1),
         .ddc_scl_pull(ddc_scl_pull), .ddc_sda_pull(ddc_sda_pull),
-        .pci_bar0(pci_bar0), .pci_bar1(pci_bar1), .pci_mem_en(pci_mem_en), .pci_io_en(pci_io_en)
+        .pci_bar0(pci_bar0), .pci_bar1(pci_bar1), .pci_mem_en(pci_mem_en), .pci_io_en(pci_io_en),
+        .scan_hold(scan_hold), .mir_cr(mir_cr), .mir_sr(mir_sr), .mir_ar(mir_ar),
+        .mir_misc(mir_misc), .mir_hdr(mir_hdr), .mir_pixmask(mir_pixmask),
+        .mir_cur_x(mir_cur_x), .mir_cur_y(mir_cur_y), .mir_pal_a(mir_pal_a), .mir_pal_d(mir_pal_d)
     );
 
     // the chip's INTR# is the board's /INT2 (unverified: no enable found)

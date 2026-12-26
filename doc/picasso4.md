@@ -113,6 +113,15 @@ Zorro III cycle (/FCS, /DS3-0, the multiplexed address and data, /DTACK,
 /MTACK) is Super Buster's and is not modelled on the card; a pad layer
 for the 100-pin slot is not written.
 
+## Ports for a host that draws the picture (smol68k)
+
+`pclk_stall` (1: no pixel clock this clock), `scan_hold` (no display
+fetch) and the `mir_*` register mirror are the chip's (retrochips
+`doc/gd5446.md`, "The memory port") passed through. All three idle at 0:
+the board as it was. smol68k's A4000T build uses them: its display
+memory is host DRAM, the host scans it out, and the pixel clock is
+paced to the programmed rate (`docs/picasso4.md` in smol68k).
+
 ## Measured
 
 `tb_picasso4`: 61 checks -- the configuration space nybble by nybble,

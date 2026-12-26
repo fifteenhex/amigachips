@@ -102,4 +102,14 @@ mutate "the I2C readback does not loop back" $P '
 s = s.replace("i2c_rd = {i2c[1], 4\x27d0, i2c[0], i2c[1:0]};", "i2c_rd = {1\x27b1, 4\x27d0, 1\x27b1, i2c[1:0]};")
 '
 
+mutate "scan_hold not passed to the chip" $P '
+s = s.replace(".scan_hold(scan_hold),", ".scan_hold(1\x27b0),")
+'
+mutate "pclk_stall not passed to the chip" $P '
+s = s.replace(".pclk_en(!pclk_stall)", ".pclk_en(1\x27b1)")
+'
+mutate "the register mirror not wired (CR)" $P '
+s = s.replace(".mir_cr(mir_cr),", ".mir_cr(),")
+'
+
 mut_summary
