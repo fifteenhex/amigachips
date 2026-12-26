@@ -267,10 +267,12 @@ module picasso4 #(
     state_t st;
     logic [1:0]  lane;              // Zorro lane 3..0 being served (flash)
     logic [31:0] rd;
+    logic        fl_out;            // a flash request is out and its ack not yet in
 
     always_ff @(posedge clk) begin
         fl_req <= 1'b0;
         if (rst) begin
+            fl_out <= 1'b0;
             st <= S_IDLE;
             z_ack <= 1'b0; z_slave <= 1'b0; z_rdata <= 32'h0;
             configured <= 1'b0; shutup <= 1'b0; base_hi <= 7'd0; base_latch <= 8'h0;
@@ -382,9 +384,15 @@ module picasso4 #(
             S_FLASH: begin
                 // one byte lane a transaction: byte at A+k is flash[(A+k) >> 1], in
                 // the upper 64 Kbytes with bank[7] (WinUAE; unverified)
-                if (!fl_req && !fl_ack) begin
+                // fl_req is a ONE-CLOCK pulse and fl_ack may come many clocks
+                // later (host DRAM: zp4.sv), so remember the request is out
+                // (fl_out): re-pulsing while waiting left a stale request that
+                // fetched with the previous lane's address and whose ack was
+                // taken for the next lane's.
+                if (!fl_out && !fl_req) begin
                     if (z_be[lane]) begin
                         fl_req   <= 1'b1;
+                        fl_out   <= 1'b1;
                         fl_we    <= z_we;
                         fl_addr  <= {bank[7], 16'((off[16:0] + 17'(3 - lane)) >> 1)};
                         fl_wdata <= z_wdata[8*lane +: 8];
@@ -392,7 +400,8 @@ module picasso4 #(
                         if (lane == 2'd0) st <= S_ACK;
                         lane <= lane - 2'd1;
                     end
-                end else if (fl_ack) begin
+                end else if (fl_out && fl_ack) begin
+                    fl_out <= 1'b0;
                     rd[8*lane +: 8] <= fl_rdata;
                     if (lane == 2'd0) st <= S_ACK;
                     lane <= lane - 2'd1;
