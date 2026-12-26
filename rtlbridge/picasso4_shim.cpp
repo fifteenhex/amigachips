@@ -35,7 +35,7 @@ struct Model {
     Vpicasso4flash *b = nullptr;
 #define P4_FWD(name) \
     auto &name() { return a ? a->name : b->name; }
-    P4_FWD(clk) P4_FWD(rst) P4_FWD(cfgin) P4_FWD(cfgout)
+    P4_FWD(clk) P4_FWD(rst) P4_FWD(diag_valid) P4_FWD(cfgin) P4_FWD(cfgout)
     P4_FWD(z_req) P4_FWD(z_cfg) P4_FWD(z_we) P4_FWD(z_addr) P4_FWD(z_be) P4_FWD(z_wdata)
     P4_FWD(z_ack) P4_FWD(z_slave) P4_FWD(z_rdata) P4_FWD(configured) P4_FWD(shutup) P4_FWD(base_hi)
     P4_FWD(int2_pull)
@@ -145,6 +145,7 @@ AmigaChipsPicasso4 *amigachips_picasso4_new(const uint8_t *flash, size_t flash_l
     if (flash) memcpy(p->flash, flash, flash_len < FLASH_SIZE ? flash_len : FLASH_SIZE);
     p->poll_boost = 64;
     p->m.cfgin() = 1;
+    p->m.diag_valid() = p->has_flash;     // the image is in the flash from the start
     amigachips_picasso4_reset(p);
     return p;
 }

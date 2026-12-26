@@ -11,7 +11,8 @@
 // it is wired, and the picture is written as a PPM.
 //
 // Built with HAS_FLASH = 1 (GFLAGS_picasso4), the board with its flash
-// fitted; the flash is this testbench's array.
+// fitted; the flash is this testbench's array, loaded (diag_valid) but
+// for the checks of an empty one.
 //
 // SPDX-License-Identifier: GPL-2.0-only
 
@@ -114,7 +115,7 @@ static void wgr(uint8_t i, uint8_t v) { ww(IO + 0x3ce, (uint16_t)(i << 8 | v)); 
 static uint8_t rgr(uint8_t i) { wb(IO + 0x3ce, i); return rb(IO + 0x3cf); }
 
 static void reset() {
-    m->rst = 1; m->z_req = 0; m->cfgin = 1;
+    m->rst = 1; m->z_req = 0; m->cfgin = 1; m->diag_valid = 1;
     for (int i = 0; i < 4; i++) tick();
     m->rst = 0;
     tick(); tick();
@@ -140,6 +141,12 @@ static void test_autoconfig() {
     ck("er_Manufacturer low byte low nybble", rbc(0x114), 0x8f);
     ck("er_Serial 0, inverted", rbc(0x018), 0xff);
     ck("er_InitDiagVec 0200h: byte 0Ah = 02h", rbc(0x128), 0xdf);
+    // an empty flash (diag_valid clear): no diag ROM claimed, vector 0
+    m->diag_valid = 0;
+    ck("flash not loaded: er_Type 81h (high nybble)", rbc(0x000) & 0xf0, 0x80);
+    ck("flash not loaded: er_Type low nybble 1", rbc(0x100) & 0xf0, 0x10);
+    ck("flash not loaded: er_InitDiagVec byte 0Ah = 00h", rbc(0x128), 0xff);
+    m->diag_valid = 1;
     ck("the board answers the configuration space (/SLAVE)", (zacc(0x000, false, 0x8, 0, true), last_slave), 1);
     m->cfgin = 0;
     ck("without /CFGIN it is silent", (zacc(0x000, false, 0x8, 0, true), last_slave), 0);

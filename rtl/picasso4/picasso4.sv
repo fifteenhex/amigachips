@@ -43,6 +43,13 @@ module picasso4 #(
     input  var logic        clk,
     input  var logic        rst,
 
+    // the flash holds a firmware image: only then is the diag ROM claimed
+    // (er_Type 91h, er_InitDiagVec 0200h). Clear, the board says 81h and
+    // vector 0, so Kickstart never copies an empty (all FFh) flash. A host
+    // that loads the flash at run time sets this after the load; a board
+    // with a programmed flash ties it to HAS_FLASH.
+    input  var logic        diag_valid,
+
     // the Zorro III slot
     input  var logic        cfgin,          // /CFGIN: this board's turn to configure
     output var logic        cfgout,         // /CFGOUT: configured or shut up
@@ -111,16 +118,19 @@ module picasso4 #(
 
     // ---- AutoConfig (Zorro III Bus Specification; amigachips doc/zorro.md) --
 
-    localparam logic [7:0]  ER_TYPE    = 8'h80 | 8'h01 | (HAS_FLASH ? 8'h10 : 8'h00); // Zorro III, 32 Mbytes (extended), diag ROM
+    localparam logic [7:0]  ER_TYPE    = 8'h80 | 8'h01;  // Zorro III, 32 Mbytes (extended); 10h = diag ROM, at run time
     localparam logic [7:0]  ER_PRODUCT = 8'h18;
     localparam logic [7:0]  ER_FLAGS   = 8'h30;         // Zorro III, extended size table, logical = physical
     localparam logic [15:0] ER_MANUF   = 16'h0877;      // Village Tronic
     localparam logic [31:0] ER_SERIAL  = 32'h0;
     localparam logic [15:0] ER_DIAG    = 16'h0200;      // the ROM loader at +200h of the flash (WinUAE), unverified
 
-    function automatic logic [7:0] er_byte(input logic [5:0] reg_i);
+    logic diag;
+    assign diag = HAS_FLASH && diag_valid;
+
+    function automatic logic [7:0] er_byte(input logic [5:0] reg_i, input logic dv);
         case (reg_i)
-            6'h00: er_byte = ER_TYPE;
+            6'h00: er_byte = ER_TYPE | (dv ? 8'h10 : 8'h00);
             6'h01: er_byte = ER_PRODUCT;
             6'h02: er_byte = ER_FLAGS;
             6'h04: er_byte = ER_MANUF[15:8];
@@ -129,8 +139,8 @@ module picasso4 #(
             6'h07: er_byte = ER_SERIAL[23:16];
             6'h08: er_byte = ER_SERIAL[15:8];
             6'h09: er_byte = ER_SERIAL[7:0];
-            6'h0A: er_byte = HAS_FLASH ? ER_DIAG[15:8] : 8'h00;
-            6'h0B: er_byte = HAS_FLASH ? ER_DIAG[7:0] : 8'h00;
+            6'h0A: er_byte = dv ? ER_DIAG[15:8] : 8'h00;
+            6'h0B: er_byte = dv ? ER_DIAG[7:0] : 8'h00;
             default: er_byte = 8'h00;
         endcase
     endfunction
@@ -138,11 +148,11 @@ module picasso4 #(
     // the configuration space as the OS reads it: logical byte N's high
     // nybble at N*4 (bits 7:4), its low nybble at N*4 + 100h; every byte
     // but er_Type inverted
-    function automatic logic [7:0] cfg_read_byte(input logic [6:0] a82);   // address bits 8:2
+    function automatic logic [7:0] cfg_read_byte(input logic [6:0] a82, input logic dv);   // address bits 8:2
         logic [5:0] reg_i;
         logic [7:0] b, r;
         reg_i = a82[5:0];
-        b = er_byte(reg_i);
+        b = er_byte(reg_i, dv);
         r = a82[6] ? {b[3:0], 4'h0} : {b[7:4], 4'h0};
         cfg_read_byte = (reg_i == 6'h00) ? r : ~r;
     endfunction
@@ -297,7 +307,7 @@ module picasso4 #(
                             for (int k = 0; k < 4; k++) begin
                                 logic [6:0] ca82;
                                 ca82 = 7'((z_addr[11:0] + 12'(3 - k)) >> 2);
-                                rd[8*k +: 8] <= cfg_read_byte(ca82);
+                                rd[8*k +: 8] <= cfg_read_byte(ca82, diag);
                             end
                         end
                         st <= S_ACK;

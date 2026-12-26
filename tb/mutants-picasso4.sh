@@ -112,4 +112,14 @@ mutate "the register mirror not wired (CR)" $P '
 s = s.replace(".mir_cr(mir_cr),", ".mir_cr(),")
 '
 
+mutate "diag ROM claimed whatever diag_valid says" $P '
+s = s.replace("assign diag = HAS_FLASH && diag_valid;", "assign diag = HAS_FLASH;")
+'
+mutate "er_Type diag bit not cleared with diag_valid" $P '
+s = s.replace("6\x27h00: er_byte = ER_TYPE | (dv ? 8\x27h10 : 8\x27h00);", "6\x27h00: er_byte = ER_TYPE | 8\x27h10;")
+'
+mutate "the diag vector given while diag_valid is clear" $P '
+s = s.replace("6\x27h0A: er_byte = dv ? ER_DIAG[15:8] : 8\x27h00;", "6\x27h0A: er_byte = ER_DIAG[15:8];")
+'
+
 mut_summary

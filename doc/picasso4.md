@@ -41,14 +41,14 @@ bench can settle it.
 
 ## The AutoConfig board
 
-| Field               | Value                                                                 |
-| ------------------- | --------------------------------------------------------------------- |
-| er_Type             | 81h: Zorro III, 32 Mbytes (extended size code 1); 91h with a flash (diag ROM valid) |
-| er_Product          | 18h                                                                   |
-| er_Flags            | 30h: Zorro III, extended size table, logical size = physical          |
-| er_Manufacturer     | 0877h                                                                 |
-| er_SerialNumber     | 0                                                                     |
-| er_InitDiagVec      | 0200h with a flash (WinUAE copies the ROM loader there; unverified)   |
+| Field           | Value                                                                                      |
+| --------------- | ------------------------------------------------------------------------------------------ |
+| er_Type         | 81h: Zorro III, 32 Mbytes (extended size code 1); 91h with a loaded flash (diag ROM valid) |
+| er_Product      | 18h                                                                                        |
+| er_Flags        | 30h: Zorro III, extended size table, logical size = physical                               |
+| er_Manufacturer | 0877h                                                                                      |
+| er_SerialNumber | 0                                                                                          |
+| er_InitDiagVec  | 0200h with a loaded flash (WinUAE copies the ROM loader there; unverified); 0 otherwise    |
 
 The configuration space is answered while `cfgin` is asserted and the
 board is neither configured nor shut up: logical byte N's high nybble at
@@ -59,7 +59,15 @@ Zorro II form; 4Ch shuts the board up. `cfgout` passes the chain on in
 either case.
 
 Without a flash the diag ROM is not claimed; with one the firmware is
-the flash's. **Picasso96 needs the flash**: `PicassoIV.card` opens
+the flash's -- **but only while the input `diag_valid` is set**. A
+flash that the host loads at run time is all FFh until it is loaded,
+and claiming the diag ROM then would show Kickstart da_Config FFh (a
+reserved bus width), da_Size FFFFh and da_DiagPoint FFFFh: it could
+copy 64 Kbytes of FFh and jump into them. So with `diag_valid` clear
+the board says er_Type 81h and er_InitDiagVec 0, whatever HAS_FLASH
+says; the host sets it once the image is in (smol68k's zp4: its
+register bank's `$0007` bit 2), and a board built with a programmed
+flash ties it high. **Picasso96 needs the flash**: `PicassoIV.card` opens
 `PicassoIV.resource` at its FindCard entry and returns "no board"
 without it (disassembled, offset 226h of the card file). Linux cirrusfb
 needs nothing from it.
