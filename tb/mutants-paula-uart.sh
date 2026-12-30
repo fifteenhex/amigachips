@@ -49,8 +49,8 @@ s = s.replace("wire [15:0]  bitper   = {1\x27b0, serper[14:0]} + 16\x27d1;",
 '
 
 mutate "TX counts 8 bits instead of shifting until empty" paula8364/paula_uart.sv '
-s = s.replace("                    end else if (tx_shift == 16\x27d0) begin",
-              "                    end else if (tx_shift[15:8] == 8\x27d0) begin")
+s = s.replace("                    end else if (tx_shift[15:1] == 15\x27d0) begin",
+              "                    end else if (tx_shift[15:9] == 7\x27d0) begin")
 '
 
 mutate "TX sends no start bit" paula8364/paula_uart.sv '
