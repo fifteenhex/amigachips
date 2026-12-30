@@ -375,8 +375,13 @@ module fatgary #(
     assign eclk = eclk_q;
 
     always_comb begin
-        if (sel_toenb)          dout = {toenb, 7'b0000000};
-        else if (sel_coldstart) dout = {coldstart_q, 7'b0000000};
+        // Only D7 is driven. The other seven lines are undriven and read
+        // as the pulled-up bus, so a register byte reads $7F or $FF, not
+        // $00 or $80 (the real A4000, acct a7584bc: a word read of
+        // $DE0000 is $FF7F -- $DE0000 undriven, $DE0001 with bit 7
+        // clear, which Kickstart had written).
+        if (sel_toenb)          dout = {toenb, 7'b1111111};
+        else if (sel_coldstart) dout = {coldstart_q, 7'b1111111};
         else                    dout = 8'h00;
     end
 

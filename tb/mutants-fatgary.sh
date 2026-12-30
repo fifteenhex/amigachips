@@ -168,6 +168,14 @@ s = s.replace("""            timer     <= \x27 0;
         end else if (!timed_out) begin""")
 '
 
+mutate "the undriven bits of TOENB read as zero" fatgary/fatgary.sv '
+s = s.replace("dout = {toenb, 7\x27b1111111};", "dout = {toenb, 7\x27b0000000};")
+'
+
+mutate "the undriven bits of the rekick flag read as zero" fatgary/fatgary.sv '
+s = s.replace("dout = {coldstart_q, 7\x27b1111111};", "dout = {coldstart_q, 7\x27b0000000};")
+'
+
 mutate "TOENB and the rekick flag are the same register" fatgary/fatgary.sv '
 s = s.replace("    wire sel_coldstart = cycle & page_gary & (a[15:0] == 16\x27h0002);",
               "    wire sel_coldstart = cycle & page_gary & (a[15:0] == 16\x27h0001);")

@@ -353,6 +353,18 @@ int main(int argc, char **argv) {
     ck("nor its version register", !rd8_oe);
     rd8(0x00DE0000);
     ck("nor the byte below TOENB", !rd8_oe);
+    // ONLY D7 IS DRIVEN. The register bytes read $7F/$FF, not $00/$80: the
+    // real A4000 reads a word at $DE0000 as $FF7F (acct a7584bc).
+    wr8(0x00DE0001, 0x00);
+    ckx("TOENB clear reads $7F, not $00", rd8(0x00DE0001), 0x7F);
+    wr8(0x00DE0001, 0x80);
+    ckx("TOENB set reads $FF, not $80", rd8(0x00DE0001), 0xFF);
+    wr8(0x00DE0002, 0x00);
+    ckx("the rekick flag clear reads $7F", rd8(0x00DE0002), 0x7F);
+    wr8(0x00DE0002, 0x80);
+    ckx("the rekick flag set reads $FF", rd8(0x00DE0002), 0xFF);
+    wr8(0x00DE0002, 0x00);
+    wr8(0x00DE0001, 0x80);
     // A WRITE is not an answer: the data lines are the CPU's.
     top->a = 0x00DE0001; top->rw = 0; top->as_n = 0; top->bgack_n = 1;
     top->eval();

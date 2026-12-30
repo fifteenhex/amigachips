@@ -92,6 +92,14 @@ that pin was driven for somebody else's register. The core has a
 and the pad uses it. Found by wiring both chips into an emulator and
 asking which one answers `$DE0002`.
 
+**Only D7 is driven.** Each register is one bit at the top of its byte, so
+the other seven lines are the undriven bus and read as ones: TOENB clear
+reads `$7F` and set reads `$FF`, the rekick flag likewise. Measured on
+Daniel's real A4000 (acct a7584bc, `decode.undecoded`, 29 Dec): a word read
+of `$DE0000` is **`$FF7F`** -- `$DE0000` undriven (or written `$80`),
+`$DE0001` with bit 7 clear, which is how Kickstart leaves them. The core
+used to return `$00` and `$80`, so the glue made that `$FF00`.
+
 **A read must not write.** R/W is the only thing that says which kind of
 cycle this is, and during a read the data lines carry whatever the slave
 is driving — so a chip that latched on every cycle would clear its own
@@ -282,6 +290,14 @@ below.
    silent probe, which fits the same story. **Not changed in the RTL on
    that**: moving a register on an inference is the kind of guess this
    project does not make, and the fix is a document or a board.
+
+   The real A4000's `$FF7F` (see "Only D7 is driven") fits both placements:
+   it is `$DE0000` undriven or bit 7 set, and `$DE0001` bit 7 clear, which
+   is what Kickstart wrote to each. What would split them is a polarity
+   (does a clear bit enable the timeout?) or a read of `$DE0001` after the
+   ROM has written `$80` there. That the real machine bus-errors on
+   undecoded space while `$DE0001` bit 7 is clear says either TOENB is at
+   `$DE0000` or `$DE0001` bit 7 is active low. Still UNVERIFIED.
 5. **What decodes the A4000's IDE** at `$DD2020` — Fat Gary, or
    something on the motherboard.
 6. **Whether Fat Gary is affected by /WAIT.** The Developer Notes §11.1
