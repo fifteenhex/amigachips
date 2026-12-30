@@ -80,13 +80,13 @@ s = s.replace("                        shifter <= {shifter[14:0], 1\x27b0};",
 '
 
 mutate "WRDATA takes the wrong end of the shifter" paula8364/paula_floppy.sv '
-s = s.replace("    assign wr_data = writing & shifter[15];",
-              "    assign wr_data = writing & shifter[0];")
+s = s.replace("    assign wr_data = writing & wr_primed & shifter[15];",
+              "    assign wr_data = writing & wr_primed & shifter[0];")
 '
 
 mutate "WRDATA driven when not writing" paula8364/paula_floppy.sv '
-s = s.replace("    assign wr_data = writing & shifter[15];",
-              "    assign wr_data = shifter[15];")
+s = s.replace("    assign wr_data = writing & wr_primed & shifter[15];",
+              "    assign wr_data = wr_primed & shifter[15];")
 '
 
 mutate "the write gate never opens" paula8364/paula_floppy.sv '
@@ -159,22 +159,15 @@ s = s.replace("    wire  [CW-1:0] bit_top = fastmode ? CW\x27(CCK_PER_BIT_FAST -
 '
 
 mutate "DSKDAT is not the source for writes" paula8364/paula_floppy.sv '
-s = s.replace("                        shifter <= dskdat;", "                        shifter <= 16\x27d0;")
+s = s.replace("shifter <= (wq_n != 3\x27d0) ? wq[wq_r] : dskdat;", "shifter <= (wq_n != 3\x27d0) ? wq[wq_r] : 16\x27d0;")
 '
 
 # THE WRITE PATH'S PRIMING. The first word has to be in the shifter when
 # the first cell goes by and the last has to reach the wire before the
 # block ends. Each of these writes a corrupt track: the first sixteen
 # cells stale, every word a word-time late, the last one never written.
-mutate "a write does not fetch its first word" paula8364/paula_floppy.sv '
-s = s.replace("""            if (wr_start) begin
-                wr_primed <= 1\x27b0;
-                if (dsklen_write_next)
-                    dma_req <= 1\x27b1;
-            end""",
-"""            if (wr_start) begin
-                wr_primed <= 1\x27b0;
-            end""")
+mutate "the write queue is never filled" paula8364/paula_floppy.sv '
+s = s.replace("wq_n + 3\x27(wq_push) - 3\x27(wq_pop) < 3\x27d4)", "1\x27b0)")
 '
 
 mutate "the priming load loses its clock to the cell" paula8364/paula_floppy.sv '
@@ -187,16 +180,11 @@ s = s.replace("            else if (dma_active && (dsklen_write ? word_out_done 
               "            else if (dma_active && dma_ack)")
 '
 
-mutate "the boundary fetches past the end of the block" paula8364/paula_floppy.sv '
-s = s.replace("""                        if (len_cnt > 14\x27d2)
-                            dma_req <= 1\x27b1;""",
-"""                        dma_req <= 1\x27b1;""")
-'
-
 # THE STREAM STARTS WITH THE DATA. Agnus answers in the disk slot, so
 # the first word can arrive anywhere in a cell; a core that shifts
 # before it has the word, or that lets the cell it landed in finish,
 # loses a bit off the front of every track it writes.
+
 mutate "the cell is not restarted with the data" paula8364/paula_floppy.sv '
 s = s.replace("""        else if (wr_prime_load)
             bit_div <= \x270;""",
@@ -248,6 +236,39 @@ s = s.replace("                        if (wordsync) bit_cnt <= 5\x27d0;", "    
 
 mutate "a DSKLEN abort keeps the stale DMA request" paula8364/paula_floppy.sv '
 s = s.replace("            if (wr_dsklen && (!din[15] || !dsklen_en)) dma_req <= 1\x27b0;", "")
+'
+
+# ---- a write at Agnus's pace: the queue behind the shifter ------------
+
+mutate "the write queue holds one word" paula8364/paula_floppy.sv '
+s = s.replace("wq_n + 3\x27(wq_push) - 3\x27(wq_pop) < 3\x27d4)", "wq_n + 3\x27(wq_push) - 3\x27(wq_pop) < 3\x27d1)")
+'
+
+mutate "a sent word stays at the head of the write queue" paula8364/paula_floppy.sv '
+s = s.replace("                wq_r <= wq_r + 2\x27d1;", "")
+'
+
+mutate "the shifter never takes from the write queue" paula8364/paula_floppy.sv '
+s = s.replace("shifter <= (wq_n != 3\x27d0) ? wq[wq_r] : dskdat;", "shifter <= dskdat;")
+'
+
+mutate "a write fetches past the end of its block" paula8364/paula_floppy.sv '
+s = s.replace("wf_rem - 14\x27(wr_ack) != 14\x27d0 &&", "")
+'
+
+mutate "DSKLEN leaves the write queue as it was" paula8364/paula_floppy.sv '
+s = s.replace("""                wq_n   <= 3\x27d0;
+                wq_w   <= 2\x27d0;
+                wq_r   <= 2\x27d0;
+""", "")
+'
+
+mutate "cells before the first word count as words sent" paula8364/paula_floppy.sv '
+s = s.replace("bit_tick & writing & wr_primed & (bit_cnt", "bit_tick & writing & (bit_cnt")
+'
+
+mutate "WRDATA carries the shifter before the first word arrives" paula8364/paula_floppy.sv '
+s = s.replace("assign wr_data = writing & wr_primed & shifter[15];", "assign wr_data = writing & shifter[15];")
 '
 
 mut_summary

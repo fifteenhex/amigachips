@@ -74,8 +74,20 @@ static void clear_seen() {
 static int dma_delay;
 static int dma_wait;
 
+// Agnus's disk slots, for the tests that need to be as slow as she is: one
+// word in each of three colour clocks (7, 9 and 11) of a 227-clock line, and
+// none otherwise. A request can wait a whole line for its slot -- twice the
+// time a word is on the wire.
+static bool slot_mode;
+static int line_pos;
+
 // Service a DMA request the way Agnus would: one word per request.
 static void service_dma() {
+    if (slot_mode && top->dma_req &&
+        !(top->cck && (line_pos == 7 || line_pos == 9 || line_pos == 11))) {
+        top->dma_ack = 0;
+        return;
+    }
     if (top->dma_req && !top->dma_ack && dma_wait > 0) {
         dma_wait--;
         top->dma_ack = 0;
@@ -105,6 +117,7 @@ static void service_dma() {
 }
 
 static void clk1(bool cck) {
+    if (cck) line_pos = (line_pos + 1) % 227;
     top->cck = cck; top->eval();
     service_dma();
     top->eval();
@@ -555,6 +568,159 @@ int main(int argc, char **argv) {
     }
     dma_delay = 0;
 
+    // A WRITE AT AGNUS'S PACE. Her disk slots come three to a line, so a
+    // word that is asked for when the one before it is loaded into the
+    // shifter can wait twice as long as it takes to send. Forty words, in
+    // order, from every quarter of the line the transfer can start in: a
+    // block that repeats a word whenever the next one is late sends the
+    // same word twice, and one that runs the queue dry at the end of the
+    // block sends a stale one.
+    for (int start = 0; start < 227; start += 57) {
+        char what[96];
+        const int N = 40;
+        std::vector<uint16_t> want;
+
+        reset_chip();
+        slot_mode = true;
+        line_pos = start;
+        words_from_memory.clear();
+        for (int i = 0; i < N; i++) {
+            want.push_back((uint16_t)(0x8000 | ((i * 0x0937 + 0x0101) & 0x7FFF)));
+        }
+        words_from_memory = want;
+        from_memory_pos = 0;
+        dma_reads = 0;
+        wr(A_DSKLEN, 0x8000 | 0x4000 | N);
+        wr(A_DSKLEN, 0x8000 | 0x4000 | N);
+        clear_seen();
+        capture_write_bits(N * 16 + 400);
+        size_t first = 0;
+        while (first < bits_written.size() && !bits_written[first]) {
+            first++;
+        }
+        int bad = -1;
+        if (getenv("PF_DEBUG")) printf("  (first 1 at cell %zu of %zu, %d fetched)\n", first, bits_written.size(), dma_reads);
+        for (int i = 0; i < N && bad < 0; i++) {
+            uint16_t w = 0;
+            for (int b = 0; b < 16; b++) {
+                size_t at = first + (size_t)i * 16 + b;
+                w = (uint16_t)((w << 1) | (at < bits_written.size() ? bits_written[at] : 0));
+            }
+            if (w != want[i]) {
+                bad = i;
+                printf("  (word %d went out as %04x, wanted %04x)\n", i, w, want[i]);
+            }
+        }
+        snprintf(what, sizeof(what),
+                 "%d words out in order with DMA only in Agnus's slots (line "
+                 "position %d)", N, start);
+        ck(what, bad < 0);
+        ck("the block finished", seen_dskblk);
+        ck16("and exactly the block's words were fetched", (uint16_t)dma_reads, (uint16_t)N);
+        slot_mode = false;
+    }
+
+    // A WORD THAT IS LATE IS THE LAST ONE AGAIN, which is what DSKDAT still
+    // holds: Agnus starved of this much (a word every 200 colour clocks,
+    // where one is on the wire for 112) sends the first word twice.
+    {
+        reset_chip();
+        dma_delay = 400;                      // clocks: two to a colour clock here
+        words_from_memory = {0x8001, 0x8002, 0x8003};
+        from_memory_pos = 0;
+        wr(A_DSKLEN, 0x8000 | 0x4000 | 3);
+        wr(A_DSKLEN, 0x8000 | 0x4000 | 3);
+        clear_seen();
+        capture_write_bits(16 * 6);
+        dma_delay = 0;
+        size_t first = 0;
+        while (first < bits_written.size() && !bits_written[first]) {
+            first++;
+        }
+        uint16_t o[2] = {0, 0};
+        for (int w = 0; w < 2; w++)
+            for (int i = 0; i < 16; i++)
+                o[w] = (uint16_t)((o[w] << 1) | bits_written[first + (size_t)w * 16 + i]);
+        ck16("a late word sends the one before it again", o[1], 0x8001);
+        ck16("...after the first word itself", o[0], 0x8001);
+    }
+
+    // NOTHING GOES TO THE DISK BEFORE THE FIRST WORD, however the block was
+    // started: the head is energised when DSKLEN's second write arrives and
+    // the first word is a line away, and meanwhile the shifter holds what the
+    // read before it left (ones, here, once it has been fed sixteen) and the
+    // cell counter stands wherever the read had it -- on its last cell in
+    // one of these, which must not be counted as a word sent.
+    for (int gap = 0; gap < 32; gap++) {
+        char what[96];
+
+        reset_chip();
+        wr(A_DSKDAT, 0xFFFF);                   // what a shifter fed from DSKDAT would send
+        words_from_memory = {0x8001, 0x9234, 0xA005};
+        from_memory_pos = 0;
+        dma_reads = 0;
+        wr(A_DSKLEN, 0x8000 | 0x4000 | 3);
+        for (int i = 0; i < gap; i++) send_bit(1);
+        slot_mode = true;
+        line_pos = 12;
+        wr(A_DSKLEN, 0x8000 | 0x4000 | 3);
+        clear_seen();
+        capture_write_bits(3 * 16 + 80);
+        slot_mode = false;
+        size_t first = 0;
+        while (first < bits_written.size() && !bits_written[first]) {
+            first++;
+        }
+        uint16_t o[3] = {0, 0, 0};
+        for (int w = 0; w < 3; w++)
+            for (int i = 0; i < 16; i++) {
+                size_t at = first + (size_t)w * 16 + i;
+                o[w] = (uint16_t)((o[w] << 1) | (at < bits_written.size() ? bits_written[at] : 0));
+            }
+        snprintf(what, sizeof(what),
+                 "three words, nothing before them, %d cells after the arming write", gap);
+        ck(what, o[0] == 0x8001 && o[1] == 0x9234 && o[2] == 0xA005 && first > 8);
+        ck("and the block ended with the third", seen_dskblk && !top->wr_gate);
+    }
+
+    // AN ABORTED WRITE LEAVES NOTHING BEHIND. With words queued ahead, a
+    // block that is stopped and restarted must not send the old block's
+    // words first.
+    {
+        reset_chip();
+        words_from_memory = {0x8001, 0x8002, 0x8003, 0x8004, 0x8005, 0x8006,
+                             0x8007, 0x8008};
+        from_memory_pos = 0;
+        dma_reads = 0;
+        wr(A_DSKLEN, 0x8000 | 0x4000 | 8);
+        wr(A_DSKLEN, 0x8000 | 0x4000 | 8);
+        capture_write_bits(16 + 20);                // the queue is full by now
+        wr(A_DSKLEN, 0x0000);                       // stop
+        wr(A_DSKLEN, 0x0000);
+        words_from_memory = {0xB001, 0xB002};
+        from_memory_pos = 0;
+        clear_seen();
+        // Agnus's slot has just gone by: the new block's first word is most
+        // of a line away, and what the shifter held goes out meanwhile
+        slot_mode = true;
+        line_pos = 12;
+        wr(A_DSKLEN, 0x8000 | 0x4000 | 2);
+        wr(A_DSKLEN, 0x8000 | 0x4000 | 2);
+        capture_write_bits(120);
+        slot_mode = false;
+        size_t first = 0;
+        while (first < bits_written.size() && !bits_written[first]) {
+            first++;
+        }
+        uint16_t out0 = 0, out1 = 0;
+        for (int i = 0; i < 16; i++) {
+            out0 = (uint16_t)((out0 << 1) | bits_written[first + i]);
+            out1 = (uint16_t)((out1 << 1) | bits_written[first + 16 + i]);
+        }
+        ck16("a restarted write starts with its own first word", out0, 0xB001);
+        ck16("...and goes on with its own second", out1, 0xB002);
+    }
+
     // WRDATA must be silent while reading. A chip that put the read
     // shifter on the drive's write pin would be writing to the disk it
     // was reading, which /WRGATE normally prevents from reaching the
@@ -562,6 +728,20 @@ int main(int argc, char **argv) {
     // it.
     printf("\nWRDATA is silent while reading\n");
     reset_chip();
+    // ...and straight after a write, which leaves the block's first word
+    // marked as arrived: the drive's cells going by fill the shifter with
+    // ones, and none of them is for the disk
+    words_from_memory = {0xFFFF, 0xFFFF};
+    from_memory_pos = 0;
+    wr(A_DSKLEN, 0x8000 | 0x4000 | 2);
+    wr(A_DSKLEN, 0x8000 | 0x4000 | 2);
+    capture_write_bits(2 * 16 + 4);
+    bool idle_quiet = !top->wr_gate;
+    for (int i = 0; i < 24; i++) {
+        send_bit(1);
+        if (top->wr_data) idle_quiet = false;
+    }
+    ck("WRDATA stays low after a write, with ones going by", idle_quiet);
     wr(A_DSKLEN, 0x8000 | 8);           // read, not write
     wr(A_DSKLEN, 0x8000 | 8);
     bool wrdata_quiet = true;

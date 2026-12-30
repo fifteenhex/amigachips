@@ -455,6 +455,22 @@ remainder of that cell is a runt pulse with a bit of the first word
 missing. The testbench now writes a block at every DMA latency in a
 cell, which is what found the last of the three.
 
+**And a write could not keep up with Agnus.** Her disk slots are three
+together at the start of each line, so a request waits up to a line,
+64 us, and a word is on the wire for 32. With one word in DSKDAT behind
+the shifter the next word was late half the time, and a late word is the
+last one again: written through the A4000 card testbench (the first time
+anything here wrote a floppy end to end) a track came out with words
+doubled. Four words now queue behind the shifter and the request is kept
+up until they do, and **nothing is counted as a word sent or put on
+`WRDATA` until the first word has arrived**: before, the cells counted
+while the first word was a line away ended the block a word early, and
+the shifter's leftovers went out in front of the data. A queue that does
+run dry sends the last word again. The testbench writes forty words
+through Agnus's slots from five places in the line, three words after
+thirty-two different read lengths, a starved block and a restarted one;
+eight mutations put each part back.
+
 **DSKSYNC resets to `$4489`**, which is the standard Amiga sync word —
 and the testbench's filler data avoids patterns that contain it, because
 `$1111`/`$2222` filler contains `$4489` nine bits early and a sync

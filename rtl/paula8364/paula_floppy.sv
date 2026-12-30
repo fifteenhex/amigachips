@@ -177,12 +177,10 @@ module paula_floppy #(
         end
     end
 
-    // The DSKLEN write that STARTS a block, and the direction it is
-    // starting -- both taken from the bus cycle rather than from the
-    // registers, because the registers do not hold the new value until
-    // the edge this is used on.
+    // The DSKLEN write that STARTS a block, taken from the bus cycle rather
+    // than from the registers, because the registers do not hold the new
+    // value until the edge this is used on.
     wire wr_start          = wr_dsklen & din[15] & dsklen_en;
-    wire dsklen_write_next = din[14];
 
     wire dma_active = dmaen & dsklen_en;
     wire writing    = dma_active & dsklen_write;
@@ -232,11 +230,36 @@ module paula_floppy #(
 
     wire word_equal = (shifter == dsksync);
 
+    // THE WORDS FOR A WRITE ARE QUEUED TOO. Agnus answers in her disk slots,
+    // three together near the start of each line, so a request can wait most
+    // of a line -- 64 us -- for one; a word is on the wire for 32 us. One
+    // word in DSKDAT behind the shifter gave the request 32 us, and half the
+    // time the shifter emptied first and sent the last word again: a track
+    // written through Agnus's real slots was every second word doubled
+    // (found writing a floppy end to end on the A4000 card testbench). Four
+    // words wait here and the request is kept up until they do, which is
+    // what the real chip's FIFO is for. The shifter still takes DSKDAT when
+    // the queue is empty -- the CPU's own writes of it, and an underrun.
+    logic [15:0] wq [4];
+    logic [1:0]  wq_w, wq_r;
+    logic [2:0]  wq_n;
+    logic [13:0] wf_rem;       // words of the block not yet fetched
+
     // A WRITE'S LENGTH COUNTS WORDS THAT REACHED THE WIRE, not words
     // fetched from memory. Counting fetches ends the block while the
     // last word is still in the shifter and the write gate shuts over
     // the top of it -- see the note by `wr_primed`.
-    wire word_out_done = bit_tick & writing & (bit_cnt == 5'd15);
+    //
+    // A WORD IS ONLY SENT ONCE THERE IS ONE: before the first has arrived
+    // (it can be a line away, in Agnus's slot) the cell clock runs, and
+    // neither those cells nor what the shifter holds count as words -- they
+    // ended the block a word early, and went out in front of the data (the
+    // pin is held low until the first word is in, below).
+    wire word_out_done = bit_tick & writing & wr_primed & (bit_cnt == 5'd15);
+    // a fetched word: the first primes the shifter, the rest wait their turn
+    wire wr_ack  = dma_ack & writing;
+    wire wq_push = wr_ack & wr_primed;
+    wire wq_pop  = word_out_done & (wq_n != 3'd0);
 
     // A read of DSKBYTR clears DSKBYT. Software polls this register to
     // read a track without DMA.
@@ -256,6 +279,7 @@ module paula_floppy #(
     logic [2:0]  rdq_n;
     assign dma_dout = rdq[rdq_r];
     logic [13:0] len_cnt;      // words of the block still to go
+
     // A read word goes into the queue on the cell that completes it,
     // unless WORDSYNC is on and no sync has been seen yet -- and never
     // more of them than the block still wants.
@@ -271,6 +295,10 @@ module paula_floppy #(
             bit_cnt    <= 5'd0;
             synced     <= 1'b0;
             wr_primed  <= 1'b0;
+            wq_w       <= 2'd0;
+            wq_r       <= 2'd0;
+            wq_n       <= 3'd0;
+            wf_rem     <= 14'd0;
             byte_ready <= 1'b0;
             last_byte  <= 8'd0;
             int_dsksyn <= 1'b0;
@@ -312,11 +340,8 @@ module paula_floppy #(
             // has run out and the write gate has shut. A disk written
             // that way is two words short and sixteen cells of nothing
             // long, which is a corrupt track every time.
-            if (wr_start) begin
+            if (wr_start)
                 wr_primed <= 1'b0;
-                if (dsklen_write_next)
-                    dma_req <= 1'b1;
-            end
 
             if (bit_tick) begin
                 if (writing) begin
@@ -326,13 +351,7 @@ module paula_floppy #(
                     bit_cnt <= bit_cnt + 5'd1;
                     if (bit_cnt == 5'd15) begin
                         bit_cnt <= 5'd0;
-                        shifter <= dskdat;
-                        // The next word, if there is one. Asking for a
-                        // word past the end of the block would fetch
-                        // somebody else's memory and leave DSKPT one
-                        // word too far along.
-                        if (len_cnt > 14'd2)
-                            dma_req <= 1'b1;
+                        shifter <= (wq_n != 3'd0) ? wq[wq_r] : dskdat;
                     end else begin
                         shifter <= {shifter[14:0], 1'b0};
                     end
@@ -402,10 +421,18 @@ module paula_floppy #(
                 wr_primed <= 1'b1;
                 shifter   <= dma_din;
                 bit_cnt   <= 5'd0;
-                // ...and the one after it, which waits in DSKDAT.
-                if (len_cnt > 14'd1)
-                    dma_req <= 1'b1;
             end
+
+            // KEEP THE QUEUE FULL, and never ask for a word past the end of
+            // the block, which would fetch somebody else's memory and leave
+            // DSKPT one word too far along. The state after this clock: the
+            // words still to fetch, those waiting, and whether a request
+            // is still out.
+            if (writing && !wr_start &&
+                wf_rem - 14'(wr_ack) != 14'd0 &&
+                !(dma_req && !dma_ack) &&
+                wq_n + 3'(wq_push) - 3'(wq_pop) < 3'd4)
+                dma_req <= 1'b1;
 
             // A DSKLEN write that stops a transfer or starts a new one
             // drops the request the old one left for Agnus. Otherwise
@@ -416,6 +443,24 @@ module paula_floppy #(
             // The second write of a WRITE block has DSKLEN enabled
             // already, so its own priming request is untouched.
             if (wr_dsklen && (!din[15] || !dsklen_en)) dma_req <= 1'b0;
+
+            // the write queue: a fetched word goes in behind the others, the
+            // shifter takes the oldest at a word boundary; any DSKLEN write
+            // starts it empty with the block's length to fetch
+            if (wq_push) begin
+                wq[wq_w] <= dma_din;
+                wq_w     <= wq_w + 2'd1;
+            end
+            if (wq_pop)
+                wq_r <= wq_r + 2'd1;
+            wq_n   <= wq_n + 3'(wq_push) - 3'(wq_pop);
+            wf_rem <= wf_rem - 14'(wr_ack);
+            if (wr_dsklen) begin
+                wq_n   <= 3'd0;
+                wq_w   <= 2'd0;
+                wq_r   <= 2'd0;
+                wf_rem <= din[13:0];
+            end
 
             // The queue's count, after this clock's push and pop. A new
             // block starts it empty (so the queue needs no flush on an
@@ -486,7 +531,7 @@ module paula_floppy #(
     // builds the compensator, for a recreation that writes to real
     // media on inner tracks.
     if (PRECOMP_CLOCKS == 0) begin : g_raw
-        assign wr_data = writing & shifter[15];
+        assign wr_data = writing & wr_primed & shifter[15];
     end else begin : g_precomp
         paula_precomp #(
             .SHIFT1  (PRECOMP_CLOCKS),
