@@ -351,4 +351,40 @@ s = s.replace("""                    if (used && d_pend_v) begin
                         dma_dout <= filled;""")
 '
 
+mutate "LATCH does not ask for the next word's first cycle ahead (every word goes through PAD)" agnus8367/agnus_blitter.sv '
+old = "if (pad_cycles == 2\x27d0 && !(word_left <= 12\x27d1 && line_left <= 16\x27d1)) begin"
+assert old in s
+s = s.replace(old, "if (1\x27b0) begin")
+'
+
+mutate "want is never set" agnus8367/agnus_blitter.sv '
+old = "        if (busy && !line) begin\n            unique case (state)"
+assert old in s
+s = s.replace(old, "        if (1\x27b0) begin\n            unique case (state)")
+'
+
+mutate "want claims the HRM idle cycles (PAD)" agnus8367/agnus_blitter.sv '
+old = "                ST_PAD:    want = (pad_left == 2\x27d0);"
+assert old in s
+s = s.replace(old, "                ST_PAD:    want = 1\x27b1;")
+'
+
+mutate "want is not set in LATCH" agnus8367/agnus_blitter.sv '
+old = "                ST_LATCH:  want = (pad_cycles == 2\x27d0);"
+assert old in s
+s = s.replace(old, "                ST_LATCH:  want = 1\x27b0;")
+'
+
+mutate "want is not set in the D slot" agnus8367/agnus_blitter.sv '
+old = "                ST_DSLOT:  want = used ? d_pend_v : 1\x27b1;"
+assert old in s
+s = s.replace(old, "                ST_DSLOT:  want = 1\x27b0;")
+'
+
+mutate "want is set in the first word's idle D slot" agnus8367/agnus_blitter.sv '
+old = "                ST_DSLOT:  want = used ? d_pend_v : 1\x27b1;"
+assert old in s
+s = s.replace(old, "                ST_DSLOT:  want = 1\x27b1;")
+'
+
 mut_summary

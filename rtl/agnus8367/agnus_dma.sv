@@ -119,6 +119,7 @@ module agnus_dma #(
     input  var logic         bpl_req,
     input  var logic         cop_req,
     input  var logic         blt_req,
+    input  var logic         blt_want,   // the blitter is between two cycles of its sequence
     input  var logic         cpu_req,
 
     // Grants. At most one is asserted in any colour clock.
@@ -405,6 +406,14 @@ module agnus_dma #(
             cop_ack = 1'b1;
         end else if (blten && blt_req && !blitter_yields) begin
             blt_ack = 1'b1;
+        end else if (blten && blt_want && !blitter_yields) begin
+            // The blitter is in the middle of its sequence and is only
+            // not asking THIS colour clock because the memory answered its
+            // last cycle late in the slot (agnus_blitter.sv, "want"). The
+            // real chip asks on every colour clock of a blit, so the slot
+            // is the blitter's and nobody else's: it is simply not used.
+            // Only a CPU refused three in a row with BLTPRI clear gets in
+            // (blitter_yields), as it does for a slot the blitter asked for.
         end else begin
             cpu_ack = cpu_req;
         end

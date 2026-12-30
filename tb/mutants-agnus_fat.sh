@@ -165,4 +165,11 @@ s = s.replace("    output var logic         dout_oe,    // this chip is answerin
               "    output var logic         dout_oe = 1\x27b0,  // this chip is answering")
 '
 
+mutate "the blitter does not ask for the next word ahead: three colour clocks an A to D word" agnus8367/agnus_blitter.sv '
+old = "if (pad_cycles == 2\x27d0 && !(word_left <= 12\x27d1 && line_left <= 16\x27d1)) begin"
+assert old in s
+s = s.replace(old, "if (1\x27b0) begin")
+'
+
+
 mut_summary

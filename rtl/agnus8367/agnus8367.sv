@@ -368,7 +368,7 @@ module agnus8367 #(
     wire spr_dma_ena = dmacon[9] & dmacon[5];
     logic        cop_dma_req;
     wire         cop_dma_ack;
-    logic        blt_dma_req, blt_busy, blt_zero;
+    logic        blt_dma_req, blt_busy, blt_zero, blt_want;
     wire         blt_dma_ack;
 
     // What the allocator granted this colour clock.
@@ -450,7 +450,7 @@ module agnus8367 #(
         .bpu(bpu), .hires(hires_q), .shres(shres_q), .bpl_words(bpl_words),
         .bpl_start(bpl_start),
         .dsk_req(dsk_req), .aud_req(aud_req), .spr_req(spr_dma_req),
-        .bpl_req(bpl_dma_req), .cop_req(cop_dma_req), .blt_req(blt_dma_req),
+        .bpl_req(bpl_dma_req), .cop_req(cop_dma_req), .blt_req(blt_dma_req), .blt_want(blt_want),
         .cpu_req(cpu_req),
         .dsk_ack(g_dsk), .aud_ack(g_aud), .spr_ack(g_spr),
         .bpl_ack(g_bpl), .bpl_slot_plane(bpl_slot_plane),
@@ -549,7 +549,7 @@ module agnus8367 #(
         .we(reg_we), .addr(reg_addr), .din(reg_din),
         .dma_ena(1'b1),           // gated by the allocator's BLTEN
         .cyc(cck),                // an idle blitter cycle is a colour clock
-        .dma_req(blt_dma_req), .dma_wr(blt_dma_wr),
+        .dma_req(blt_dma_req), .dma_wr(blt_dma_wr), .want(blt_want),
         .dma_addr(blt_dma_addr), .dma_dout(blt_dma_dout),
         .dma_din(mem_din), .dma_ack(blt_dma_ack),
         .busy(blt_busy), .zero(blt_zero), .irq(int_blit)

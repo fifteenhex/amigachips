@@ -270,4 +270,10 @@ s = s.replace("    wire [15:0] cpu_wd   = (hq_n != 3\x27d0) ? hq_din[0]  : cpu_d
               "    wire [15:0] cpu_wd   = cpu_din;")
 '
 
+mutate "the blitter's want is not given to the allocator" agnus8367/agnus8367.sv '
+old = ".blt_req(blt_dma_req), .blt_want(blt_want),"
+assert old in s
+s = s.replace(old, ".blt_req(blt_dma_req), .blt_want(1\x27b0),")
+'
+
 mut_summary

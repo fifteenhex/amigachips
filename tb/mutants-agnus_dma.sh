@@ -32,14 +32,12 @@ s = s.replace("""        end else if (copen && cop_req && !fixed_par) begin
 mutate "the CPU outranks the blitter" agnus8367/agnus_dma.sv '
 s = s.replace("""        end else if (blten && blt_req && !blitter_yields) begin
             blt_ack = 1\x27b1;
-        end else begin
-            cpu_ack = cpu_req;""",
+        end else if (blten && blt_want && !blitter_yields) begin""",
 """        end else if (cpu_req) begin
             cpu_ack = 1\x27b1;
         end else if (blten && blt_req && !blitter_yields) begin
             blt_ack = 1\x27b1;
-        end else begin
-            cpu_ack = 1\x27b0;""")
+        end else if (blten && blt_want && !blitter_yields) begin""")
 '
 
 mutate "the copper outranks disk DMA" agnus8367/agnus_dma.sv '
@@ -199,6 +197,24 @@ s = s.replace("        end else if (copen && cop_req && !fixed_par) begin",
 
 mutate "the dedicated slots are on the even colour clocks" agnus8367/agnus_dma.sv '
 s = s.replace("    wire fixed_par = hpos[0];", "    wire fixed_par = ~hpos[0];")
+'
+
+mutate "a slot the blitter wants but has not asked for is the CPU's" agnus8367/agnus_dma.sv '
+old = "        end else if (blten && blt_want && !blitter_yields) begin"
+assert old in s
+s = s.replace(old, "        end else if (1\x27b0) begin")
+'
+
+mutate "the held slot ignores BLTPRI clear: the CPU never gets in" agnus8367/agnus_dma.sv '
+old = "        end else if (blten && blt_want && !blitter_yields) begin"
+assert old in s
+s = s.replace(old, "        end else if (blten && blt_want) begin")
+'
+
+mutate "a switched-off blitter still holds its slots" agnus8367/agnus_dma.sv '
+old = "        end else if (blten && blt_want && !blitter_yields) begin"
+assert old in s
+s = s.replace(old, "        end else if (blt_want && !blitter_yields) begin")
 '
 
 mut_summary

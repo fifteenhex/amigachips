@@ -72,7 +72,27 @@ static int slot_clks = 0;
 static long tick;
 static bool slot_now() { return slot_clks == 0 || (tick % slot_clks) == 0; }
 
+// A MEMORY THAT ANSWERS LATE. The DRAM controller under the ECS Agnus
+// answers a cycle on the sixth or seventh clock of its slot of eight, not
+// on the first: with ack_lat N a request is granted on the slot's clock
+// (the address and data are sampled there) and answered N clocks on.
+static int ack_lat = 0;
+static int mem_wait = -1;
 static void service_dma() {
+    if (ack_lat > 0) {
+        top->dma_ack = 0;
+        if (mem_wait < 0) {
+            if (top->dma_req && slot_now()) {
+                if (top->dma_wr) ram[top->dma_addr & 0x1FFF] = top->dma_dout;
+                else             top->dma_din = ram[top->dma_addr & 0x1FFF];
+                mem_wait = ack_lat;
+            }
+        } else if (--mem_wait == 0) {
+            top->dma_ack = 1;
+            mem_wait = -1;
+        }
+        return;
+    }
     if (top->dma_req && !top->dma_ack && slot_now()) {
         if (top->dma_wr) ram[top->dma_addr & 0x1FFF] = top->dma_dout;
         else             top->dma_din = ram[top->dma_addr & 0x1FFF];
@@ -112,6 +132,7 @@ static void set_ptr(int reg_hi, int reg_lo, int word_addr) {
 static void reset_chip() {
     top->rst = 1; top->we = 0; top->addr = 0; top->din = 0;
     top->dma_ena = 1; top->dma_din = 0; top->dma_ack = 0;
+    mem_wait = -1;
     seen_irq = false;
     clk1(); clk1();
     top->rst = 0; clk1();
@@ -137,9 +158,17 @@ static uint16_t mt(uint16_t a, uint16_t b, uint16_t c, uint8_t f) {
     return r;
 }
 
-int main(int argc, char **argv) {
-    Verilated::commandArgs(argc, argv);
-    top = new Vagnus_blitter;
+// EVERY FUNCTIONAL TEST RUNS TWICE: against a memory that answers in the
+// clock it is asked (the model every block testbench here uses), and with a
+// colour clock of eight master clocks and a memory that answers on the
+// sixth, which is what Fat Agnus's DRAM controller does. The blitter's
+// request for the next cycle is made differently when it has no time to
+// lose (agnus_blitter.sv, LATCH), and a data bug there -- a pointer taken a
+// clock early, a modulo missed -- shows only against a slow memory.
+static int pass_slot = 0, pass_lat = 0;
+
+static void all_tests() {
+    slot_clks = pass_slot; ack_lat = pass_lat;
     reset_chip();
 
     // ---- ALL 256 MINTERMS -------------------------------------------------
@@ -1005,7 +1034,7 @@ int main(int argc, char **argv) {
             seen_irq = false;
             for (int i = 0; i < 40000 && !seen_irq; i++) clk1();
             int c = (int)((tick - t0) / slot_clks);
-            slot_clks = 0;
+            slot_clks = pass_slot; ack_lat = pass_lat;
             return c;
         };
         // 20 words. D only and A D: 2 cycles a word; A B C D: 4.
@@ -1016,6 +1045,93 @@ int main(int argc, char **argv) {
         ck("A B C D takes four", abcd >= 80 && abcd <= 84);
     }
 
+    // ---- NO SLOT LOST BETWEEN TWO CYCLES OF A WORD -------------------------
+    //
+    // The request for the next cycle used to go up three clocks after the
+    // memory answered the last one of a word, so with a memory that
+    // answers on the sixth clock of eight it missed the next colour clock:
+    // an A to D blit took three colour clocks a word, not two, and the
+    // slot it did not ask for went to the CPU even with BLTPRI set (found
+    // by Elfmania, whose A to D bobs were drawn from half-written
+    // registers on the A3000). `want` is what the allocator keeps the CPU
+    // out with: it is high wherever the sequence is between two bus cycles
+    // and low where the sequence has an idle one of its own.
+    printf("\nno colour clock lost inside a blit, with a memory that answers late\n");
+    {
+        auto run_blit = [](uint16_t con0, int words, int lat, int *silent, int *want_only) {
+            reset_chip();
+            slot_clks = 8; ack_lat = lat;
+            wr(A_BLTCON1, 0x0000);
+            wr(A_BLTAFWM, 0xFFFF); wr(A_BLTALWM, 0xFFFF);
+            wr(A_BLTCON0, con0);
+            set_ptr(A_BLTAPTH, A_BLTAPTL, 0x1400);
+            set_ptr(A_BLTBPTH, A_BLTBPTL, 0x1500);
+            set_ptr(A_BLTCPTH, A_BLTCPTL, 0x1600);
+            set_ptr(A_BLTDPTH, A_BLTDPTL, 0x1700);
+            wr(A_BLTSIZE, (uint16_t)((1 << 6) | words));
+            long t0 = tick;
+            seen_irq = false;
+            int sil = 0, wo = 0, slots = 0;
+            for (int i = 0; i < 40000 && !seen_irq; i++) {
+                // the colour clock's first clock, before the request is answered
+                if (slot_now() && (tick - t0) > 0 && top->busy) {
+                    slots++;
+                    if (!top->dma_req && !top->want) sil++;
+                    if (!top->dma_req && top->want) wo++;
+                }
+                clk1();
+            }
+            int c = (int)((tick - t0) / slot_clks);
+            slot_clks = pass_slot; ack_lat = pass_lat;
+            *silent = sil; *want_only = wo;
+            return c;
+        };
+        int sil, wo;
+        for (int lat = 5; lat <= 6; lat++) {
+            int ad = run_blit(0x09F0, 20, lat, &sil, &wo);
+            char w[160];
+            snprintf(w, sizeof w, "A D, 20 words, answered on clock %d: %d cycles, two a word", lat, ad);
+            ck(w, ad >= 40 && ad <= 44);
+            snprintf(w, sizeof w, "and the sequence is never silent on a slot (%d silent)", sil);
+            ck(w, sil <= 2);
+            int abcd = run_blit(0x0FF0, 20, lat, &sil, &wo);
+            snprintf(w, sizeof w, "A B C D, 20 words, answered on clock %d: %d cycles, four a word", lat, abcd);
+            ck(w, abcd >= 80 && abcd <= 84);
+            int acd = run_blit(0x0BF0, 20, lat, &sil, &wo);
+            snprintf(w, sizeof w, "A C D, 20 words, answered on clock %d: %d cycles, three a word", lat, acd);
+            ck(w, acd >= 60 && acd <= 64);
+        }
+        // On the seventh clock the request for the next word cannot be up by
+        // the next colour clock whatever the sequencer does, and the blit
+        // loses that slot -- but it is the blitter's, and `want` says so.
+        {
+            int ad7 = run_blit(0x09F0, 20, 7, &sil, &wo);
+            char w[200];
+            snprintf(w, sizeof w, "A D, answered on clock 7: %d cycles; no slot is silent (%d), %d are held by want", ad7, sil, wo);
+            ck(w, sil <= 2 && wo >= 15 && ad7 <= 84);
+        }
+        // D only is one bus cycle and one idle cycle: the idle ones are the
+        // CPU's, and `want` must not claim them.
+        int d = run_blit(0x01F0, 20, 6, &sil, &wo);
+        printf("       D only: %d cycles, %d silent slots, %d held by want\n", d, sil, wo);
+        ck("D only: its idle cycles (the first word's D slot and the padding) are not claimed by want", sil >= 21);
+        ck("D only takes two cycles a word", d >= 40 && d <= 44);
+        // And with the memory answering at once nothing changes.
+        int ad0 = run_blit(0x09F0, 20, 0, &sil, &wo);
+        ck("A D with a memory that answers at once is still two a word", ad0 >= 40 && ad0 <= 44);
+    }
+
+}
+
+int main(int argc, char **argv) {
+    Verilated::commandArgs(argc, argv);
+    top = new Vagnus_blitter;
+    for (int pass = 0; pass < 2; pass++) {
+        pass_slot = pass ? 8 : 0;
+        pass_lat  = pass ? 6 : 0;
+        if (pass) printf("\n==== the same again: a colour clock of eight clocks, a memory that answers on the sixth ====\n\n");
+        all_tests();
+    }
     printf("\n%s: %d failure(s)\n", fails ? "FAILED" : "passed", fails);
     delete top;
     return fails ? 1 : 0;

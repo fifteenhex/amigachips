@@ -83,7 +83,7 @@ static void reset_chip() {
     // word is what every OCS and ECS part does and what an AGA part
     // does until FMODE says otherwise.
     top->bpl_words = 1; top->bpl_start = 0;
-    top->blt_busy = 0; top->blt_zero = 0;
+    top->blt_busy = 0; top->blt_zero = 0; top->blt_want = 0;
     clk1(false); clk1(false);
     top->rst = 0; clk1(false);
 }
@@ -576,6 +576,49 @@ int main(int argc, char **argv) {
     for (int h = 0; h < 60; h += 2) { at(h); if (top->cpu_ack) cpu_got++; clk1(true); }
     ck("with BLTPRI clear the CPU gets some cycles", cpu_got > 0);
     ck("but the blitter still gets most of them", cpu_got < 30 / 2);
+
+    // ---- THE BLITTER'S OWN SLOT --------------------------------------------
+    //
+    // `blt_want` says the blitter is in the middle of its sequence and will
+    // ask for the next cycle at once, but is not asking THIS colour clock:
+    // its memory answered the last cycle late in the slot. The slot is the
+    // blitter's and not the CPU's, BLTPRI or not -- the real chip asks on
+    // every colour clock of a blit -- except that a CPU refused three in a
+    // row with BLTPRI clear still gets one. Elfmania set BLTPRI to make its
+    // CPU wait for a blit and then wrote the next blit's registers into the
+    // middle of this one.
+    printf("\nthe blitter's own slot\n");
+    reset_chip();
+    wr(A_DMACON, SET | DMAEN | BLTEN | BLTPRI);
+    top->blt_req = 0; top->blt_want = 1; top->cpu_req = 1;
+    cpu_got = 0;
+    for (int h = 0; h < 60; h += 2) { at(h); if (top->cpu_ack) cpu_got++; clk1(true); }
+    ckint("BLTPRI set: a slot the blitter wants but has not asked for is not the CPU's", cpu_got, 0);
+    cpu_got = 0;
+    for (int h = 0; h < 60; h += 2) { at(h); if (top->blt_ack || top->cop_ack || top->bpl_ack) cpu_got++; clk1(true); }
+    ckint("and it is not granted to anyone else either", cpu_got, 0);
+
+    reset_chip();
+    wr(A_DMACON, SET | DMAEN | BLTEN);   // BLTPRI clear
+    top->blt_req = 0; top->blt_want = 1; top->cpu_req = 1;
+    cpu_got = 0;
+    for (int h = 0; h < 60; h += 2) { at(h); if (top->cpu_ack) cpu_got++; clk1(true); }
+    ck("BLTPRI clear: the CPU still gets one slot in four", cpu_got >= 6 && cpu_got <= 9);
+
+    reset_chip();
+    wr(A_DMACON, SET | DMAEN | BLTPRI);  // BLTEN clear: the blitter is off
+    top->blt_req = 0; top->blt_want = 1; top->cpu_req = 1;
+    cpu_got = 0;
+    for (int h = 0; h < 60; h += 2) { at(h); if (top->cpu_ack) cpu_got++; clk1(true); }
+    ckint("a blitter that is switched off holds nothing", cpu_got, 30);
+
+    reset_chip();
+    wr(A_DMACON, SET | DMAEN | BLTEN | BLTPRI);
+    top->blt_req = 0; top->blt_want = 0; top->cpu_req = 1;
+    cpu_got = 0;
+    for (int h = 0; h < 60; h += 2) { at(h); if (top->cpu_ack) cpu_got++; clk1(true); }
+    ckint("a blitter that is idle in its sequence (not wanting) leaves the slots to the CPU", cpu_got, 30);
+    top->blt_want = 0; top->cpu_req = 0;
 
     printf("\nreset\n");
     reset_chip();

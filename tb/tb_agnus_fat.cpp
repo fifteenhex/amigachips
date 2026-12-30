@@ -71,8 +71,12 @@ static int prev_addr;
 static int prev_ras = 1, prev_cas = 1;
 static bool cycle_done;
 
+static int cpu_slots;   // colour clocks the CPU was granted (see the blit test)
+static int pre_overruns; // overruns as hardware sees them: before the clock edge
 static void clk1(bool cck) {
     top->cck = cck; top->eval();
+    if (cck && top->cpu_ack) cpu_slots++;
+    if (cck && top->mem_overrun) pre_overruns++;
     top->clk = 0; top->eval();
     top->clk = 1; top->eval();
     // The row is on the pins while /RAS is still high; the column once
@@ -396,6 +400,74 @@ int main(int argc, char **argv) {
     vertb_count = 0;
     colour(227 * 313);
     ck("a frame still produces a vertical blank", vertb_count > 0);
+
+    // ---- BLTPRI, THROUGH THE REAL MEMORY ---------------------------------------
+    //
+    // Fat Agnus's DRAM controller answers a cycle on the sixth clock of the
+    // eight, so a blitter that asked for its next cycle only AFTER the
+    // answer missed the next colour clock, and the slot went to the CPU
+    // whatever BLTPRI said. Elfmania (smol68k's A3000) sets BLTPRI so that
+    // the CPU's next chip RAM read waits for the blit it just started, and
+    // the CPU went straight through, writing the next blit's registers into
+    // the middle of this one: bobs drawn from half-written pointers, and a
+    // copper list written over. So: with a blit running and the CPU asking
+    // every slot, BLTPRI keeps it out, five planes or none; with BLTPRI
+    // clear it still gets a slot in four; and an A to D blit takes two
+    // colour clocks a word, not three.
+    printf("\nBLTPRI keeps the CPU out of a blit, through the DRAM controller\n");
+    {
+        // THE OVERRUN COUNT BELOW IS SAMPLED AFTER THE EDGE, which is right
+        // for a client whose request is a pulse and wrong for the blitter,
+        // whose request stays up until the answer: it sees its own grant
+        // and the memory's latch of it together. So the blitter's runs are
+        // not counted there, and counted before the edge instead -- which
+        // is where the hardware evaluates grant against busy.
+        int overruns_before = overruns;
+        pre_overruns = 0;
+        auto blit = [](bool nasty, int planes, bool cpu, int *slots) {
+            reset_chip();
+            wr(A_DMACON, SET | DMAEN | BPLEN | 0x40 | (nasty ? 0x400 : 0));
+            wr(A_DIWSTRT, 0x2C81); wr(A_DIWSTOP, 0xF4C1);
+            wr(A_DDFSTRT, 0x0038); wr(A_DDFSTOP, 0x00D0);
+            wr(A_BPLCON0, (uint16_t)((planes << 12) | 0x200));
+            colour(227 * 0x40);                       // into the display
+            wr(0x040 >> 1, 0x09F0); wr(0x042 >> 1, 0);
+            wr(0x044 >> 1, 0xFFFF); wr(0x046 >> 1, 0xFFFF);
+            wr(0x050 >> 1, 0); wr(0x052 >> 1, 0x0800);
+            wr(0x054 >> 1, 0); wr(0x056 >> 1, 0x1000);
+            wr(0x064 >> 1, 0); wr(0x066 >> 1, 0);
+            top->cpu_req = cpu ? 1 : 0;
+            cpu_slots = 0;
+            wr(0x058 >> 1, (3 << 6) | 20);            // 3 lines of 20 words
+            int n = 0;
+            for (; n < 4000; n++) {
+                colour();
+                top->cpu_addr = A_DMACONR; top->eval();
+                bool busy = (top->dout >> 14) & 1;
+                top->cpu_addr = 0; top->eval();
+                if (!busy) break;
+            }
+            top->cpu_req = 0;
+            *slots = cpu_slots;
+            return n;
+        };
+        int sl;
+        int t0 = blit(true, 0, false, &sl);
+        printf("       60 words, no display, BLTPRI: %d colour clocks\n", t0);
+        ck("an A to D blit takes two colour clocks a word, not three", t0 >= 120 && t0 <= 135);
+        for (int planes = 0; planes <= 5; planes += (planes == 0 ? 3 : 1)) {
+            int n = blit(true, planes, true, &sl);
+            char w[120];
+            snprintf(w, sizeof w, "BLTPRI, %d planes: the CPU is refused every slot of a %d-clock blit (got %d)", planes, n, sl);
+            ck(w, sl <= 1);
+        }
+        int n = blit(false, 3, true, &sl);
+        char w[120];
+        snprintf(w, sizeof w, "BLTPRI clear, 3 planes: the CPU gets a slot in four, %d of %d", sl, n);
+        ck(w, sl >= n / 5 && sl <= n / 3);
+        ckx("and no slot was granted while the memory was still busy with the last", pre_overruns, 0);
+        overruns = overruns_before;
+    }
 
     // And nothing was lost along the way: a slot granted while the
     // memory was still busy loses a fetch, and the whole run is

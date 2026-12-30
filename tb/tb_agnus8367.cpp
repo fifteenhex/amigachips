@@ -641,6 +641,80 @@ int main(int argc, char **argv) {
         ckx("six take half: a MOVE every eight colour clocks", six, 17);
     }
 
+    // ---- BLTPRI AND A MEMORY THAT ANSWERS LATE --------------------------------
+    //
+    // Everything above answers a memory cycle in the clock it was granted.
+    // Fat Agnus's DRAM answers on the sixth clock of the eight and an
+    // access that has to wait a clock longer than that leaves the blitter,
+    // for a colour clock, with nothing to ask for. The slot must still not
+    // be the CPU's while BLTPRI is set: Elfmania waits for a blit by
+    // setting BLTPRI and reading chip RAM. (`blt_want`, agnus_blitter.sv.)
+    printf("\nBLTPRI with a memory that answers on the seventh clock\n");
+    {
+        int lat = 7, cnt = -1, cpu_n = 0;
+        auto clk8 = [&](bool cck) {
+            top->cck = cck; top->eval();
+            if (cck && top->cpu_ack) cpu_n++;
+            bool ack = false;
+            if (top->mem_req) {
+                if (cnt < 0) cnt = lat;
+                if (cnt == 0) {
+                    if (top->mem_wr) ram[top->mem_addr & 0x1FFF] = top->mem_dout;
+                    else             top->mem_din = ram[top->mem_addr & 0x1FFF];
+                    ack = true; cnt = -1;
+                } else cnt--;
+            }
+            top->mem_ack = ack; top->eval();
+            top->clk = 0; top->eval();
+            top->clk = 1; top->eval();
+            top->cck = 0; top->mem_ack = 0; top->eval();
+        };
+        auto colour8 = [&](int n) {
+            for (int i = 0; i < n; i++) { clk8(true); for (int j = 1; j < 8; j++) clk8(false); }
+        };
+        auto blit = [&](bool nasty, int planes, int l, int *slots) {
+            reset_chip();
+            lat = l; cnt = -1;
+            wr(A_DMACON, SET | DMAEN | BPLEN | 0x40 | (nasty ? 0x400 : 0));
+            wr(A_DIWSTRT, 0x2C81); wr(A_DIWSTOP, 0xF4C1);
+            wr(A_DDFSTRT, 0x0038); wr(A_DDFSTOP, 0x00D0);
+            wr(A_BPLCON0, (uint16_t)((planes << 12) | 0x200));
+            colour8(227 * 0x40);
+            wr(0x040 >> 1, 0x09F0); wr(0x042 >> 1, 0);
+            wr(0x044 >> 1, 0xFFFF); wr(0x046 >> 1, 0xFFFF);
+            wr(0x050 >> 1, 0); wr(0x052 >> 1, 0x0800);
+            wr(0x054 >> 1, 0); wr(0x056 >> 1, 0x1000);
+            wr(0x064 >> 1, 0); wr(0x066 >> 1, 0);
+            top->cpu_req = 1;
+            cpu_n = 0;
+            wr(0x058 >> 1, (3 << 6) | 20);
+            int n = 0;
+            for (; n < 4000; n++) {
+                colour8(1);
+                top->cpu_addr = A_DMACONR; top->eval();
+                bool busy = (top->dout >> 14) & 1;
+                top->cpu_addr = 0; top->eval();
+                if (!busy) break;
+            }
+            top->cpu_req = 0;
+            *slots = cpu_n;
+            return n;
+        };
+        int sl;
+        int n = blit(true, 0, 7, &sl);
+        char w[160];
+        snprintf(w, sizeof w, "BLTPRI, no display, answered on clock 7: the CPU gets %d of %d slots", sl, n);
+        ck(w, sl <= 2);
+        n = blit(true, 5, 7, &sl);
+        snprintf(w, sizeof w, "BLTPRI, five planes, answered on clock 7: the CPU gets %d of %d slots", sl, n);
+        ck(w, sl <= 2);
+        n = blit(false, 0, 7, &sl);
+        snprintf(w, sizeof w, "BLTPRI clear: the CPU still gets a slot in four (%d of %d)", sl, n);
+        ck(w, sl >= n / 6 && sl <= n / 3);
+        n = blit(true, 0, 5, &sl);
+        ck("answered on clock 5 the blit is two colour clocks a word", n >= 120 && n <= 135);
+    }
+
     printf("\n%s: %d failure(s)\n", fails ? "FAILED" : "passed", fails);
     delete top;
     return fails ? 1 : 0;

@@ -81,6 +81,11 @@ module agnus_blitter #(
     input  var logic [15:0]  dma_din,
     input  var logic         dma_ack,
 
+    // This clock the sequencer is BETWEEN two bus cycles of a block blit
+    // and will ask for the next at once: a slot now is the blitter's. The
+    // allocator keeps the CPU out of a slot the blitter wants but has not
+    // asked for yet (agnus_dma.sv, "blt_want"; the WANT note below).
+    output var logic         want,
     output var logic         busy,        // DMACONR BBUSY
     output var logic         zero,        // DMACONR BZERO
     output var logic         irq          // the BLIT interrupt
@@ -358,6 +363,17 @@ module agnus_blitter #(
     end
     logic [15:0] line_left;
     logic [11:0] word_left;
+    // The pointers as the LATCH state leaves them for the next word: the
+    // end-of-line modulo added on the last word of a line.
+    logic [20:1] a_next, b_next, c_next;
+    always_comb begin
+        a_next = ptr[2]; b_next = ptr[1]; c_next = ptr[0];
+        if (word_left <= 12'd1) begin
+            a_next = desc ? ptr[2] - mod_words(modl[2]) : ptr[2] + mod_words(modl[2]);
+            b_next = desc ? ptr[1] - mod_words(modl[1]) : ptr[1] + mod_words(modl[1]);
+            c_next = desc ? ptr[0] - mod_words(modl[0]) : ptr[0] + mod_words(modl[0]);
+        end
+    end
     logic [15:0] a_in, b_in, c_in;
     logic        any_nonzero;
 
@@ -665,7 +681,23 @@ module agnus_blitter #(
                     end else begin
                         word_left <= word_left - 12'd1;
                     end
-                    state <= ST_PAD;
+                    // NO IDLE CYCLE TO PAD AND ANOTHER WORD TO FETCH: the
+                    // first read of the next word is asked for on THIS
+                    // edge, not three clocks on (PAD, then the state, then
+                    // the request). The memory under the ECS Agnus
+                    // answers a cycle on the sixth clock of the eight, so
+                    // a request three clocks later misses the next colour
+                    // clock and the blitter lost every third slot: an A to
+                    // D blit ran at three colour clocks a word against the
+                    // chip's two (D only, with its own idle cycle, was
+                    // right at two). See `want` below for the rest.
+                    if (pad_cycles == 2'd0 && !(word_left <= 12'd1 && line_left <= 16'd1)) begin
+                        state    <= rd_first;
+                        dma_wr   <= 1'b0;
+                        dma_req  <= 1'b1;
+                        dma_addr <= usea ? a_next : useb ? b_next : c_next;
+                    end else
+                        state <= ST_PAD;
                 end
 
                 ST_PAD: begin
@@ -810,6 +842,35 @@ module agnus_blitter #(
                         ptr[ptr_ch][15:1]  <= din[15:1];
                 end
             end
+        end
+    end
+
+    // ---- WANT: the slots between two bus cycles of a blit -------------------
+    //
+    // A cycle is requested, granted on a colour clock, and answered some
+    // master clocks later by the memory; the next one is requested after
+    // that answer. With a memory that answers late in the slot (the DRAM
+    // controller under the ECS Agnus does: its data comes back on the last
+    // or last but one clock of the eight) the request for the NEXT cycle
+    // is not up when the next colour clock arrives, and for that clock the
+    // blitter is silent -- which the allocator gives to the CPU, BLTPRI or
+    // not. The real blitter asks for a slot on every colour clock of its
+    // sequence. `want` says "I am in my sequence and will ask at once", so
+    // the allocator can keep that slot from the CPU (agnus_dma.sv).
+    // It is NOT set where the sequence itself has an idle cycle -- the
+    // first word's D slot, the HRM's padding, line mode's free cycles --
+    // which stay the CPU's.
+    always_comb begin
+        want = 1'b0;
+        if (busy && !line) begin
+            unique case (state)
+                ST_RD_A, ST_RD_B, ST_RD_C: want = 1'b1;
+                ST_DSLOT:  want = used ? d_pend_v : 1'b1;
+                ST_LATCH:  want = (pad_cycles == 2'd0);
+                ST_PAD:    want = (pad_left == 2'd0);
+                ST_FINAL:  want = d_pend_v;
+                default:   want = 1'b0;
+            endcase
         end
     end
 

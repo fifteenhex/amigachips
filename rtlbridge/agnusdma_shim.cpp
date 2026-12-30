@@ -385,6 +385,7 @@ AmigaChipsAgnusDma *amigachips_agnusdma_new(const AmigaChipsAgnusDmaOps *ops,
     a->slots->bpl_req = 0;
     a->slots->cop_req = 0;
     a->slots->blt_req = 0;
+    a->slots->blt_want = 0;   // the host drives the blitter through its own C model
     a->slots->cpu_req = 0;
     a->slots->blt_busy = 0;
     a->slots->blt_zero = 0;

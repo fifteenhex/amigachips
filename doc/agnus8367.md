@@ -22,13 +22,13 @@ slows down when the display gets wide.
 | Block             | What it is                                                                                  | Status                                                                                           |
 | ----------------- | ------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
 | **Beam counters** | the two counters, sync and composite sync, VPOSR/VHPOSR, interlace, ERSY, the light pen     | **done** — 75 checks, 38 mutations, 314 cells / 42 flops                                         |
-| **DMA allocator** | DMACON and the time-slot arbitration                                                        | **done** — the manual's counts and priority order; 84 checks, 32 mutations, 249 cells / 13 flops |
+| **DMA allocator** | DMACON and the time-slot arbitration                                                        | **done** — the manual's counts and priority order; 89 checks, 35 mutations, 249 cells / 13 flops |
 | **Bitplane DMA**  | pointers, modulos, the display and fetch windows and their hardware limits                  | **done** — 69 checks, 29 mutations, 2150 cells / 208 flops; AGA build 25 checks, 13 mutations    |
 | **Pointer DMA**   | sprite, audio and disk pointers                                                             | **done** — 27 checks, 10 mutations, 1189 cells / 340 flops                                       |
 | **Sprite DMA**    | the sprite lists: the vertical comparison, the fetch width and the writes to Denise         | **done** — 49 checks, 29 mutations, 1403 cells / 223 flops                                       |
 | **Copper**        | MOVE, WAIT, SKIP; CDANG and BFD                                                             | **done** — 36 checks, 14 mutations, 509 cells / 143 flops                                        |
-| **Blitter**       | 3 sources, any boolean function, shifts, masks, modulos, fill, line, the ECS size registers | **done** — 91 checks, 53 mutations                                                               |
-| **the chip**      | `agnus8367.sv`                                                                              | **done** — 36 checks, 32 mutations, 10559 cells / 1467 flops                                     |
+| **Blitter**       | 3 sources, any boolean function, shifts, masks, modulos, fill, line, the ECS size registers | **done** — 108 checks run twice, 63 mutations                                                    |
+| **the chip**      | `agnus8367.sv`                                                                              | **done** — 50 checks, 41 mutations, 10559 cells / 1467 flops                                     |
 
 ## The numbers that fall out of the frame rate
 
@@ -166,6 +166,29 @@ unreachable by any test.
 **BLITHOG** (DMACON bit 10, "blitter nasty"): set, and the blitter keeps
 every available cycle; clear, and it releases one once the CPU has been
 denied three in a row.
+
+**"Every available cycle" includes the one between two of its own.** The
+blitter asks for a slot, is granted it on a colour clock, and asks for the
+next once the memory has answered. The DRAM controller under the ECS Agnus
+answers on the sixth clock of the eight, so a request that went up three
+clocks after the answer (the sequencer's LATCH and PAD states, then the
+read's own) missed the next colour clock, and for that clock the blitter was
+silent and the CPU was granted it -- BLTPRI or not. Elfmania sets BLTPRI
+and reads chip RAM so that its CPU waits for the blit it has just started;
+the CPU went straight through and wrote the next blit's BLTCON0, BLTAPT,
+BLTDPT and BLTSIZE into the middle of this one (bobs from half-written
+pointers, a copper list overwritten, a game that stops getting its
+interrupts). Found on 30 Dec 2026 on the smol68k A3000 (`tb_a3kcard` with a
+ROM that replays the game's two back-to-back A to D blits: 18 of 18 right
+after, 0 of 18 before). Two changes, both in the blitter and the allocator:
+the sequencer now asks for the next word's first cycle on the edge that
+latches the last (an A to D blit takes two colour clocks a word through the
+DRAM controller, as it does through an ideal memory and on the real chip,
+where it was three), and `blt_want` -- "I am between two bus cycles of my
+sequence" -- keeps a slot it has not yet asked for from the CPU, so a memory
+that answers on the seventh clock still cannot let the CPU in. The
+blitter's own idle cycles (the first word's D slot, the HRM's padding, line
+mode's free cycles) are not claimed and stay the CPU's.
 
 **Memory refresh takes its slots whatever DMACON says** — the DRAM needs
 them even with every DMA channel disabled. Beyond reserving the slots
