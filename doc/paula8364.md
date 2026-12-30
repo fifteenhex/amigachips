@@ -338,6 +338,12 @@ bare byte and work — and would then disagree with the real chip for
 every program that appends the stop bit properly. The testbench sends
 both ways and requires the frames to differ.
 
+**A frame is ten bit times for a nine-bit SERDAT.** A start bit, then the
+word shifted out until it reads zero: TSRE sets when the highest set bit
+(the stop bit) has been sent, not a bit time later. A real A4000 measures
+10.1 bit times start-to-TSRE for `$100 | byte` (acct `uart.frame`); the
+core used to spend one more bit on the empty register.
+
 RBF comes from the interrupt controller, not from here: it is INTREQ
 bit 11, which is why `paula_int` exports `rbf_mirror`. The flag is
 cleared by clearing the interrupt, not by reading SERDATR.

@@ -253,7 +253,10 @@ The shifters keep running there — the data is already in flight — so
 this is a gate on the way out of the priority resolver, not a reset.
 Sprites have a separate enable because ECS Super Denise can let them
 into the border on their own (BRDSPRT); on an 8362 both follow the
-window.
+window. BRDSPRT shows sprites in the border but they do **not collide**
+there: a real A4000 gives no sprite-sprite collision outside the window
+with BRDSPRT set (acct `diw.brdsprt.on`, CLXDAT `$8001`), so the
+collision detector only sees what is inside the window.
 
 ## The colour burst
 
