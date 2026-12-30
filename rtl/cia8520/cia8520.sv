@@ -48,7 +48,9 @@
 
 `default_nettype none
 
-module cia8520 (
+module cia8520 #(
+    parameter bit TOD_LATCH = 1'b1     // see cia8520_tod.sv
+) (
     input  var logic       clk,
     input  var logic       rst,       // synchronous, active high
 
@@ -179,7 +181,7 @@ module cia8520 (
     logic [23:0] tod_read;
     logic        alrm_irq;
 
-    cia8520_tod u_tod_cnt (
+    cia8520_tod #(.TOD_LATCH(TOD_LATCH)) u_tod_cnt (
         .clk(clk), .rst(rst),
         .wr_lo(wr_tdlo), .wr_mid(wr_tdmid), .wr_hi(wr_tdhi),
         .rd_lo(rd_tdlo), .rd_hi(rd_tdhi), .rd_hi_sel(rd_tdhi_sel),

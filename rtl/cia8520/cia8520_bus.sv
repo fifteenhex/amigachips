@@ -37,7 +37,8 @@ module cia8520_bus #(
     // At 100 MHz, 16 is 160 ns -- long enough to reject a glitch, short
     // enough that the chip is in reset well before the CPU's first
     // access.
-    parameter int RESET_FILTER = 16
+    parameter int RESET_FILTER = 16,
+    parameter bit TOD_LATCH = 1'b1     // see cia8520_tod.sv
 ) (
     input  var logic       clk,       // the FPGA's clock, any frequency
                                       // well above E
@@ -174,7 +175,7 @@ module cia8520_bus #(
     // the bus a cycle too long would fight Agnus.
     assign d_oe = sel & rw_meta2;
 
-    cia8520 u_cia (
+    cia8520 #(.TOD_LATCH(TOD_LATCH)) u_cia (
         .clk      (clk),
         .rst      (rst),
         .phi2_en  (e_fall),     // the chip advances once per E period

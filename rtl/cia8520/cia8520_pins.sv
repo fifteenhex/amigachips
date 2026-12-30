@@ -97,7 +97,8 @@ module cia8520_pins #(
     // Pads whose die type this project has not confirmed. Both default
     // to the choice that cannot drive against an external source.
     parameter bit CNT_OPEN_COLLECTOR = 1'b1,
-    parameter bit PB_LOW_OPEN_COLLECTOR = 1'b0
+    parameter bit PB_LOW_OPEN_COLLECTOR = 1'b0,
+    parameter bit TOD_LATCH = 1'b1     // see cia8520_tod.sv
 ) (
     input  var  logic       clk,      // the FPGA's clock
 
@@ -123,7 +124,8 @@ module cia8520_pins #(
     logic       d_oe, sp_pull, cnt_out, cnt_oe, pc_pull, irq_pull;
 
     cia8520_bus #(
-        .RESET_FILTER (RESET_FILTER)
+        .RESET_FILTER (RESET_FILTER),
+        .TOD_LATCH    (TOD_LATCH)
     ) u_bus (
         .clk      (clk),
         .e_clk    (e_clk),

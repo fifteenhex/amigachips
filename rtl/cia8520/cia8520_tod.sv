@@ -25,7 +25,15 @@
 
 `default_nettype none
 
-module cia8520_tod (
+module cia8520_tod #(
+    // THE READ LATCH. The datasheet freezes TODMID and TODLO when TODHI is
+    // read, until TODLO is. A real A4000's CIA-B does not: TODHI, ten
+    // lines, TODLO reads the live count (acct cia.b.todlatch, three runs
+    // of three variants, 11 counts on from the TODHI read, never 0 or 1).
+    // 1 is the datasheet (and every unit test of the core); the A3000 and
+    // A4000 builds set 0.
+    parameter bit TOD_LATCH = 1'b1
+) (
     input  var logic        clk,
     input  var logic        rst,        // synchronous, active high
 
@@ -60,7 +68,7 @@ module cia8520_tod (
     always_ff @(posedge clk) begin
         if (rst) begin
             hold <= 1'b0;
-        end else if (rd_hi) begin
+        end else if (rd_hi && TOD_LATCH) begin
             hold <= 1'b1;
         end else if (rd_lo) begin
             hold <= 1'b0;

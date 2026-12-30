@@ -459,9 +459,21 @@ int main(int argc, char **argv) {
     uint8_t frozen_lo_before = 2;
     for (int i = 0; i < 4; i++) tod_tick();   // counter moves on, read is frozen
     ck8("the frozen high byte", frozen_hi, 0x00);
+#ifdef CIA_NOLATCH
+    // TOD_LATCH=0, a real A4000's CIA-B (acct cia.b.todlatch): TODHI
+    // freezes nothing, the other bytes read the live count.
+    (void)frozen_lo_before;
+    ck8("no latch: the middle byte is live", rd(TODMID), 0x00);
+    ck8("no latch: the low byte is live", rd(TODLO), 0x06);
+    tod_tick();
+    (void)rd(TODHI);
+    tod_tick(); tod_tick();
+    ck8("no latch: TODLO after TODHI and two ticks is live", rd(TODLO), 0x09);
+#else
     ck8("the low byte is frozen too", rd(TODMID), 0x00);
     ck8("the frozen low byte is from the freezing read", rd(TODLO), frozen_lo_before);
     ck8("after the low byte read the live value is back", rd(TODLO), 0x06);
+#endif
 
     // ---- the alarm ------------------------------------------------------
     printf("\nTOD alarm\n");

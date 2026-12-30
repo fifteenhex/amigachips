@@ -37,7 +37,7 @@ COMMON := rtl/common/ac_edge.sv
 # Verilator cannot model honestly. They are covered by lint (LINT_TOPS
 # below) and by synthesis.
 
-BLOCKS := cia8520 cia8520_bus gary5719 \
+BLOCKS := cia8520 cia8520_nolatch cia8520_bus gary5719 \
           paula_int paula_audio paula_audio_fast paula_pots paula_uart paula_floppy \
           paula_dmal \
           paula8364 paula_precomp \
@@ -68,6 +68,10 @@ CIA_CORE := rtl/cia8520/cia8520.sv \
 
 SRC_cia8520     := $(COMMON) $(CIA_CORE)
 SRC_cia8520_bus := $(COMMON) $(CIA_CORE) rtl/cia8520/cia8520_bus.sv
+# The core again with no TOD read latch (TOD_LATCH=0, a real A4000's CIA-B).
+SRC_cia8520_nolatch := $(SRC_cia8520)
+TOP_cia8520_nolatch := cia8520
+GFLAGS_cia8520_nolatch := -GTOD_LATCH=0
 SRC_gary5719    := rtl/gary5719/gary5719.sv
 SRC_paula_int   := rtl/paula8364/paula_int.sv
 SRC_paula_audio := rtl/paula8364/paula_audio.sv \
