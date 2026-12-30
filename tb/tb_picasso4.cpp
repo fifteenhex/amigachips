@@ -195,6 +195,24 @@ static void test_windows() {
     wb(BASE + 0x406, 0x01);
     ck("+406h: data out 0 reads in bit 7 as 0, clock out 1 in bit 2", rb(BASE + 0x406) & 0x87, 0x05);
     ck("+408h: no interrupt pending", rb(BASE + 0x408) & 0x80, 0);
+    // the monitor switch: +404h bit 0 (1 = the Amiga passes through) and CR51[3] (video capture)
+    ck("monitor switch: +404h resets to 01h", m->mon_flifi, 0x01);
+    ck("monitor switch: CR51 resets 0, so the card is selected", m->mon_rtg, 1);
+    wb(IO + 0x3c2, 0x01);                                   // colour: the CRTC is at 3D4h
+    wcr(0x51, 0x09);
+    ck("monitor switch: +404h 01h and CR51 09h: pass-through", m->mon_rtg, 0);
+    wb(BASE + 0x404, 0x00);
+    ck("monitor switch: a write at +404h shows on mon_flifi", m->mon_flifi, 0x00);
+    ck("monitor switch: +404h bit 0 clear selects the card", m->mon_rtg, 1);
+    wb(BASE + 0x404, 0x03);
+    ck("monitor switch: +404h 03h", m->mon_flifi, 0x03);
+    ck("monitor switch: ...passes through again", m->mon_rtg, 0);
+    wb(BASE + 0x405, 0x00);
+    ck("monitor switch: +405h is not the switch", m->mon_flifi, 0x03);
+    wcr(0x51, 0x01);
+    ck("monitor switch: CR51[3] clear selects the card whatever +404h says", m->mon_rtg, 1);
+    wcr(0x51, 0x00);
+    wb(BASE + 0x404, 0x01);
     memset(&vram[0x18000], 0xaa, 8);                       // what the MMIO window would show if it were open
     ck("+200000h without bank[2] is a register area reading 0", rl(BASE + 0x200000), 0);
     // the PCI configuration windows at 400000h

@@ -85,19 +85,19 @@ does is the first thing to watch with the image loaded.
 
 ## The windows (offsets from the board's base)
 
-| Offset range            | What                                                                                           | Lanes                  | Source       |
-| ----------------------- | ---------------------------------------------------------------------------------------------- | ---------------------- | ------------ |
-| +000000h                | the bank byte: bit 1 = registers instead of flash, bit 2 = the MMIO window, bit 7 = flash bank | byte                   | WinUAE       |
-| +000000h-3FFFFFh        | bank[1] = 0: the flash, byte at A is flash[A >> 1] (+10000h with bank[7]); writes program it   | each lane its own byte | WinUAE       |
-| +000404h                | bank[1] = 1: flicker-fixer control; reads 7Ch (revision 7, AGA type)                           | byte                   | WinUAE       |
-| +000406h                | its I2C: bit 0 clock out, 1 data out, 2 clock in, 7 data in, looped back                       | byte                   | WinUAE       |
-| +000408h                | bit 7: interrupt pending (the chip's INTR#)                                                    | byte                   | WinUAE       |
-| +200000h-207FFFh        | bank[2] = 1: the chip's B8000h-BFFFFh (memory-mapped BitBLT registers, the BC000h aperture)   | byte preserving        | WinUAE       |
-| +400800h-40083Fh        | the bridge's own PCI configuration dwords (stored, decode nothing)                             | dword: byte A is byte A ^ 3 | WinUAE  |
-| +401000h-40103Fh        | the chip's PCI configuration space                                                             | dword: byte A is byte A ^ 3 | WinUAE  |
-| +600000h-6003FFh        | the chip's I/O space, 3B0h-3DFh                                                                | byte preserving        | cirrusfb     |
-| +800000h-FFFFFFh        | the frame buffer again: apertures 0 and 1                                                      | the chip's apertures   | WinUAE       |
-| +1000000h-1FFFFFFh      | the chip's 16-Mbyte BAR0: aperture 0 at +0 (no swap), 1 at +400000h (within words), 2 at +800000h (within dwords), 3 at +C00000h | the chip's apertures | cirrusfb (+0), the TRM's apertures |
+| Offset range       | What                                                                                                                                                      | Lanes                       | Source                             |
+| ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------- | ---------------------------------- |
+| +000000h           | the bank byte: bit 1 = registers instead of flash, bit 2 = the MMIO window, bit 7 = flash bank                                                            | byte                        | WinUAE                             |
+| +000000h-3FFFFFh   | bank[1] = 0: the flash, byte at A is flash[A >> 1] (+10000h with bank[7]); writes program it                                                              | each lane its own byte      | WinUAE                             |
+| +000404h           | bank[1] = 1: flicker-fixer control; reads 7Ch (revision 7, AGA type); the byte written is exported (mon_flifi, mon_rtg: the monitor switch, with CR51[3]) | byte                        | WinUAE                             |
+| +000406h           | its I2C: bit 0 clock out, 1 data out, 2 clock in, 7 data in, looped back                                                                                  | byte                        | WinUAE                             |
+| +000408h           | bit 7: interrupt pending (the chip's INTR#)                                                                                                               | byte                        | WinUAE                             |
+| +200000h-207FFFh   | bank[2] = 1: the chip's B8000h-BFFFFh (memory-mapped BitBLT registers, the BC000h aperture)                                                               | byte preserving             | WinUAE                             |
+| +400800h-40083Fh   | the bridge's own PCI configuration dwords (stored, decode nothing)                                                                                        | dword: byte A is byte A ^ 3 | WinUAE                             |
+| +401000h-40103Fh   | the chip's PCI configuration space                                                                                                                        | dword: byte A is byte A ^ 3 | WinUAE                             |
+| +600000h-6003FFh   | the chip's I/O space, 3B0h-3DFh                                                                                                                           | byte preserving             | cirrusfb                           |
+| +800000h-FFFFFFh   | the frame buffer again: apertures 0 and 1                                                                                                                 | the chip's apertures        | WinUAE                             |
+| +1000000h-1FFFFFFh | the chip's 16-Mbyte BAR0: aperture 0 at +0 (no swap), 1 at +400000h (within words), 2 at +800000h (within dwords), 3 at +C00000h                          | the chip's apertures        | cirrusfb (+0), the TRM's apertures |
 
 **Byte preserving** means the byte the 68000 puts at address A is the
 byte the chip sees at PCI address A: `D31-D24` is PCI lane 0. So a long
@@ -260,10 +260,13 @@ routing). Place-and-route in the A4000 build is untested.
 
 ## Gaps
 
-* The flicker fixer: the Amiga's video in, the scan doubler, the
-  monitor switch (+404h bit 0 is stored; the chip's CR51, which the
-  P96 driver and cirrusfb write, is a video-capture register of the
-  chip's own that stores and does nothing).
+* The flicker fixer: the Amiga's video in and the scan doubler. The
+  monitor switch is exported but does nothing on its own: `mon_flifi`
+  is the byte last written to +404h, `mon_rtg` is 1 when +404h bit 0
+  or the chip's CR51[3] (video capture, which Picasso96 sets to pass
+  the Amiga through and cirrusfb clears) is clear -- WinUAE's rule,
+  unverified on a board. smol68k's host reads it to choose between
+  the Amiga's picture and the card's (docs/picasso4.md there).
 * The flash's command sequences (a write is a plain byte write).
 * Zorro II mode (products 15h-17h), the 64-Mbyte board.
 * The Paloma (video-in), Pablo (video-out) and Concierto (sound)

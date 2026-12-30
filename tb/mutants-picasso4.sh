@@ -122,4 +122,29 @@ mutate "the diag vector given while diag_valid is clear" $P '
 s = s.replace("6\x27h0A: er_byte = dv ? ER_DIAG[15:8] : 8\x27h00;", "6\x27h0A: er_byte = ER_DIAG[15:8];")
 '
 
+mutate "the monitor switch ignores +404h" $P '
+s = s.replace("assign mon_rtg   = !flifi[0] || !mir_crv[8*1 + 3];", "assign mon_rtg   = !mir_crv[8*1 + 3];")
+'
+mutate "the monitor switch ignores CR51[3]" $P '
+s = s.replace("assign mon_rtg   = !flifi[0] || !mir_crv[8*1 + 3];", "assign mon_rtg   = !flifi[0];")
+'
+mutate "the monitor switch has the wrong polarity on +404h" $P '
+s = s.replace("assign mon_rtg   = !flifi[0] || !mir_crv[8*1 + 3];", "assign mon_rtg   = flifi[0] || !mir_crv[8*1 + 3];")
+'
+mutate "the monitor switch reads CR50 for CR51" $P '
+s = s.replace("assign mon_rtg   = !flifi[0] || !mir_crv[8*1 + 3];", "assign mon_rtg   = !flifi[0] || !mir_crv[3];")
+'
+mutate "the monitor switch ties mon_flifi to zero" $P '
+s = s.replace("assign mon_flifi = flifi;", "assign mon_flifi = 8\x27h0;")
+'
+mutate "the monitor switch resets to 00h" $P '
+s = s.replace("flifi <= 8\x27h01;", "flifi <= 8\x27h00;")
+'
+mutate "a write to +405h lands in the monitor switch" $P '
+s = s.replace("if (off[21:2] == 20\x27h101 && z_be[3]) flifi <= z_wdata[31:24];", "if (off[21:2] == 20\x27h101 && (z_be[3] || z_be[2])) flifi <= z_be[3] ? z_wdata[31:24] : z_wdata[23:16];")
+'
+mutate "the CR5x mirror not wired" $P '
+s = s.replace(".mir_crv(mir_crv),", ".mir_crv(),")
+'
+
 mut_summary

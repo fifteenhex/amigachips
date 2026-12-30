@@ -107,13 +107,24 @@ module picasso4 #(
     output var logic [511:0] mir_cr,
     output var logic [255:0] mir_sr,
     output var logic [255:0] mir_ar,
+    output var logic [127:0] mir_crv,       // CR50-CR5F (CR51[3]: video capture on)
     output var logic [7:0]   mir_misc,
     output var logic [7:0]   mir_hdr,
     output var logic [7:0]   mir_pixmask,
     output var logic [10:0]  mir_cur_x,
     output var logic [10:0]  mir_cur_y,
     input  var logic [8:0]   mir_pal_a,
-    output var logic [17:0]  mir_pal_d
+    output var logic [17:0]  mir_pal_d,
+
+    // the monitor switch, for a host that chooses what to show: +404h bit 0
+    // is the flicker fixer control (1 = the Amiga's video passes through)
+    // and the chip's CR51[3] is video capture (set for the pass-through).
+    // The card's own picture is selected when either says so, as
+    // WinUAE's picassoiv_checkswitch decides (unverified on a board; what
+    // Picasso96 writes is 09h/01h to pass through and 00h/00h for the card,
+    // and cirrusfb writes only CR51 = 0).
+    output var logic [7:0]   mon_flifi,
+    output var logic         mon_rtg
 );
 
     // ---- AutoConfig (Zorro III Bus Specification; amigachips doc/zorro.md) --
@@ -187,7 +198,7 @@ module picasso4 #(
         .ddc_scl_in(1'b1), .ddc_sda_in(1'b1),
         .ddc_scl_pull(ddc_scl_pull), .ddc_sda_pull(ddc_sda_pull),
         .pci_bar0(pci_bar0), .pci_bar1(pci_bar1), .pci_mem_en(pci_mem_en), .pci_io_en(pci_io_en),
-        .scan_hold(scan_hold), .mir_cr(mir_cr), .mir_sr(mir_sr), .mir_ar(mir_ar),
+        .scan_hold(scan_hold), .mir_cr(mir_cr), .mir_sr(mir_sr), .mir_ar(mir_ar), .mir_crv(mir_crv),
         .mir_misc(mir_misc), .mir_hdr(mir_hdr), .mir_pixmask(mir_pixmask),
         .mir_cur_x(mir_cur_x), .mir_cur_y(mir_cur_y), .mir_pal_a(mir_pal_a), .mir_pal_d(mir_pal_d)
     );
@@ -426,8 +437,11 @@ module picasso4 #(
         i2c_rd = {i2c[1], 4'd0, i2c[0], i2c[1:0]};
     endfunction
 
+    assign mon_flifi = flifi;
+    assign mon_rtg   = !flifi[0] || !mir_crv[8*1 + 3];
+
     logic _unused;
-    assign _unused = &{1'b0, base_latch, flifi, pix_blank, ddc_scl_pull, ddc_sda_pull,
+    assign _unused = &{1'b0, base_latch, pix_blank, ddc_scl_pull, ddc_sda_pull,
                        pci_bar0, pci_bar1, pci_mem_en, pci_io_en, k_addr[1:0]};
 
 endmodule
