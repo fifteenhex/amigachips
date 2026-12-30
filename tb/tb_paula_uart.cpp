@@ -173,6 +173,22 @@ int main(int argc, char **argv) {
     ck16("and sets again when the frame is done",
          (uint16_t)(rd(A_SERDATR) & 0x1000), 0x1000);
 
+    // THE FRAME IS TEN BIT TIMES, not eleven: a start bit and the nine
+    // bits of SERDAT, the ninth being the stop bit software appended.
+    // TSRE sets when that last bit ends (a real A4000, acct uart.frame:
+    // 10.1 bit times; the shifter used to spend one more on an empty
+    // register).
+    reset_chip();
+    wr(A_SERDAT, 0x100 | 0x55);
+    colour(2);
+    colour(BITCLK * 9);
+    ck16("TSRE is still clear nine and a bit bit times in",
+         (uint16_t)(rd(A_SERDATR) & 0x1000), 0x0000);
+    colour(BITCLK);
+    ck16("and set ten and a bit bit times in",
+         (uint16_t)(rd(A_SERDATR) & 0x1000), 0x1000);
+    ck("the line is idle high then", top->txd);
+
     printf("\nthe break condition\n");
     reset_chip();
     ck("TXD is high at rest", top->txd);

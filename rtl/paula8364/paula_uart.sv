@@ -135,9 +135,14 @@ module paula_uart (
                     tx_cnt <= bitper;
                     if (tx_start_bit) begin
                         tx_start_bit <= 1'b0;
-                    end else if (tx_shift == 16'd0) begin
-                        // Empty: the stop bit software appended has been
-                        // sent and the line is back at rest.
+                    end else if (tx_shift[15:1] == 15'd0) begin
+                        // The bit that just went out was the last one:
+                        // the highest set bit, the stop bit software
+                        // appended (or no bit at all for a zero word).
+                        // The line is back at rest and TSRE sets with
+                        // that bit's end, not a bit time later: a real
+                        // A4000 sends start + nine bits of SERDAT in
+                        // 10.1 bit times (acct uart.frame).
                         tx_busy <= 1'b0;
                         tsre    <= 1'b1;
                     end else begin

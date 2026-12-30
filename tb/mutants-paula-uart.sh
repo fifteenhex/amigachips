@@ -125,4 +125,9 @@ mutate "a SERDAT write leaves TBE set" paula8364/paula_uart.sv '
 s = s.replace("            if (wr_dat) tbe <= 1\x27b0;", "")
 '
 
+mutate "TSRE waits a bit time on the empty shifter" paula8364/paula_uart.sv '
+s = s.replace("end else if (tx_shift[15:1] == 15\x27d0) begin",
+              "end else if (tx_shift == 16\x27d0) begin")
+'
+
 mut_summary
