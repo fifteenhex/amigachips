@@ -39,7 +39,7 @@ s = s.replace("    wire six_planes   = (bpu == 4\x27d6);",
 '
 
 mutate "sprites never reach the collision detector" denise8362/denise8362.sv '
-s = s.replace("        .spr_active(spr_active & {8{(win_pix & bpl_on) | brdsprt}}),",
+s = s.replace("        .spr_active(spr_active & {8{win_pix & bpl_on}}),",
               "        .spr_active(8\x27b0),")
 '
 
@@ -187,7 +187,7 @@ s = s.replace("        if (rst || line_start)               bpl_on <= 1\x27b0;",
 '
 
 mutate "hidden sprites still collide" denise8362/denise8362.sv '
-s = s.replace("        .spr_active(spr_active & {8{(win_pix & bpl_on) | brdsprt}}),",
+s = s.replace("        .spr_active(spr_active & {8{win_pix & bpl_on}}),",
               "        .spr_active(spr_active),")
 '
 

@@ -218,6 +218,30 @@ int main(int argc, char **argv) {
     ck16("and the playfield is still absent from the border",
          pixel(), 0x123);
 
+    // BRDSPRT SHOWS SPRITES IN THE BORDER BUT THEY DO NOT COLLIDE THERE
+    // (a real A4000, acct diw.brdsprt.on: CLXDAT $8001, no sprite
+    // collision, left of the window with BRDSPRT set).
+    printf("\nBRDSPRT: sprites in the border are seen and do not collide\n");
+    reset_chip();
+    simple_screen();
+    wr_color(17, 0x0789);
+    wr(A_BPLCON0, 0x1000 | ECSENA);
+    wr(A_BPLCON3, BRDSPRT);
+    wr(0x098 >> 1, 0x0000);              // CLXCON: sprites only
+    top->window = 0; top->eval();
+    top->hpos = 0x020; top->eval();
+    for (int off : {0x140, 0x150}) {     // sprites 0 and 2: pairs 0 and 1
+        wrb(off,     0x0020);
+        wrb(off + 2, 0x0000);
+        wrb(off + 6, 0x0000);
+        wrb(off + 4, 0xFFFF);
+    }
+    (void)pixel(); (void)pixel();       // the sprite pipeline fills
+    ck16("two sprites in the border: the pixel is the sprite's", pixel(), 0x0789);
+    ck16("and they do not collide there",
+         (uint16_t)(rd(0x00E >> 1) & 0x0200), 0x0000);
+    top->window = 1; top->eval();
+
     // ---- KILLEHB --------------------------------------------------------------
     printf("\nKILLEHB: the off switch EHB never had\n");
     reset_chip();

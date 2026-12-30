@@ -202,14 +202,16 @@ module denise8362 #(
         .clk(clk), .rst(rst),
         .addr(addr), .we(we), .din(din), .dout(dout_collision),
         .dout_oe(oe_collision),
-        // Only what is shown collides: bitplanes inside the window after
-        // the line's first BPL1DAT, sprites where they are not hidden
-        // (WinUAE counts bitplane collisions only under denise_hdiw and
-        // bpl1dat_trigger). A parked sprite over a hidden fetched word
-        // reported a hit.
+        // Only what is inside the window after the line's first BPL1DAT
+        // collides, bitplanes and sprites alike (WinUAE counts bitplane
+        // collisions only under denise_hdiw and bpl1dat_trigger). A
+        // parked sprite over a hidden fetched word reported a hit. BRDSPRT
+        // shows sprites in the border but does NOT make them collide
+        // there: a real A4000 (acct diw.brdsprt.on) gives no sprite
+        // collision left of the window with BRDSPRT set.
         .pix_en(pix_en),
         .planes(planes & {PLANES{win_pix & bpl_on}}),
-        .spr_active(spr_active & {8{(win_pix & bpl_on) | brdsprt}}),
+        .spr_active(spr_active & {8{win_pix & bpl_on}}),
         .dblpf(dblpf)
     );
 

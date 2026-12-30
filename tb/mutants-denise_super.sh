@@ -101,6 +101,11 @@ s = s.replace("        .pf_ena(win_pix & bpl_on), .spr_ena((win_pix & bpl_on) | 
               "        .pf_ena((win_pix & bpl_on) | brdsprt), .spr_ena((win_pix & bpl_on) | brdsprt),")
 '
 
+mutate "BRDSPRT lets sprites collide in the border" denise8362/denise8362.sv '
+s = s.replace("        .spr_active(spr_active & {8{win_pix & bpl_on}}),",
+              "        .spr_active(spr_active & {8{(win_pix & bpl_on) | brdsprt}}),")
+'
+
 mutate "BRDSPRT does nothing" denise8362/denise8362.sv '
 s = s.replace("        .pf_ena(win_pix & bpl_on), .spr_ena((win_pix & bpl_on) | brdsprt),",
               "        .pf_ena(win_pix & bpl_on), .spr_ena(win_pix & bpl_on),")
