@@ -45,11 +45,13 @@ module zorro_autoconfig #(
     parameter logic [7:0]  ER_FLAGS   = 8'h10,
     parameter logic [15:0] ER_MANUF   = 16'h0000,
     parameter logic [31:0] ER_SERIAL  = 32'h0,
+    parameter bit          SERIAL_DYN = 1'b0,     // the serial number is the `serial_dyn` input, not ER_SERIAL
     parameter logic [15:0] ER_DIAG    = 16'h0000
 ) (
     input  var logic        clk,
     input  var logic        rst,
     input  var logic        cfgin,          // /CFGIN, as a level: this board's turn
+    input  var logic [31:0] serial_dyn,     // the serial number when SERIAL_DYN (ignored otherwise)
     output var logic        cfgout,         // /CFGOUT, as a level: the next board's turn
 
     input  var logic        z_req,
@@ -65,17 +67,19 @@ module zorro_autoconfig #(
     output var logic        shutup,
     output var logic [15:0] base            // address bits 31:16 (Zorro II: 23:16 in [7:0])
 );
-    function automatic logic [7:0] er_byte(input logic [5:0] r);
+    wire [31:0] ser = SERIAL_DYN ? serial_dyn : ER_SERIAL;
+
+    function automatic logic [7:0] er_byte(input logic [5:0] r, input logic [31:0] sn);
         case (r)
             6'h00: er_byte = ER_TYPE;
             6'h01: er_byte = ER_PRODUCT;
             6'h02: er_byte = ER_FLAGS;
             6'h04: er_byte = ER_MANUF[15:8];
             6'h05: er_byte = ER_MANUF[7:0];
-            6'h06: er_byte = ER_SERIAL[31:24];
-            6'h07: er_byte = ER_SERIAL[23:16];
-            6'h08: er_byte = ER_SERIAL[15:8];
-            6'h09: er_byte = ER_SERIAL[7:0];
+            6'h06: er_byte = sn[31:24];
+            6'h07: er_byte = sn[23:16];
+            6'h08: er_byte = sn[15:8];
+            6'h09: er_byte = sn[7:0];
             6'h0A: er_byte = ER_DIAG[15:8];
             6'h0B: er_byte = ER_DIAG[7:0];
             default: er_byte = 8'h00;
@@ -85,13 +89,13 @@ module zorro_autoconfig #(
     // the byte at configuration offset `a` (address bits 8:0) as the bus
     // carries it: the register's nybble in bits 7:4, complemented but for
     // register 00
-    function automatic logic [7:0] cfg_byte(input logic [8:1] a);
+    function automatic logic [7:0] cfg_byte(input logic [8:1] a, input logic [31:0] sn);
         logic [5:0] r;
         logic       lo;
         logic [7:0] b, v;
         r  = a[7:2];
         lo = ZORRO3 ? a[8] : a[1];
-        b  = er_byte(r);
+        b  = er_byte(r, sn);
         v  = lo ? {b[3:0], 4'h0} : {b[7:4], 4'h0};
         if (!ZORRO3 && a[8]) v = 8'h00;           // Zorro II registers end at $7F
         cfg_byte = (r == 6'h00 && !(!ZORRO3 && a[8])) ? v : ~v;
@@ -103,7 +107,7 @@ module zorro_autoconfig #(
 
     always_comb
         for (int k = 0; k < 4; k++)
-            cfg_rd[8*k +: 8] = cfg_byte({z_addr[8:2], 1'((3 - k) >> 1)});
+            cfg_rd[8*k +: 8] = cfg_byte({z_addr[8:2], 1'((3 - k) >> 1)}, ser);
 
     assign cfgout = configured | shutup;
 

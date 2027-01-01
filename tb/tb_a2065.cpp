@@ -116,6 +116,7 @@ static void give_rx(int i) {
 int main(int argc, char **argv) {
     Verilated::commandArgs(argc, argv);
     m = new Va2065;
+    m->serial_in = 0x00123456;      // SERIAL_DYN builds take the serial number from here
     reset();
 
     printf("a2065: the configuration space (Zorro II)\n");
@@ -262,6 +263,28 @@ int main(int argc, char **argv) {
     ck("4Ch: /CFGOUT", m->cfgout, 1);
     ck("not configured", m->configured, 0);
     { bool sl; acc(0xE80000u, 1, false, 0, &sl); ck("the configuration space gone", sl, 0); }
+
+#ifdef A2065_DYN
+    // SERIAL_DYN (tb_a2065_dyn.cpp): the serial number is the host's input and nothing else.
+    // It is read when the configuration space is, so a new one after a reset is the new address.
+    printf("a2065: the serial number is serial_in (SERIAL_DYN)\n");
+    m->serial_in = 0x00ABCDEF;
+    reset();
+    ck("er_SerialNumber follows serial_in",
+       ((uint32_t)er(0x18) << 24) | (er(0x1C) << 16) | (er(0x20) << 8) | er(0x24), 0x00ABCDEF);
+    m->serial_in = 0x0068F065;
+    reset();
+    ck("...and again",
+       ((uint32_t)er(0x18) << 24) | (er(0x1C) << 16) | (er(0x20) << 8) | er(0x24), 0x0068F065);
+    ck("er_Manufacturer still 0202h", (er(0x10) << 8) | er(0x14), 0x0202);
+#else
+    // a fixed build: serial_in is not wired to anything
+    printf("a2065: serial_in is ignored without SERIAL_DYN\n");
+    m->serial_in = 0x00ABCDEF;
+    reset();
+    ck("er_SerialNumber is SERIAL",
+       ((uint32_t)er(0x18) << 24) | (er(0x1C) << 16) | (er(0x20) << 8) | er(0x24), 0x00123456);
+#endif
 
     printf("a2065: %d checks, %d failed\n", checks, fails);
     delete m;
