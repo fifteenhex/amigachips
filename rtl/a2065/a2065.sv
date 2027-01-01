@@ -38,10 +38,12 @@
 module a2065 #(
     parameter int unsigned CLK_HZ  = 83_333_333,
     parameter int unsigned TCLK_HZ = 10_000_000,
-    parameter logic [31:0] SERIAL  = 32'h0000_0001     // the Ethernet address's low 24 bits
+    parameter logic [31:0] SERIAL  = 32'h0000_0001,    // the Ethernet address's low 24 bits
+    parameter bit          SERIAL_DYN = 1'b0           // the serial number is the `serial_in` input, not SERIAL
 ) (
     input  var logic        clk,
     input  var logic        rst,
+    input  var logic [31:0] serial_in,      // the serial number when SERIAL_DYN (the host's; ignored otherwise)
 
     // the Zorro II slot
     input  var logic        cfgin,
@@ -76,6 +78,7 @@ module a2065 #(
         else begin acc <= acc + TCLK_HZ; tick <= 1'b0; end
 
     // ---- AutoConfig ------------------------------------------------------------
+    wire  [15:0] seed = SERIAL_DYN ? serial_in[15:0] : SERIAL[15:0];   // the LANCE's backoff seed
     logic        cfg_hit, shutup, take;
     logic [31:0] cfg_rd;
     logic [15:0] ac_base;
@@ -85,9 +88,10 @@ module a2065 #(
         .ER_PRODUCT(8'h70),
         .ER_FLAGS(8'h00),
         .ER_MANUF(16'h0202),
-        .ER_SERIAL(SERIAL)
+        .ER_SERIAL(SERIAL),
+        .SERIAL_DYN(SERIAL_DYN)
     ) u_ac (
-        .clk(clk), .rst(rst), .cfgin(cfgin), .cfgout(cfgout),
+        .clk(clk), .rst(rst), .cfgin(cfgin), .cfgout(cfgout), .serial_dyn(serial_in),
         .z_req(z_req), .take(take), .z_we(z_we), .z_addr(z_addr), .z_be(z_be),
         .z_wdata(z_wdata),
         .cfg_hit(cfg_hit), .cfg_rd(cfg_rd), .configured(configured), .shutup(shutup),
@@ -106,7 +110,7 @@ module a2065 #(
     logic        l_tx, l_tena, l_rx, l_rclk_en, l_rena, l_clsn;
 
     am7990 u_lance (
-        .clk(clk), .rst(rst), .tick(tick), .seed(SERIAL[15:0]),
+        .clk(clk), .rst(rst), .tick(tick), .seed(seed),
         .reg_cs(reg_cs), .reg_stb(reg_stb), .reg_adr(reg_adr), .reg_read(reg_read),
         .reg_din(reg_din), .reg_dout(reg_dout), .reg_dout_oe(),
         .intr_pull(intr_pull), .csr3_bswp(), .csr3_acon(), .csr3_bcon(),

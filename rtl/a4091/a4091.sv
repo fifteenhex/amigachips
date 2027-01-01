@@ -121,7 +121,7 @@ module a4091 #(
     logic        cfg_hit, shutup, take;
     logic [15:0] ac_base;
     zorro_autoconfig #(.ZORRO3(1'b1)) u_ac (
-        .clk(clk), .rst(rst), .cfgin(cfgin), .cfgout(cfgout),
+        .clk(clk), .rst(rst), .cfgin(cfgin), .cfgout(cfgout), .serial_dyn(32'h0),
         .z_req(z_req), .take(take), .z_we(z_we), .z_addr(z_addr), .z_be(z_be),
         .z_wdata(z_wdata),
         .cfg_hit(cfg_hit), .cfg_rd(), .configured(configured), .shutup(shutup),

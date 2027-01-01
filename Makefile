@@ -48,7 +48,7 @@ BLOCKS := cia8520 cia8520_nolatch cia8520_bus gary5719 \
           agnus_bpldma agnus_bpldma_aga agnus_ptrdma agnus_ptrdma_fast agnus_sprdma \
           agnus8367 agnus_fat agnus_ecs agnus_alice agnus_alice_wide \
           kbd6570 gayle gayle_a600 gayle_pcmcia akiko akiko_mem akiko_io akiko_decode akiko_cd akiko_i2s ramsey dmac dmac_a3000 fatgary amber buster superbuster bridgette bridgette_8242 budgie budgie_clocks budgie_xbus \
-          zvirtio a2065 a4091 picasso4
+          zvirtio a2065 a2065_dyn a4091 picasso4
 
 # THE PICASSO IV is a Zorro III card around a catalogue chip, the Cirrus
 # Logic CL-GD5446, which lives in retrochips (the submodule at
@@ -116,6 +116,11 @@ AM7990_RTL        := retrochips/rtl/am7990/am7990_tx.sv retrochips/rtl/am7990/am
                      retrochips/rtl/am7990/am7990.sv
 SRC_a2065         := $(ZORRO_AC) $(AM7990_RTL) rtl/a2065/a2065_sia.sv rtl/a2065/a2065.sv
 GFLAGS_a2065      := -GSERIAL=1193046
+# The card again with the serial number (the Ethernet address) a port the host writes, as
+# smol68k's zcage builds it (SERIAL_DYN); SERIAL is then the reset value nothing uses.
+SRC_a2065_dyn     := $(SRC_a2065)
+TOP_a2065_dyn     := a2065
+GFLAGS_a2065_dyn  := -GSERIAL=1193046 -GSERIAL_DYN=1
 # the A4091 around retrochips' 53C710, with a cable and retrochips' SCSI
 # target on it (a4091_cable is the testbench's top); the 250 ms selection
 # timer shortened as retrochips' own testbench shortens it

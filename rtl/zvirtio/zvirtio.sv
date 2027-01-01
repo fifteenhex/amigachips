@@ -96,7 +96,7 @@ module zvirtio #(
         .ER_FLAGS(8'h10),           // I/O board, can be shut up, unextended size, bit 4 set (Zorro III)
         .ER_MANUF(16'h07DB)
     ) u_ac (
-        .clk(clk), .rst(rst), .cfgin(cfgin), .cfgout(cfgout),
+        .clk(clk), .rst(rst), .cfgin(cfgin), .cfgout(cfgout), .serial_dyn(32'h0),
         .z_req(z_req), .take(take), .z_we(z_we), .z_addr(z_addr), .z_be(z_be),
         .z_wdata(z_wdata),
         .cfg_hit(cfg_hit), .cfg_rd(cfg_rd), .configured(configured), .shutup(shutup),
