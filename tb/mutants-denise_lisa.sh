@@ -579,4 +579,16 @@ mutate "a streamed load puts the whole stale latch up" denise8362/denise_bitplan
 s = s.replace("        wire [SW-1:0] lv = (stream && wr_this)", "        wire [SW-1:0] lv = 1\x27b0")
 '
 
+mutate "a hires wide unit is loaded on its last word, not its first" denise8362/denise_bitplanes.sv '
+old = "wire stream = (PLANES >= 8) & (bplcon0[6] | bplcon0[15]) & (words > step);"
+assert old in s
+s = s.replace(old, "wire stream = (PLANES >= 8) & bplcon0[6] & (words > step);")
+'
+
+mutate "a lores wide unit is streamed too" denise8362/denise_bitplanes.sv '
+old = "wire stream = (PLANES >= 8) & (bplcon0[6] | bplcon0[15]) & (words > step);"
+assert old in s
+s = s.replace(old, "wire stream = (PLANES >= 8) & (words > step);")
+'
+
 mut_summary

@@ -155,6 +155,27 @@ build (`tb_chipset`, CLXDAT against a sprite): FMODE 3 pixel 400 moved from
 three clocks into $0E4 to its start, FMODE 1 from one clock in. qemu-amiga
 writes a whole fetch between two pixels, so its picture does not change.
 
+### A hires wide unit starts on its first word too
+
+A four-word unit written a word a clock lands its last word three clocks
+after its first, and a hires pixel is two clocks: loaded on the last
+word, a hires FMODE 3 unit was shown a hires pixel late against the
+sprites. A real A4000 finds plane 1's first solid byte of an eight-plane
+hires FMODE 3 screen (DDFSTRT $38, window $81) under four sprite
+positions, $080..$083 (acct `lisa.hires8.fm3.lane0`: 4 lores pixels),
+where this core found it under five, $080..$084. Real A4000 `lisa.*.phase`
+(acct 4ba76a2): a lores sprite pixel covers hires pixels (2k, 2k+1) at
+FMODE 0, 1 and 3 alike, so hires pixels 200 and 201 collide at one sprite
+position and 202 and 203 at the next (FMODE 0 $0DC $0DC $0DD $0DD, 1 and 3
+$0E4 $0E4 $0E5 $0E5); a single set pixel at an even index was under the
+same position either way, which is why `collide.hires.fm3` agreed all
+along. So a hires wide unit is streamed like a super-hires one: loaded on
+plane 1's first word, its pixel 0 on that word's strobe. Lores strobes are
+four clocks apart and hide it; FMODE 0 and 1 are one write and unchanged.
+Measured in the A4000 chipset testbench (`tb_chipset pattern`, CLXDAT
+against a sprite) and the card testbench (`tb/a4000/lisa-lane.sh`,
+`lisa-phase.sh` in smol68k).
+
 ## FMODE 3..2: the wide SPRITE fetch
 
 The other half of FMODE, and a separate field for a reason. A sprite is

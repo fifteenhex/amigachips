@@ -881,6 +881,77 @@ int main(int argc, char **argv) {
         ck("FMODE 3 over the 32-bit bus: two writes, the same pixels", c == want(4));
     }
 
+    // ...AND SO DOES A HIRES ONE. A hires pixel is two clocks, and a
+    // four-word unit written a word a clock lands its last word three
+    // clocks after its first: loaded on the last, the unit sat a hires
+    // pixel late against the sprites -- a real A4000 has plane 1's first
+    // solid byte of a hires FMODE 3 screen under the same four sprite
+    // positions as at FMODE 0 and 1 (acct lisa.hires8.fm3.lane0, and
+    // lisa.hires*.phase: a lores pixel covers hires pixels 2k and 2k+1 at
+    // every FMODE). With the unit loaded on its first word, its pixels
+    // come out from the strobe that follows it whatever clock the words
+    // land on.
+    printf("\na hires wide unit starts on its first word\n");
+    {
+        static const uint16_t unit[4] = { 0xC000, 0x8001, 0x0180, 0x0003 };
+        auto run = [&](uint16_t fmode, int words, int first, bool wide32) {
+            reset_chip();
+            set_bank(0);
+            wr_color(0, 0x0000);
+            wr_color(1, 0x0F00);
+            wr(A_BPLCON2, 0x0004);
+            wr(A_BPLCON0, 0x9000);           // hires, one plane
+            wrb(0x1FC, fmode);
+            top->hpos = 0x80; top->eval();   // on the grid: no alignment delay
+            for (int w = 0; w < words; w++) wr_plane(0, 0x0000);
+            top->wide = wide32;
+            int writes = wide32 ? words / 2 : words;
+            std::string seen;
+            for (int u = 0; u < 3; u++)
+                for (int c = 0; c < 32 * words; c++) {
+                    bool strobe = !(c & 1);      // a hires pixel is two clocks
+                    top->pix_en = strobe;
+                    if (c >= first && c < first + writes) {
+                        int k = c - first;
+                        top->addr = 0x110 >> 1; top->we = 1;
+                        if (wide32) { top->din_hi = unit[2 * k]; top->din = unit[2 * k + 1]; }
+                        else top->din = unit[k];
+                    }
+                    top->eval();
+                    if (strobe) seen += top->rgb24 == 0xFF0000 ? '1' : '0';
+                    clk1();
+                    top->we = 0; top->addr = 0; top->pix_en = 0; top->eval();
+                }
+            top->wide = 0;
+            return seen;
+        };
+        auto want = [&](int words) {
+            std::string w;
+            for (int i = 0; i < 16 * words; i++)
+                w += (unit[i / 16] >> (15 - i % 16)) & 1 ? '1' : '0';
+            return w + w + w;
+        };
+        // First word on a strobe's clock (0), or the clock after it (1),
+        // when the strobe before has nothing of the unit to show: the
+        // pixels are the same, one strobe later.
+        auto shown = [&](std::string a, int first) {
+            std::string w = want(4);
+            if (first) { a = a.substr(1); w = w.substr(0, w.size() - 1); }
+            if (a != w) printf("       got:  %s\n       want: %s\n", a.c_str(), w.c_str());
+            return a == w;
+        };
+        for (int first = 0; first < 2; first++) {
+            char w[96];
+            snprintf(w, sizeof w, "hires FMODE 3, four words from clock %d: pixel 0 on the first word's strobe", first);
+            ck(w, shown(run(0x0003, 4, first, false), first));
+            snprintf(w, sizeof w, "hires FMODE 3 over the 32-bit bus, from clock %d: the same pixels", first);
+            ck(w, shown(run(0x0003, 4, first, true), first));
+        }
+        std::string b = run(0x0001, 2, 0, false);
+        if (b != want(2)) printf("       got:  %s\n       want: %s\n", b.c_str(), want(2).c_str());
+        ck("hires FMODE 1: the same with two words", b == want(2));
+    }
+
     // ---- a hires window opens on a lores pixel ------------------------------
     //
     // DIWSTRT is in lores pixels, and on a hires screen the odd edge $81 is

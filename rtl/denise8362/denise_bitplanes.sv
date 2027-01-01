@@ -237,8 +237,19 @@ module denise_bitplanes #(
     // same unit (plane 1's slot is the unit's last). So the unit is
     // loaded when plane 1's first word arrives, and each later word is
     // put into the shifter where the pixels it carries have got to by
-    // then. Lores and hires are as they were.
-    wire stream = (PLANES >= 8) & bplcon0[6] & (words > step);
+    // then. Lores is as it was.
+    //
+    // ...AND SO DOES A HIRES ONE. A hires pixel is two clocks, so the
+    // three clocks a four-word unit's last word lands after its first
+    // are a whole hires pixel: loaded on the last word, a hires FMODE 3
+    // unit was shown a hires pixel late against the sprites (its first
+    // solid byte under sprite positions $080..$084, five, where a real
+    // A4000 has $080..$083, as at hires FMODE 0 and 1: acct
+    // lisa.hires8.fm3.lane0; lisa.hires*.phase has a lores pixel cover
+    // hires pixels 2k and 2k+1 at every FMODE). The same streaming
+    // puts it right: pixel 0 is on the first word's strobe. Lores
+    // strobes are four clocks apart and hide it.
+    wire stream = (PLANES >= 8) & (bplcon0[6] | bplcon0[15]) & (words > step);
     wire load   = stream ? p1_first : p1_last;
     wire fill   = stream & wr_bpldat & (bpldat_n == 3'd0)
                 & (wcount[0] != 3'd0);

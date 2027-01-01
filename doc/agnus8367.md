@@ -585,6 +585,16 @@ fills independently. That falls out of the first-word selector rather
 than needing a reload at the end of a line as well: an earlier version
 had both and the mutation that removed one could not be made to fail.
 
+**Fill mode costs an idle cycle a word when D is written and C is not
+read** (-D, -BD, AD, ABD: 3, 4, 3 and 4 cycles against 2, 3, 2 and 3).
+WinUAE's blitter has it ("fill mode idle cycle needed"), and a real A4000
+measures it: 256 words of A to D descending with inclusive fill took 803
+colour clocks (3.14 a word) against 645 without (acct `blit.time.fill`
+and `blit.time.ad`). With C in use, or without D, fill adds nothing. The
+per-word figure is what WinUAE and the measurement agree on; acct's
+`blit.time.fill.{1x256,16x16,256x1}` would say whether there is a per-row
+share as well, and have not been run on the real machine.
+
 ## Line mode
 
 The blitter draws lines, and the arrangement is the thing worth
