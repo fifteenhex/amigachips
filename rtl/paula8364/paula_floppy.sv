@@ -310,8 +310,15 @@ module paula_floppy #(
                 byte_ready <= 1'b0;
 
             // Starting a transfer clears the sync state, so each block
-            // has to find its own sync word.
-            if (wr_dsklen && din[15] && !dsklen_en) begin
+            // has to find its own sync word. EVERY write with bit 15 set
+            // does, and not only the first after a write that cleared it:
+            // DSKLEN's bits stay set when a block finishes, so a loader
+            // that retries with two more DSKLEN writes and no DMA-off in
+            // between (Cannon Fodder's, Golden Axe's) is starting with
+            // `dsklen_en` still set, and the last block's sync would be
+            // taken as the new one's (WinUAE clears dma_enable at each
+            // DISK_start whenever WORDSYNC is on).
+            if (wr_dsklen && din[15]) begin
                 synced  <= 1'b0;
                 bit_cnt <= 5'd0;
             end

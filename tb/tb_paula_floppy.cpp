@@ -335,6 +335,51 @@ int main(int argc, char **argv) {
         ck16("and then the next", words_to_memory[1], 0xBEEF);
     } else { fails += 2; }
 
+    // A RESTART AFTER A FINISHED BLOCK WAITS FOR ITS OWN SYNC, though the
+    // last block's DSKLEN bits are still set: a loader that retries by
+    // writing DSKLEN twice again, and not by switching the DMA off first,
+    // starts its next block with the stale "armed" state of the last. Golden
+    // Axe's loader does that (its eight-word header reads, looking for the
+    // sector before the gap, then a 6000-word read that has to start at
+    // sector 0; Cannon Fodder's FLT loader retries too): the new block took
+    // the old sync as its own, began at once wherever the head was, and the
+    // CPU decoded a track from the middle of a sector. Every restart in
+    // acct's disk.restart.order switches the DMA off in between and so
+    // never saw it. The same in WinUAE: every start (DISK_start) clears
+    // dma_enable when WORDSYNC is on, so a sync has to come after it.
+    printf("\na restart after a finished block waits for the next sync\n");
+    reset_chip();
+    wr(A_DSKSYNC, 0x4489);
+    wr(A_ADKCON, SET | ADK_FAST | ADK_WORDSYNC);
+    wr(A_DSKLEN, 0x8000 | 2);
+    wr(A_DSKLEN, 0x8000 | 2);
+    clear_seen();
+    send_word(0xAAAA);
+    send_word(0xAAAA);
+    send_word(0x4489);
+    send_word(0x4489);                  // a sector's second sync: stored
+    send_word(0x1234);
+    send_word(0xAAAA);
+    ck("the first block finished", seen_dskblk && words_to_memory.size() == 2);
+    // restart, with no DSKLEN write that clears bit 15 in between
+    clear_seen();
+    wr(A_DSKLEN, 0x8000 | 2);
+    wr(A_DSKLEN, 0x8000 | 2);
+    send_word(0xAAAA);
+    send_word(0xAAAA);
+    send_word(0xAAAA);
+    ck("the restart stores nothing before a sync that came after it",
+       words_to_memory.empty());
+    send_word(0x4489);
+    send_word(0xDEAD);
+    send_word(0xBEEF);
+    send_word(0xAAAA);
+    ck("and then the words after that sync", words_to_memory.size() == 2);
+    if (words_to_memory.size() == 2)
+        ck16("the first of them is the word after the sync", words_to_memory[0], 0xDEAD);
+    else
+        fails++;
+
     // A SYNC WORD INSIDE THE DATA IS STILL DATA, which is not a corner
     // case: EVERY AmigaDOS sector begins with the sync word TWICE, and
     // the second one is the first word Paula stores. Storing and

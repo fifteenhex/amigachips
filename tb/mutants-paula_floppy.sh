@@ -271,4 +271,10 @@ mutate "WRDATA carries the shifter before the first word arrives" paula8364/paul
 s = s.replace("assign wr_data = writing & wr_primed & shifter[15];", "assign wr_data = writing & shifter[15];")
 '
 
+mutate "a restart with DSKLEN still armed keeps the last block's sync" paula8364/paula_floppy.sv '
+old = "            if (wr_dsklen && din[15]) begin"
+assert old in s
+s = s.replace(old, "            if (wr_dsklen && din[15] && !dsklen_en) begin")
+'
+
 mut_summary

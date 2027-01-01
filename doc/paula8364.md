@@ -428,6 +428,25 @@ the index was. The sync word itself is **not** stored and the word
 boundary restarts after it, so the first word in memory is the one
 following the sync.
 
+**A restart waits for its own sync, whatever the last block left
+armed.** DSKLEN's bit 15 stays set when a block finishes, so a loader
+that retries by writing DSKLEN twice again, with no write that switches
+the DMA off in between, starts its next block with the interlock already
+satisfied; the sync word the last block found was then taken as the new
+one's and the block began at once, wherever the head was. Golden Axe's
+loader does that (eight-word header reads, one sector after another,
+until the sector before the gap; then a 6000-word read that has to begin
+at sector 0): the eight-word reads came back
+five lines apart instead of a sector apart, the big read began inside the
+last sector, and the CPU, scanning for the next `$4489` with no bound,
+ran out of the buffer and on through memory. acct's
+`disk.restart.order` switches the DMA off after every block, so it never
+saw it. Every write with bit 15 set clears the sync state now (WinUAE:
+every `DISK_start` clears `dma_enable` when WORDSYNC is on); the
+testbench restarts a finished block and demands that nothing is stored
+until a sync that came after it, and a mutation puts the old condition
+back.
+
 **A sync word INSIDE the data is still data.** Storing and syncing used
 to be one branch here — a word that matched DSKSYNC took the
 comparator's branch and so was never stored, whether or not the sync had

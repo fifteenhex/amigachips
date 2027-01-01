@@ -549,13 +549,13 @@ s = s.replace("                     & ((words != 3\x27d1) | bplcon0[6]);",
               "                     & (words != 3\x27d1);")
 '
 
-mutate "a super-hires wide unit is loaded on its last word" denise8362/denise_bitplanes.sv '
-s = s.replace("    wire stream = (PLANES >= 8) & bplcon0[6] & (words > step);",
+mutate "a wide unit is loaded on its last word, whatever the resolution" denise8362/denise_bitplanes.sv '
+s = s.replace("    wire stream = (PLANES >= 8) & (bplcon0[6] | bplcon0[15]) & (words > step);",
               "    wire stream = 1\x27b0;")
 '
 
-mutate "a super-hires wide unit streams in lores and hires too" denise8362/denise_bitplanes.sv '
-s = s.replace("    wire stream = (PLANES >= 8) & bplcon0[6] & (words > step);",
+mutate "a lores wide unit is streamed too" denise8362/denise_bitplanes.sv '
+s = s.replace("    wire stream = (PLANES >= 8) & (bplcon0[6] | bplcon0[15]) & (words > step);",
               "    wire stream = (PLANES >= 8) & (words > step);")
 '
 
@@ -583,12 +583,6 @@ mutate "a hires wide unit is loaded on its last word, not its first" denise8362/
 old = "wire stream = (PLANES >= 8) & (bplcon0[6] | bplcon0[15]) & (words > step);"
 assert old in s
 s = s.replace(old, "wire stream = (PLANES >= 8) & bplcon0[6] & (words > step);")
-'
-
-mutate "a lores wide unit is streamed too" denise8362/denise_bitplanes.sv '
-old = "wire stream = (PLANES >= 8) & (bplcon0[6] | bplcon0[15]) & (words > step);"
-assert old in s
-s = s.replace(old, "wire stream = (PLANES >= 8) & (words > step);")
 '
 
 mut_summary
