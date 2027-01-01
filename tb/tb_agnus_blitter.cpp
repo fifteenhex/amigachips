@@ -1019,10 +1019,10 @@ static void all_tests() {
     // ---- IDLE CYCLES: the HRM's count of cycles a word --------------------
     printf("\nidle cycles: a blit takes the HRM's time\n");
     {
-        auto cycles = [](uint16_t con0, int words) {
+        auto cycles = [](uint16_t con0, int words, uint16_t con1 = 0x0000) {
             reset_chip();
             slot_clks = 8;     // a colour clock is eight master clocks
-            wr(A_BLTCON1, 0x0000);
+            wr(A_BLTCON1, con1);
             wr(A_BLTAFWM, 0xFFFF); wr(A_BLTALWM, 0xFFFF);
             wr(A_BLTCON0, con0);
             set_ptr(A_BLTAPTH, A_BLTAPTL, 0x1400);
@@ -1043,6 +1043,28 @@ static void all_tests() {
         ck("D only takes two cycles a word, one of them idle", d >= 40 && d <= 44);
         ck("A D takes two", ad >= 40 && ad <= 44);
         ck("A B C D takes four", abcd >= 80 && abcd <= 84);
+
+        // FILL MODE ADDS AN IDLE CYCLE TO A BLIT WITH D AND NO C (WinUAE's
+        // blitter, "fill mode idle cycle needed"; a real A4000 measured
+        // 3.14 colour clocks a word for A to D descending inclusive fill
+        // against 2.51 without). The four combinations are -D, -BD, AD and
+        // ABD; any with C, and any without D, take their usual time.
+        const uint16_t IFE = 0x000A, EFE = 0x0012;   // DESC with IFE / EFE
+        int fd = cycles(0x01F0, 20, IFE), fad = cycles(0x09F0, 20, IFE);
+        int fade = cycles(0x09F0, 20, EFE), fabd = cycles(0x0DF0, 20, IFE);
+        int abd = cycles(0x0DF0, 20, 0x0002);
+        int facd = cycles(0x0BF0, 20, IFE), fabcd = cycles(0x0FF0, 20, IFE);
+        int fa = cycles(0x08F0, 20, IFE), fa0 = cycles(0x08F0, 20);
+        printf("       A only without fill %d\n", fa0);   // A only
+        printf("       fill: D %d, AD %d (EFE %d), ABD %d (plain %d), ACD %d, ABCD %d, A %d\n",
+               fd, fad, fade, fabd, abd, facd, fabcd, fa);
+        ck("fill, D only: three cycles a word", fd >= 60 && fd <= 64);
+        ck("fill, A D: three cycles a word", fad >= 60 && fad <= 64);
+        ck("exclusive fill, A D: three cycles a word", fade >= 60 && fade <= 64);
+        ck("fill, A B D: four cycles a word (three without fill)", fabd >= 80 && fabd <= 84 && abd >= 60 && abd <= 64);
+        ck("fill with C in use adds nothing (A C D three, A B C D four)",
+           facd >= 60 && facd <= 64 && fabcd >= 80 && fabcd <= 84);
+        ck("fill without D adds nothing (A only: the same with and without)", fa == fa0);
     }
 
     // ---- NO SLOT LOST BETWEEN TWO CYCLES OF A WORD -------------------------

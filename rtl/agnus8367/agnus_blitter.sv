@@ -349,6 +349,11 @@ module agnus_blitter #(
         after_a  = useb ? ST_RD_B : usec ? ST_RD_C : ST_DSLOT;
         after_b  = usec ? ST_RD_C : ST_DSLOT;
     end
+    // FILL MODE ADDS ONE IDLE CYCLE to a blit that writes D and does not
+    // read C (-D, -BD, AD and ABD): WinUAE's blitter, "fill mode idle
+    // cycle needed", and measured on a real A4000 (A to D descending with
+    // inclusive fill 3.14 colour clocks a word against 2.51 without).
+    wire fill_idle = (efe | ife) & used & ~usec;
     logic [2:0] w_cycles, n_bus;
     logic [1:0] pad_cycles;
     always_comb begin
@@ -358,6 +363,7 @@ module agnus_blitter #(
             4'b0111, 4'b1111:                    w_cycles = 3'd4;
             default:                             w_cycles = 3'd3;
         endcase
+        if (fill_idle) w_cycles = w_cycles + 3'd1;
         n_bus      = 3'(usea) + 3'(useb) + 3'(usec) + 3'(used);
         pad_cycles = 2'(w_cycles - n_bus);
     end

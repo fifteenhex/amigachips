@@ -387,4 +387,34 @@ assert old in s
 s = s.replace(old, "                ST_DSLOT:  want = 1\x27b1;")
 '
 
+mutate "fill mode adds no idle cycle" agnus8367/agnus_blitter.sv '
+old = "wire fill_idle = (efe | ife) & used & ~usec;"
+assert old in s
+s = s.replace(old, "wire fill_idle = 1\x27b0;")
+'
+
+mutate "the fill idle cycle is added with C in use too" agnus8367/agnus_blitter.sv '
+old = "wire fill_idle = (efe | ife) & used & ~usec;"
+assert old in s
+s = s.replace(old, "wire fill_idle = (efe | ife) & used;")
+'
+
+mutate "the fill idle cycle is added without D" agnus8367/agnus_blitter.sv '
+old = "wire fill_idle = (efe | ife) & used & ~usec;"
+assert old in s
+s = s.replace(old, "wire fill_idle = (efe | ife) & ~usec;")
+'
+
+mutate "only inclusive fill adds the idle cycle" agnus8367/agnus_blitter.sv '
+old = "wire fill_idle = (efe | ife) & used & ~usec;"
+assert old in s
+s = s.replace(old, "wire fill_idle = ife & used & ~usec;")
+'
+
+mutate "only exclusive fill adds the idle cycle" agnus8367/agnus_blitter.sv '
+old = "wire fill_idle = (efe | ife) & used & ~usec;"
+assert old in s
+s = s.replace(old, "wire fill_idle = efe & used & ~usec;")
+'
+
 mut_summary
